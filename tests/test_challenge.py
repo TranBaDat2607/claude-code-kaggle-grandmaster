@@ -198,3 +198,32 @@ def test_audit_dossier_lists_the_findings_on_validation_and_audit(ws):
 
 
 from test_edgecheck import preds, ws  # noqa: E402,F401  (the git workspace with ledger runs)
+
+
+def test_top_ideas_say_which_owe_a_challenge_in_status_and_the_brief(tmp_path, monkeypatch, capsys, plugin_root):
+    """An idea is often picked from the top of the backlog without `backlog set --status running` (the call that
+    warns): the top ideas in `kgkit status` and the session brief say which owe a challenge, and how to start it."""
+    import json
+    import os
+    import subprocess
+    import sys
+
+    _ws(tmp_path)
+    bl = Backlog(tmp_path)
+    big = bl.add("Add feature f9", gain=4, prob=0.6, cost=1)  # tier 1: gain >= 4
+    bl.add("tune lr", gain=2, prob=0.4, cost=0.5)
+    done = bl.add("bigger backbone", gain=3, prob=0.9, cost=1, gpu_hours=6)
+    CH.record(tmp_path, done["id"], "PROBE", prob=0.4, kill="1-fold screen: gain <= 0 -> drop")
+    monkeypatch.chdir(tmp_path)
+    cli.main(["status", "--offline"])
+    out = capsys.readouterr().out
+    top = next(line for line in out.splitlines() if line.startswith("top of the backlog"))
+    assert f"#{big['id']} Add feature f9 [owes a challenge]" in top
+    assert "tune lr [" not in top and "[PROBE" in top
+    assert f"kgkit challenge dossier {big['id']} --out work/challenge/{big['id']}.md" in out
+
+    r = subprocess.run([sys.executable, str(plugin_root / "hooks" / "session_start.py")],
+                       input=json.dumps({"hook_event_name": "SessionStart", "cwd": str(tmp_path)}),
+                       capture_output=True, text=True, timeout=60, env=dict(os.environ))
+    ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert "Add feature f9 [owes a challenge]" in ctx and f"kgkit challenge dossier {big['id']}" in ctx

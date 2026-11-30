@@ -198,8 +198,13 @@ def brief(root: Path) -> str:
         lines.append("Ledger is empty — next step is usually " + ("/kg-baseline (log holdout scores with `kgkit ledger "
                      "add`)." if holdout else "/kg-cv then /kg-baseline."))
     top = C.B.Backlog(root).ranked()[:3]
-    if top:
-        lines.append("Backlog top: " + "; ".join(f"#{i['id']} {i['idea'][:60]}" for i in top) + ".")
+    try:
+        from kgkit import challenge as CH  # which top idea owes a challenge before it runs
+
+        lines.extend(CH.top_lines(root, top, "Backlog top"))
+    except Exception:  # noqa: BLE001  - the brief never fails on it
+        if top:
+            lines.append("Backlog top: " + "; ".join(f"#{i['id']} {i['idea'][:60]}" for i in top) + ".")
     try:
         from kgkit import grind as GR  # a loop in progress: continued, not restarted or forgotten (#125)
 

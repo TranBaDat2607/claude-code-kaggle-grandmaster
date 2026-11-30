@@ -154,6 +154,29 @@ def warning(root, item: dict) -> str:
             "(GO runs it, PROBE runs the cheap test its KILL line names first, DROP closes it)")
 
 
+def top_lines(root, items: list[dict], label: str) -> list[str]:
+    """The top ideas as `kgkit status` and the session brief show them: each one that owes a challenge marked
+    ``[owes a challenge]`` (an idea is often picked from here, without the `backlog set --status running` that warns),
+    a challenged one with its verdict; then how to start the first owed challenge. [] for no items."""
+    if not items:
+        return []
+    parts, first = [], None
+    for i in items:
+        mark = ""
+        budget = _budget(root) if i.get("gpu_hours") else None
+        if owes(root, i, budget):
+            mark, first = " [owes a challenge]", first or i
+        elif (v := latest(root, i)) is not None:
+            mark = f" [{v['verdict']}" + (f", kill: {i['kill'][:50]}" if i.get("kill") else "") + "]"
+        parts.append(f"#{i['id']} {i['idea'][:60]}{mark}")
+    out = [f"{label}: " + "; ".join(parts)]
+    if first:
+        n = first["id"]
+        out.append(f"Before running #{n}: challenge it (`kgkit challenge dossier {n} --out work/challenge/{n}.md`, then "
+                   "the data-detective agent on that file): GO runs it, PROBE runs its cheap test first, DROP closes it.")
+    return out
+
+
 def _ledger(root) -> list[dict]:
     p = Path(root) / S.STATE_DIR / "ledger.jsonl"
     out = []

@@ -1010,9 +1010,11 @@ def cmd_status(a):
         print(led.table(a.n))
     from .backlog import Backlog
 
-    top = Backlog(root).ranked()[:3]
+    from . import challenge as CH
+
+    top = CH.top_lines(root, Backlog(root).ranked()[:3], "top of the backlog")
     if top:
-        print("\ntop of the backlog: " + "; ".join(f"#{i['id']} {i['idea'][:60]}" for i in top))
+        print("\n" + "\n".join(top))
     from . import findings as FD
 
     found = FD.brief_line(root)
