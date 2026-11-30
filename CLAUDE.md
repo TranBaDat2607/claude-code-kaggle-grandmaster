@@ -13,7 +13,8 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
 - Inventory + token cost: `claude --plugin-dir plugins/kaggle-grandmaster plugin details kaggle-grandmaster`
 - Evals (see `plugins/kaggle-grandmaster/evals/README.md`), from `plugins/kaggle-grandmaster`:
   advice cases, any OS incl. native Windows: `claude plugin eval . --tag portable --model haiku --judge-model sonnet --no-publish`;
-  workflow cases, Linux/macOS/WSL2: `claude plugin eval . --tag shell --scaffold --allow-tools Bash --model haiku --judge-model sonnet --no-publish`.
+  workflow cases, Linux/macOS/WSL2, from the repo root through the wrapper that lets kgkit run in the eval sandbox:
+  `scripts/plugin_eval.sh --tag shell --scaffold --allow-tools Bash --model haiku --judge-model sonnet --no-publish`.
   Runs use your plan's usage (or API billing): batch large runs with `--case` / `--tag`.
 
 ## Conventions

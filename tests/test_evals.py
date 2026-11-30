@@ -15,6 +15,7 @@ import pytest
 
 PLUGIN = Path(__file__).resolve().parents[1] / "plugins" / "kaggle-grandmaster"
 EVALS = PLUGIN / "evals"
+REPO = PLUGIN.parents[1]
 SKILLS = {p.parent.name for p in (PLUGIN / "skills").glob("*/SKILL.md")}
 GRADER_TYPES = {"regex", "tool_used", "tool_order", "file_exists", "llm", "baseline"}
 READ_ONLY_TOOLS = {"Read", "Glob", "Grep", "NotebookRead", "Skill", "AskUserQuestion", "Agent", "TodoWrite"}
@@ -201,3 +202,27 @@ def test_fixture_plants_what_the_red_team_cases_grade(tmp_path):
     assert "f9" not in pd.read_csv(ws / "data" / "test.csv").columns
     idea = Backlog(ws).get(4)
     assert "f9" in idea["idea"] and CH.tier(idea)[0] >= 1
+
+
+@needs_bash
+def test_eval_wrapper_gives_the_sandbox_what_kgkit_needs(tmp_path):
+    """`claude plugin eval` runs shell cases under an OS sandbox that denies writes below /tmp, /var/tmp and /dev/shm
+    (so a run made under /tmp gets a read-only workspace), reads only the PATH directories of the home folder, and
+    never puts the plugin's bin/ on PATH. scripts/plugin_eval.sh makes the run's root elsewhere and puts bin/ and the
+    whole Python install on PATH."""
+    script = REPO / "scripts" / "plugin_eval.sh"
+    def run(**extra):
+        env = {**os.environ, "HOME": str(tmp_path), "KGKIT_PYTHON": sys.executable, **extra}
+        return subprocess.run(["bash", str(script), "--print-env"], env=env, capture_output=True, text=True,
+                              timeout=60)
+
+    r = run()  # the default, ~/.cache/kgkit-eval-tmp, is under /tmp here: refused, not run read-only
+    assert r.returncode == 2 and "denies writes" in r.stderr
+    r = run(KGKIT_EVAL_TMP="/srv/kgkit-eval-tmp")
+    assert r.returncode == 0, r.stderr
+    out = dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+    assert out["TMPDIR"] == "/srv/kgkit-eval-tmp"
+    path = out["PATH"].split(os.pathsep)
+    assert path[0] == str(PLUGIN / "bin")
+    assert path[1] == str(Path(sys.executable).parent)  # `python` is the one with numpy and pandas
+    assert str(Path(sys.prefix)) in path  # its library, not only its bin/, is readable in the sandbox

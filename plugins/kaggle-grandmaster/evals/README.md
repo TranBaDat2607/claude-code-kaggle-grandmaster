@@ -63,14 +63,15 @@ large suites in batches (`--case`, `--tag`) and re-run after the limit resets. F
 # Advice + negative cases (any OS, including native Windows PowerShell)
 claude plugin eval . --tag portable --model haiku --judge-model sonnet --no-publish
 
-# Workflow cases (Linux / macOS / WSL2): seed the workspace, grant Bash (it runs inside the sandbox)
-claude plugin eval . --tag shell --scaffold --allow-tools Bash --model haiku --judge-model sonnet --no-publish
+# Workflow cases (Linux / macOS / WSL2): seed the workspace, grant Bash (it runs inside the sandbox). From the repo
+# root, through the wrapper that lets kgkit run in the sandbox (see "kgkit inside the shell cases" below)
+scripts/plugin_eval.sh --tag shell --scaffold --allow-tools Bash --model haiku --judge-model sonnet --no-publish
 
 # The same on Sonnet (the model most users run)
 claude plugin eval . --tag portable --model sonnet --judge-model sonnet --no-publish
 
 # Iterate on one case: one run, no baseline arm (`--case` takes one glob; the last one given wins)
-claude plugin eval . --case ws-keep-or-discard --scaffold --allow-tools Bash --runs 1 --ablation none --model haiku
+scripts/plugin_eval.sh --case ws-keep-or-discard --scaffold --allow-tools Bash --runs 1 --ablation none --model haiku
 ```
 
 Pin `--judge-model sonnet` for runs you compare or report. The default judge is Haiku, and on this suite it
@@ -84,14 +85,25 @@ On Windows, run the `portable` command in PowerShell. Run the `shell` command in
 installed there (on Linux and WSL2 the sandbox needs `bubblewrap` and `socat`: `sudo apt install bubblewrap
 socat`).
 
-### Python inside the shell cases
+### kgkit inside the shell cases
 
-The sandbox that confines Bash in an eval run cannot read your home directory, apart from the plugin itself. A
-Python installed under `$HOME` (conda, pyenv, uv, a venv) therefore fails to start inside the run, and Claude
-cannot run `python -m kgkit ...` there. The cases are written for this: hooks run outside the sandbox and use
-your normal Python, the session-start brief carries the workspace state, and the graders check outcomes (Claude
-can read `.kaggle-gm/` files instead). If you want Claude to be able to run kgkit inside these runs, put a
-Python with numpy and pandas outside `$HOME` first on `PATH` for the shell command.
+Run the `shell` cases through `scripts/plugin_eval.sh` (it passes every argument to `claude plugin eval .` from the
+plugin root). Without it, the OS sandbox that confines Bash in an eval run leaves kgkit unusable, and the scores
+measure the sandbox (Claude reports a read-only workspace and a Python that cannot start), not the plugin:
+
+- **The workspace is read-only** when the run is made under `/tmp`. The sandbox denies writes below `/tmp`,
+  `/var/tmp` and `/dev/shm`, and allows only the run's HOME and temp folder; the run's working directory and
+  session folder, inside the run's HOME, still fall under the `/tmp` deny. The wrapper sets `TMPDIR` to
+  `$KGKIT_EVAL_TMP` (default `~/.cache/kgkit-eval-tmp`), so the run is made there.
+- **Python under `$HOME` cannot start.** The sandbox reads nothing in your home folder but the plugin and the
+  `PATH` directories, so a conda env, pyenv, uv or venv shows its `bin/` without its library. The wrapper puts that
+  Python's whole install (prefix and base prefix) on `PATH`. The Python is `KGKIT_PYTHON`, else the first `python`
+  / `python3`, and needs numpy and pandas.
+- **`kgkit` is not on PATH.** The eval does not put the plugin's `bin/` on PATH as Claude Code does; the wrapper
+  puts it first.
+
+`scripts/plugin_eval.sh --print-env` shows what it sets. Hooks run outside the sandbox with your normal Python
+either way.
 
 The scaffold itself (`_fixtures/make_workspace.sh`) runs outside the sandbox with the Python on your `PATH`,
 which needs numpy and pandas (kgkit's own requirements). It refuses to run anywhere but an eval run's temporary
