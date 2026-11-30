@@ -1,0 +1,19 @@
+{
+  "cwd": "<cwd>",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PreToolUse",
+  "permission_mode": "default",
+  "prompt_id": "00000000-0000-0000-0000-000000000000",
+  "session_id": "00000000-0000-0000-0000-000000000000",
+  "tool_input": {
+    "description": "Validation auditor hook test",
+    "prompt": "This is a hook test. Do not read any files. Reply with exactly two lines: AUDITED: 0001_test and VERDICT: CLEAN",
+    "run_in_background": false,
+    "subagent_type": "kaggle-grandmaster:validation-auditor"
+  },
+  "tool_name": "Agent",
+  "tool_use_id": "toolu_0",
+  "transcript_path": "<transcript_path>"
+}
