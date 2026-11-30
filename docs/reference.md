@@ -50,29 +50,57 @@ Kaggle submissions and GPU pushes still go through the plugin's hooks, which che
 
 ## How a competition flows
 
+Which command to run at each stage, and the agents it starts. Solid arrows are the usual path, dotted ones are
+taken when needed.
+
+```mermaid
+flowchart TD
+  start(["/kg-start slug<br/>new competition"]) --> recon
+  adopt(["/kg-adopt slug<br/>already weeks in"]) --> ideas
+  subgraph setup["1 · Set up: what /kg-start runs, each also a command of its own"]
+    recon["/kg-recon"] --> eda["/kg-eda"] --> cv["/kg-cv<br/>frozen folds"] --> base["/kg-baseline<br/>+ first submission"]
+  end
+  subgraph improve["2 · Improve: one change per experiment"]
+    ideas["/kg-ideas<br/>ranked backlog"] --> exp["/kg-experiment<br/>or the /kg-grind loop"]
+    exp -- keep / discard --> ideas
+    exp -. no local GPU .-> gpu["/kg-gpu"]
+    exp -. CV and LB disagree .-> dbg["/kg-debug"]
+  end
+  subgraph combine["3 · Combine and submit"]
+    ens["/kg-ensemble"] --> sub["/kg-submit"]
+    sub -. code competition .-> ker["/kg-kernel"]
+  end
+  subgraph finish["4 · Finish"]
+    fin["/kg-final<br/>before the deadline"] --> pm["/kg-postmortem<br/>after it"] --> show["/kg-showcase"]
+  end
+  base --> ideas
+  exp --> ens
+  sub -- LB score into the ledger --> ideas
+  sub --> fin
+  ker --> fin
 ```
-kg-start ─► recon (competition-analyst ∥ solution-researcher) ─► data ─► kgkit init
-        ─► EDA + adversarial validation ─► frozen folds ─► metric impl ─► baseline + 1st submission
-                                   │
-             ┌─────────────────────┘
-             ▼
-   kg-experiment / kg-grind  ◄── kg-ideas → kgkit backlog (error-analyst, public notebooks, prior art, levers)
-   (one change · frozen folds · ledger · paired compare vs accepted baseline · decide keep/discard)
-   tabular: kgkit features search (thousands of candidates, batch-screened, rechecked on a fresh split)
-   kg-gpu: no local GPU? 1-fold screens on Kaggle (2 per T4x2 session, pruned) ─► full-fold runs
-             │
-             ├─► kg-submit (validated, budgeted, LB attached to ledger) ─► CV↔LB correlation
-             ├─► kg-debug when CV and LB disagree (validation-auditor)
-             ▼
-   kg-ensemble (same-fold OOFs, prune, hill climbing / multi-level / residual stack, honest score) ─► kg-kernel
-             ▼
-   kg-final (best honest CV + hedge, LB-noise aware) ─► kg-postmortem (lessons for next time)
-             ▼
-   kg-showcase (two ways in: solution/ = the final pipeline + the commands that reproduce it,
-                journey/ = how the ideas developed, phase by phase, from the ledger with links to each
-                experiment's code; README around the result, own vs public work, license, figures, write-up
-                draft; audited before anything goes public, asks before each public step)
-```
+
+| Stage | Command | Agents it starts | What happens |
+|---|---|---|---|
+| Set up | `/kg-start <slug>` | competition-analyst ∥ solution-researcher, data-detective | recon, data download, `kgkit init`, EDA + adversarial validation, frozen folds, the metric, baseline and first submission |
+| Set up | `/kg-adopt <slug>` | none | an existing repo as it is: writes only `.kaggle-gm/`, imports past submissions and experiments |
+| Set up | `/kg-recon` · `/kg-eda` | competition-analyst, solution-researcher · data-detective | the competition, prior art and the data's red flags, again or in more depth |
+| Set up | `/kg-cv` · `/kg-baseline` | none | the frozen fold split · diverse baselines, the main one marked as the accepted baseline |
+| Improve | `/kg-ideas` | error-analyst, solution-researcher | ideas into `kgkit backlog`, ranked by gain, probability and cost, from error analysis, public notebooks, prior art and levers |
+| Improve | `/kg-experiment` | experiment-runner, validation-auditor | one change on the frozen folds, logged, compared paired with the accepted baseline, decided keep / discard. Tabular: `kgkit features search` (thousands of candidates, batch-screened, rechecked on a fresh split) |
+| Improve | `/kg-grind` | experiment-runner, validation-auditor, error-analyst, solution-researcher, ensemble-architect | the experiment loop within a time and GPU budget; never submits |
+| Improve | `/kg-gpu` | none | no local GPU: 1-fold screens on Kaggle (2 per T4x2 session, pruned), then full-fold runs, within the weekly quota |
+| Improve | `/kg-debug` | validation-auditor | when CV and LB disagree |
+| Combine | `/kg-ensemble` | ensemble-architect | same-fold OOFs, pruning, hill climbing / multi-level / residual stacking, an honest score |
+| Submit | `/kg-submit` | none | validated, within today's budget, the LB score attached to the ledger, the CV↔LB correlation updated |
+| Submit | `/kg-kernel` | kernel-packager | an offline notebook for a code competition |
+| Finish | `/kg-final` | none | the finals: best honest CV plus a hedge, aware of LB noise |
+| Finish | `/kg-postmortem` | solution-researcher | scores, how the finals did, what predicted private, lessons for next time |
+| Finish | `/kg-showcase` | none | `solution/` (the final pipeline and the commands that reproduce it) and `journey/` (how the ideas developed, phase by phase, from the ledger with links to each experiment's code); README, license, figures, write-up draft; audited before anything goes public, asks before each public step |
+| Any time | `/kg-status` · `/kaggle-monitor` · `/kg-update` | none | the dashboard · the Kaggle pane · update the plugin |
+
+The `feature-engineer` agent has no command: Claude starts it when you ask for new features or a feature-selection
+pass.
 
 Each workspace gets a `CLAUDE.md` with non-negotiable rules (frozen folds, log every run, one
 change per experiment, trust CV and check it against LB, no leakage, validate before
