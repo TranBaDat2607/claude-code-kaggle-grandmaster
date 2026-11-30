@@ -59,6 +59,36 @@ auto-update under `/plugin` → **Marketplaces**.
 
 ## Commands
 
+Which command to run at each stage of a competition. Solid arrows are the usual path, dotted ones are taken when
+needed; the [reference](docs/reference.md#how-a-competition-flows) lists the agents each command starts.
+
+```mermaid
+flowchart TD
+  start(["/kg-start slug<br/>new competition"]) --> recon
+  adopt(["/kg-adopt slug<br/>already weeks in"]) --> ideas
+  subgraph setup["1 · Set up: what /kg-start runs, each also a command of its own"]
+    recon["/kg-recon"] --> eda["/kg-eda"] --> cv["/kg-cv<br/>frozen folds"] --> base["/kg-baseline<br/>+ first submission"]
+  end
+  subgraph improve["2 · Improve: one change per experiment"]
+    ideas["/kg-ideas<br/>ranked backlog"] --> exp["/kg-experiment<br/>or the /kg-grind loop"]
+    exp -- keep / discard --> ideas
+    exp -. no local GPU .-> gpu["/kg-gpu"]
+    exp -. CV and LB disagree .-> dbg["/kg-debug"]
+  end
+  subgraph combine["3 · Combine and submit"]
+    ens["/kg-ensemble"] --> sub["/kg-submit"]
+    sub -. code competition .-> ker["/kg-kernel"]
+  end
+  subgraph finish["4 · Finish"]
+    fin["/kg-final<br/>before the deadline"] --> pm["/kg-postmortem<br/>after it"] --> show["/kg-showcase"]
+  end
+  base --> ideas
+  exp --> ens
+  sub -- LB score into the ledger --> ideas
+  sub --> fin
+  ker --> fin
+```
+
 | Command | What it does |
 |---|---|
 | `/kg-start <slug>` | New competition: recon, data, EDA, frozen folds, baseline and first submission |
