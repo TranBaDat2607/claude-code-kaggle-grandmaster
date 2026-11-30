@@ -23,14 +23,16 @@ from pathlib import Path
 
 # subcommand -> also allowed with no arguments (Bash(kgkit status) next to Bash(kgkit status *))
 SUBCOMMANDS: dict[str, bool] = {
-    "status": True, "ledger": False, "exp": False, "backlog": False, "final": True, "standing": True, "config": True,
-    "eda": False, "adv": False, "validate": False, "metrics": True, "score": False, "speedcheck": False,
+    "status": True, "ledger": False, "exp": False, "backlog": False, "findings": False, "final": True, "standing": True, "config": True,
+    "eda": False, "adv": False, "scan": False, "validate": False, "metrics": True, "score": False, "speedcheck": False,
     "blend": False, "features": False, "pages": True, "discussions": False, "kernels top": True,
     "kernels pull": False, "datasets": False, "audit-repo": True, "whoami": True, "update-check": True,
     "gpu quota": True, "gpu plan": True, "gpu status": True, "gpu log": True, "gpu wait": False,
     "gpu collect": False, "gpu build": False, "gpu release": False, "grind": False, "screen": False,
     "sweep status": True, "sweep decide": False, "sweep fidelity": True,
     "audit check": False, "audit dossier": False, "audit status": True,
+    "challenge tier": True, "challenge dossier": False, "challenge evidence": False, "challenge status": True,
+    "challenge calibration": True,
 }
 NEVER = ("gpu push", "gpu repush", "gpu cancel", "vendor", "bench", "recheck", "sweep run", "folds", "init", "adopt")
 SETTINGS = Path(".claude") / "settings.local.json"

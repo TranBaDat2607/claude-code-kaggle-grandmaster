@@ -722,6 +722,13 @@ def dossier(root: str | Path, ref: str, against: str | None = None, max_lines: i
     for c in res["checks"]:
         if c["level"] == "high" and c["check"] == "oof-vs-test":
             focus.insert(0, "steps 2 and 6: a feature or input present in train but not at test time")
+    from . import findings as FD
+
+    leads = [i for i in FD.items(root) if i.get("status") != "refuted"
+             and {"validation", "audit"} & set(i.get("implication") or [])]
+    if leads:
+        lines += ["", "## Findings (data-detective's, on validation and audits: leads to check)", ""]
+        lines += [f"- {FD.line(i)}" for i in leads[:20]]
     lines += ["", "## Your report", ""]
     if res["scope"] == "edge":
         lines.append(f"Audit what changed between {e.parent_id} and {e.id}: the diff and options above, not the "

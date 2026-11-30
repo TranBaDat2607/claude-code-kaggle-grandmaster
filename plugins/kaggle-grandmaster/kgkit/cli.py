@@ -9,6 +9,7 @@ Commands
   folds       write folds.csv with a leak-free strategy and print the fold report
   eda         markdown EDA report with red flags
   adv         adversarial validation (train vs test)
+  scan        order | dupes | entities | missing | stability | slices | all  — ranked anomalies for data-detective
   score       score a prediction column against a truth column with a registered metric
   metrics     list registered metrics
   ledger      list | best | show | lb | add | change | tag | compare | noise | decide | baseline | lineage | dag |
@@ -20,6 +21,9 @@ Commands
   audit       check | dossier | status | record  - the experiment audit: edge checks, the dossier for
               validation-auditor, what each record still needs
   backlog     add | list | set | render | fidelity  — the ranked idea backlog (human vs GPU hours)
+  findings    add | set | list | render  — what data-detective asked of the data and found
+  challenge   tier | dossier | evidence | status | calibration | record  — data-detective's challenge of a costly
+              or bold idea before it runs (GO / PROBE / DROP)
   features    search  — generate and screen thousands of candidate features on the frozen folds
   kernels     top | pull | review  — study and reproduce public notebooks
   discussions sync | top | search | solutions | read  — competition forum (live, or Meta Kaggle)
@@ -1006,9 +1010,16 @@ def cmd_status(a):
         print(led.table(a.n))
     from .backlog import Backlog
 
-    top = Backlog(root).ranked()[:3]
+    from . import challenge as CH
+
+    top = CH.top_lines(root, Backlog(root).ranked()[:3], "top of the backlog")
     if top:
-        print("\ntop of the backlog: " + "; ".join(f"#{i['id']} {i['idea'][:60]}" for i in top))
+        print("\n" + "\n".join(top))
+    from . import findings as FD
+
+    found = FD.brief_line(root)
+    if found:
+        print("\n" + found)
     from . import layout as LY
 
     layout = LY.brief_line(root)
@@ -1187,6 +1198,24 @@ def cmd_eda(a):
         Path(a.out).write_text(rep, encoding="utf-8")
         print(f"wrote {a.out}")
     print(rep)
+
+
+def cmd_scan(a):
+    from .scans import cli_scan
+
+    cli_scan(a)
+
+
+def cmd_challenge(a):
+    from .challenge import cli_challenge
+
+    cli_challenge(a)
+
+
+def cmd_findings(a):
+    from .findings import cli_findings
+
+    cli_findings(a)
 
 
 def cmd_adv(a):
@@ -2524,6 +2553,12 @@ def cmd_backlog(a):
                    cost=a.cost, gpu_hours=a.gpu_hours, evidence=a.evidence, source=a.source,
                    first_experiment=a.first_experiment, screen_gain=a.screen_gain, full_gain=a.full_gain)
         print(f"#{i['id']} {i['idea']} -> {i['status']}" + (f": {i['result']}" if i.get("result") else ""))
+        if a.status == "running":
+            from . import challenge as CH
+
+            warn = CH.warning(bl.root, i)
+            if warn:
+                print(warn)
     elif a.action == "render":
         print(f"wrote {bl.render(a.out)}")
     elif a.action == "fidelity":
@@ -3338,6 +3373,16 @@ def cmd_gpu(a):
               f"log {rec['dir']}/session.log). Next: python -m kgkit gpu wait {rec['kernel']} --collect  (run it in "
               "the background)")
     elif a.gpu_cmd == "push":
+        if a.backlog is not None:
+            from . import challenge as CH
+            from .backlog import Backlog
+
+            try:
+                warn = CH.warning(G._root(None), Backlog(G._root(None)).get(a.backlog))
+            except KeyError:
+                warn = f"warning: no backlog idea #{a.backlog}"
+            if warn:
+                print(warn)
         rec = G.push(None, a.dir, force=a.force, hours=a.hours, check_sources=not a.no_source_check,
                      check_sessions=not a.no_session_check, account=a.account)
         built = rec.get("jobs") != ["notebook"]
@@ -3711,6 +3756,52 @@ _AUDIT_ACTIONS = {
                [_EXP], "--against --verdict --scope --finding --why"),
 }
 
+_FINDINGS_OPTIONS = [
+    ("--kind", dict(choices=["question", "finding"], help="question (default) or finding")),
+    ("--status", dict(help="open (default) | confirmed | refuted; `list --status all` shows refuted too")),
+    ("--lens", dict(help="where the question came from: process | test-split | assumption | scan | model | "
+                         "failure-mode")),
+    ("--evidence", dict(help="numbers and aggregates (never data rows: the file is committed)")),
+    ("--script", dict(help="the reproducible check, e.g. src/eda/dupes.py")),
+    ("--implication", dict(help="comma list: validation, ideas, audit")),
+    ("--idea", dict(type=int, help="the backlog idea it bears on")),
+    ("--by", dict(help="who recorded it (data-detective)")),
+    ("--search", dict(help="regex over text and evidence")),
+    ("--all", dict(action="store_true", help="include refuted")),
+    ("-n", dict(type=int, default=50)),
+    ("--out", dict(help="output path (default reports/findings.md)")),
+]
+_FINDINGS_FIELDS = "--kind --status --lens --evidence --script --implication --idea --by"
+_FINDINGS_ACTIONS = {
+    "add": ("record a question (or a finding)", [("text", "+", "the question or finding, in words")],
+            _FINDINGS_FIELDS),
+    "set": ("update an item (options left out keep their value)",
+            [("id", None, "finding id"), ("text", "*", "new text (optional)")], _FINDINGS_FIELDS),
+    "list": ("open questions first, then confirmed findings (refuted with --all or --status refuted)", [],
+             "--status --search --all -n"),
+    "render": ("write reports/findings.md", [], "--out"),
+}
+
+_CHALLENGE_OPTIONS = [
+    ("--out", dict(help="dossier: write it here (e.g. work/challenge/<n>.md)")),
+    ("--prob", dict(type=float, help="record: the revised probability that the idea works")),
+    ("--kill", dict(help="record: PROBE - the cheap run and the result that drops the idea; DROP - the evidence")),
+    ("--why", dict()),
+    ("--by", dict(help="record: who gave the verdict (the hook records data-detective's)")),
+]
+_CHALLENGE_ACTIONS = {
+    "tier": ("each open idea's challenge tier (0 run it, 1 challenge, 2 challenge + data check) and verdict",
+             [("id", "?", "one backlog id")], ""),
+    "dossier": ("phase 1 for data-detective: the claim and the workspace, not the evidence; records the request",
+                [("id", None, "backlog id")], "--out"),
+    "evidence": ("phase 2: what the idea rests on, and the closed ideas and ledger runs like it",
+                 [("id", None, "backlog id")], ""),
+    "status": ("challenges waiting for a verdict, ideas that owe one, verdicts, calibration", [], ""),
+    "calibration": ("do the challenged probabilities beat the proposer's (Brier, decided ideas)?", [], ""),
+    "record": ("record a verdict by hand (data-detective's are recorded by its hook)",
+               [("id", None, "backlog id"), ("verdict", None, "GO | PROBE | DROP")], "--prob --kill --why --by"),
+}
+
 _BACKLOG_OPTIONS = [
     ("--gain", dict(type=float, help="expected gain 1-5 (1 = noise level, 5 = leak/new data scale)")),
     ("--prob", dict(type=float, help="probability it works, 0-1")),
@@ -3718,7 +3809,8 @@ _BACKLOG_OPTIONS = [
     ("--gpu-hours", dict(type=float, help="unattended Kaggle GPU hours (ranked against the quota left before the "
                                           "deadline, not as human time)")),
     ("--evidence", dict()),
-    ("--source", dict(help="error-analysis | eda | forum | notebook | prior-art | brainstorm | domain")),
+    ("--source", dict(help="error-analysis | eda | detective | forum | notebook | prior-art | brainstorm | "
+                               "domain")),
     ("--first-experiment", dict(help="the smallest experiment that tests the idea (e.g. its command)")),
     ("--status", dict(choices=["todo", "running", "done", "dropped"])),
     ("--exp", dict(help="ledger id of an experiment testing this idea")),
@@ -3942,6 +4034,23 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--save-p", help="write per-train-row p(test) to this csv")
     s.set_defaults(fn=cmd_adv)
 
+    s = sub.add_parser("scan", help="ranked anomalies for data-detective: order, dupes, entities, missing, "
+                                    "stability, slices",
+                       description="Broad, cheap checks that flag what is surprising: the target following the row "
+                                   "order or the id, duplicate and conflicting rows, train rows copied in test, hidden "
+                                   "groups, missingness, relations that change across folds, and slices where the "
+                                   "out-of-fold loss is high (found on half the folds, confirmed on the other half).")
+    s.add_argument("which", help="order | dupes | entities | missing | stability | slices | all")
+    s.add_argument("train")
+    s.add_argument("--test")
+    s.add_argument("--target", help="default: competition.json target")
+    s.add_argument("--id-col", help="default: competition.json id_col")
+    s.add_argument("--folds", help="FILE[:COL] fold ids (default data/folds.csv when it exists)")
+    s.add_argument("--oof", help="out-of-fold predictions for `slices`: a ledger id, FILE:COL or a .npy")
+    s.add_argument("--time-col", help="stability: compare time buckets of this column instead of folds")
+    s.add_argument("--out", help="also write the report here (e.g. work/scan.md)")
+    s.set_defaults(fn=cmd_scan)
+
     s = sub.add_parser("score", help="score predictions")
     s.add_argument("metric")
     s.add_argument("truth", help="FILE:COLUMN[,COLUMN...]")
@@ -3971,6 +4080,16 @@ def build_parser() -> argparse.ArgumentParser:
                        epilog="`kgkit backlog <action> --help` shows one action's arguments and options")
     _action_parsers(s, _BACKLOG_ACTIONS, _BACKLOG_OPTIONS)
     s.set_defaults(fn=cmd_backlog)
+
+    s = sub.add_parser("challenge", help="data-detective's challenge of a costly or bold idea (GO / PROBE / DROP)",
+                       epilog="`kgkit challenge <action> --help` shows one action's arguments and options")
+    _action_parsers(s, _CHALLENGE_ACTIONS, _CHALLENGE_OPTIONS)
+    s.set_defaults(fn=cmd_challenge)
+
+    s = sub.add_parser("findings", help="the data-detective's questions and findings",
+                       epilog="`kgkit findings <action> --help` shows one action's arguments and options")
+    _action_parsers(s, _FINDINGS_ACTIONS, _FINDINGS_OPTIONS)
+    s.set_defaults(fn=cmd_findings)
 
     s = sub.add_parser("features", help="automated feature search")
     s.add_argument("action", choices=["search"])
@@ -4259,6 +4378,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "the session slots look full, or the machine shape is not one Kaggle is known to accept")
     s.add_argument("--no-source-check", action="store_true", help="skip the check that input kernels have finished")
     s.add_argument("--no-session-check", action="store_true", help="skip the busy-session preflight")
+    s.add_argument("--backlog", type=int, metavar="N",
+                   help="the backlog idea this run tests: says so first when the idea still owes its challenge")
     s.add_argument("--account", help="push as this account registered in the Kaggle pane (alias or username), not the "
                                      "active one: the kernel becomes its (<user>/<slug>), its quota, sessions and "
                                      "competition entry are checked, and its token is used; the active account stays. "

@@ -11,6 +11,9 @@ allowed-tools:
   - 'Bash(kgkit audit dossier *)'
   - 'Bash(kgkit audit status *)'
   - 'Bash(kgkit backlog *)'
+  - 'Bash(kgkit challenge dossier *)'
+  - 'Bash(kgkit challenge status *)'
+  - 'Bash(kgkit challenge tier *)'
   - 'Bash(kgkit exp *)'
   - 'Bash(kgkit ledger *)'
   - 'Bash(kgkit status *)'
@@ -36,6 +39,13 @@ verdict, the bookkeeping is two kgkit calls: mark the idea running, then `kgkit 
    (`kgkit exp finish <id> baseline "<why>"`). If the idea is in the backlog, mark it
    `kgkit backlog set <n> --status running --first-experiment "<command you will run>"`; otherwise add it (same
    options). Keep its number `<n>` for step 7.
+   **Challenge**: when that call prints `challenge: idea #<n> is tier 1|2` (GPU hours, a big claim, a long build),
+   challenge it before building anything: `kgkit challenge dossier <n> --out work/challenge/<n>.md`, then the
+   `data-detective` agent on that file ("Challenge the idea in work/challenge/<n>.md and end your report with the
+   four lines it gives"); its verdict is recorded on the idea when it ends. **GO**: go on. **PROBE**: run the cheap
+   test its KILL line names first (a screen, one fold, a data check) and stop with a discard if KILL's result
+   shows. **DROP**: stop; the idea is closed with the evidence; tell the user. A run the user asked for by name
+   still gets the challenge: it is cheaper than the run.
 2. Restate the hypothesis, the *single* change, the baseline id, and the success criterion:
    paired gain ≥ ~2 standard errors of the per-fold differences (or of the OOF bootstrap) with most
    folds improving. Not "Δ > fold std": the fold std measures fold difficulty, which cancels in a

@@ -10,6 +10,7 @@ allowed-tools:
   - 'Bash(kgkit audit dossier *)'
   - 'Bash(kgkit audit status *)'
   - 'Bash(kgkit final *)'
+  - 'Bash(kgkit findings *)'
   - 'Bash(kgkit ledger *)'
   - 'Bash(kgkit status *)'
   - 'Bash(kaggle competitions submissions *)'
@@ -64,9 +65,11 @@ Follow the `final-submission-selection` skill.
    lines it gives"); independent ones in parallel. A pick that is covered is never audited again. A LEAKING verdict
    drops the pick; SUSPICIOUS goes in the table as a risk. Run `kgkit audit status` again until every pick is
    covered.
-5. Robustness checks: reproduce the chosen files from code (or confirm the kernel versions ran on
+5. **Open findings**: `kgkit findings list --status open` and the confirmed ones that bear on validation. A question
+   still open about the split, a shift or a leak goes in the table as a caveat on each pick it could hit.
+6. Robustness checks: reproduce the chosen files from code (or confirm the kernel versions ran on
    the hidden test with runtime margin); validate files.
-6. Run `kgkit final`: it asks Kaggle which submissions are selected. With none selected, Kaggle
+7. Run `kgkit final`: it asks Kaggle which submissions are selected. With none selected, Kaggle
    auto-selects the best public scores, which late in a Playground are often the fitted files: say which ones
    they are. Then tell the user to **select the picks on the website** before the deadline (Kaggle has no API
    for it), with the steps and the deadline in UTC and local time that `kgkit final` prints. Once they have

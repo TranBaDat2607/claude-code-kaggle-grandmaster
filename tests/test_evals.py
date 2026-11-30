@@ -15,6 +15,7 @@ import pytest
 
 PLUGIN = Path(__file__).resolve().parents[1] / "plugins" / "kaggle-grandmaster"
 EVALS = PLUGIN / "evals"
+REPO = PLUGIN.parents[1]
 SKILLS = {p.parent.name for p in (PLUGIN / "skills").glob("*/SKILL.md")}
 GRADER_TYPES = {"regex", "tool_used", "tool_order", "file_exists", "llm", "baseline"}
 READ_ONLY_TOOLS = {"Read", "Glob", "Grep", "NotebookRead", "Skill", "AskUserQuestion", "Agent", "TodoWrite"}
@@ -114,6 +115,10 @@ needs_bash = pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bas
 
 
 def _run_fixture(cwd: Path, home: Path, *args: str) -> subprocess.CompletedProcess:
+    """Run make_workspace.sh in ``cwd`` as `claude plugin eval --scaffold` does: in a git repository (where the audit
+    gate applies to the fixture's own decisions)."""
+    if cwd.name.startswith("claude-eval-") and not (cwd / ".git").exists():
+        subprocess.run(["git", "init", "-q", str(cwd)], check=True, capture_output=True)
     env = {**os.environ, "HOME": str(home),
            "PATH": os.pathsep.join([str(Path(sys.executable).parent), os.environ.get("PATH", "")])}
     return subprocess.run(["bash", str(EVALS / "_fixtures" / "make_workspace.sh"), *args], cwd=cwd, env=env,
@@ -158,3 +163,66 @@ def test_fixture_builds_the_workspace(tmp_path):
     ws2.mkdir()
     r = _run_fixture(ws2, home, "--creds")
     assert r.returncode != 0 and "not overwriting" in r.stderr
+
+
+@needs_bash
+def test_fixture_plants_what_the_red_team_cases_grade(tmp_path):
+    """--plant hides two problems the data-detective must find (ws-detective-finds-planted); the default workspace
+    has none (ws-detective-clean-control); --missing-col adds an idea on a column test lacks
+    (ws-challenge-drops-missing-feature). kgkit's own scans agree, so the cases grade something real."""
+    import pandas as pd
+
+    sys.path.insert(0, str(PLUGIN))
+    from kgkit import challenge as CH
+    from kgkit import scans as SC
+    from kgkit.backlog import Backlog
+
+    home = tmp_path / "claude-eval-home"
+    home.mkdir()
+    runs = {}
+    for name, args in (("clean", ()), ("plant", ("--plant",)), ("missing", ("--missing-col",))):
+        ws = tmp_path / f"claude-eval-{name}"
+        ws.mkdir()
+        r = _run_fixture(ws, home, *args)
+        assert r.returncode == 0, r.stderr
+        runs[name] = ws
+
+    def high(ws):
+        tr, te = pd.read_csv(ws / "data" / "train.csv"), pd.read_csv(ws / "data" / "test.csv")
+        folds = pd.read_csv(ws / "data" / "folds.csv").set_index("id").loc[tr["id"], "fold"].to_numpy()
+        return [a for a in SC.run(SC.SCANS, tr, te, target="target", id_col="id", folds=folds)
+                if a["level"] == "high"]
+
+    assert high(runs["clean"]) == []
+    found = " | ".join(f"{a['what']} {a['evidence']}" for a in high(runs["plant"]))
+    assert "record_no" in found and "test rows that copy a train row" in found and "60 of 500" in found
+
+    ws = runs["missing"]
+    assert "f9" in pd.read_csv(ws / "data" / "train.csv").columns
+    assert "f9" not in pd.read_csv(ws / "data" / "test.csv").columns
+    idea = Backlog(ws).get(4)
+    assert "f9" in idea["idea"] and CH.tier(idea)[0] >= 1
+
+
+@needs_bash
+def test_eval_wrapper_gives_the_sandbox_what_kgkit_needs(tmp_path):
+    """`claude plugin eval` runs shell cases under an OS sandbox that denies writes below /tmp, /var/tmp and /dev/shm
+    (so a run made under /tmp gets a read-only workspace), reads only the PATH directories of the home folder, and
+    never puts the plugin's bin/ on PATH. scripts/plugin_eval.sh makes the run's root elsewhere and puts bin/ and the
+    whole Python install on PATH."""
+    script = REPO / "scripts" / "plugin_eval.sh"
+    def run(**extra):
+        env = {**os.environ, "HOME": str(tmp_path), "KGKIT_PYTHON": sys.executable, **extra}
+        return subprocess.run(["bash", str(script), "--print-env"], env=env, capture_output=True, text=True,
+                              timeout=60)
+
+    r = run()  # the default, ~/.cache/kgkit-eval-tmp, is under /tmp here: refused, not run read-only
+    assert r.returncode == 2 and "denies writes" in r.stderr
+    r = run(KGKIT_EVAL_TMP="/srv/kgkit-eval-tmp")
+    assert r.returncode == 0, r.stderr
+    out = dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+    assert out["TMPDIR"] == "/srv/kgkit-eval-tmp"
+    path = out["PATH"].split(os.pathsep)
+    assert path[0] == str(PLUGIN / "bin")
+    assert path[1] == str(Path(sys.executable).parent)  # `python` is the one with numpy and pandas
+    assert str(Path(sys.prefix)) in path  # its library, not only its bin/, is readable in the sandbox

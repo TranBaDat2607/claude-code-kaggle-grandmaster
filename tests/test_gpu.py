@@ -708,7 +708,8 @@ def test_image_template_timeout_resume_and_assemble(tmp_path, plugin_root):
                                  "kgkit/evalset.py", "kgkit/finals.py", "kgkit/audit.py", "kgkit/progress.py",
                                  "kgkit/kaggle_gpu_runner.py", "kgkit/monitor.py", "kgkit/kaggle_monitor_cell.py",
                                  "kgkit/update.py", "kgkit/filelock.py", "kgkit/grind.py", "kgkit/permissions.py",
-                                 "kgkit/localrun.py"])
+                                 "kgkit/localrun.py", "kgkit/findings.py",
+                                 "kgkit/challenge.py"])
 def test_stdlib_only(plugin_root, rel):
     """Hooks import gpu/budget/state, and the runner executes inside Kaggle: standard library only."""
     import ast
@@ -726,3 +727,20 @@ def test_stdlib_only(plugin_root, rel):
 def test_runner_prints_ascii(plugin_root):
     src = (plugin_root / "kgkit" / "kaggle_gpu_runner.py").read_text(encoding="utf-8")
     assert src.isascii()
+
+
+def test_bundle_leaves_out_what_only_runs_on_the_users_machine():
+    """Claude Code settings, the plugin update, grind sessions and the Kaggle-CLI helpers never run in a kernel: they
+    stay out of the bundle (Kaggle refuses a script of 1 MB; the bundled kgkit/ is most of it), and no bundled
+    module but the CLI's own commands imports them."""
+    import re
+
+    local = {"permissions.py", "update.py", "grind.py", "kaggle_submissions.py", "kaggle_outputs.py"}
+    assert local <= G.BUNDLE_KGKIT_LOCAL_ONLY
+    names = "|".join(m[:-3] for m in local)
+    rx = re.compile(rf"^\s*(from \.|from kgkit|import kgkit).*\b({names})\b", re.M)
+    kg = G.KGKIT_DIR
+    for f in kg.glob("*.py"):
+        if f.name in G.BUNDLE_KGKIT_LOCAL_ONLY or f.name == "cli.py":
+            continue
+        assert not rx.search(f.read_text(encoding="utf-8")), f.name

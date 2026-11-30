@@ -33,9 +33,11 @@ from . import filelock as FL
 from . import state as S
 
 STATUSES = ("todo", "running", "done", "dropped")
+# challenge / prob_before / kill: the data-detective's verdict on the idea (kgkit.challenge), the proposer's
+# probability before the challenge revised it, and the run and result that would drop the idea
 FIELDS = ("idea", "evidence", "source", "gain", "prob", "cost", "gpu_hours", "status", "first_experiment",
-          "result", "screen_gain", "full_gain")
-NUMERIC = ("gain", "prob", "cost", "gpu_hours", "screen_gain", "full_gain")
+          "result", "screen_gain", "full_gain", "challenge", "prob_before", "kill")
+NUMERIC = ("gain", "prob", "cost", "gpu_hours", "screen_gain", "full_gain", "prob_before")
 GPU_WEIGHT = 0.1  # one unattended Kaggle GPU hour, inside the quota, vs one hour of hands-on work
 
 
@@ -137,6 +139,12 @@ class Backlog:
                 return i
         raise KeyError(f"backlog item {item_id} not found")
 
+    def get(self, item_id: int) -> dict:
+        for i in self.items():
+            if i["id"] == int(item_id):
+                return i
+        raise KeyError(f"backlog item {item_id} not found")
+
     def gpu_budget(self) -> float | None:
         if not hasattr(self, "_gpu_budget"):
             self._gpu_budget = gpu_budget(self.root)
@@ -170,7 +178,8 @@ class Backlog:
             idea = i["idea"].replace("|", "/")[:70]
             gpu = f"{i['gpu_hours']:g}" if i.get("gpu_hours") else ""
             lines.append(f"| {i['id']} | {self.score(i):.2f} | {idea} | {i['gain']:g} | {i['prob']:g} | "
-                         f"{i['cost']:g} | {gpu} | {i['status']} | {i.get('source') or ''} | "
+                         f"{i['cost']:g} | {gpu} | {i['status']}{', ' + i['challenge'] if i.get('challenge') else ''} | "
+                         f"{i.get('source') or ''} | "
                          f"{(i.get('result') or '').replace('|', '/')[:40]} |")
         if any(i.get("gpu_hours") for i in items):
             b = self.gpu_budget()

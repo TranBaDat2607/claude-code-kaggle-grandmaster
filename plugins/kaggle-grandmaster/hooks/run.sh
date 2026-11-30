@@ -7,6 +7,7 @@
 #   passes too. post_tool.py also starts for a command that writes a .log/.out file (to say logs go in work/);
 #   pre_tool.py for a git add, commit or push (the repo guard: what would go to GitHub, kgkit/repoguard.py), and for
 #   `kgkit kernels inputs ... --download` (asks before a public notebook's inputs are downloaded).
+# - challenge_stop.py starts only for a payload naming data-detective (its challenge verdicts).
 # - On Windows `python3` may be the Microsoft Store stub, so every candidate is test-run.
 # - Hooks fail open: any problem here exits 0 and never blocks the user.
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -14,6 +15,13 @@ SCRIPT="$1"
 INPUT="$(cat)"
 
 case "$SCRIPT" in
+  challenge_stop.py)
+    # only data-detective's stop can carry a challenge verdict
+    case "$INPUT" in
+      *data-detective*) ;;
+      *) exit 0 ;;
+    esac
+    ;;
   pre_tool.py)
     case "$INPUT" in
       *kaggle*|*KAGGLE*|*Kaggle*|*submit*|*Submit*|*SUBMIT*|*"remaining today"*) ;;

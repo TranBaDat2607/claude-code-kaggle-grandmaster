@@ -27,9 +27,8 @@ PRELOAD = {
     "kernel-packager": ["code-competitions"],
 }
 MODEL = {  # sonnet: reading, summarising, assembling; inherit: judgement, training code, leak-sensitive work
-    "competition-analyst": "sonnet", "solution-researcher": "sonnet", "data-detective": "sonnet",
-    "kernel-packager": "sonnet",
-    "validation-auditor": "inherit", "error-analyst": "inherit", "ensemble-architect": "inherit",
+    "competition-analyst": "sonnet", "solution-researcher": "sonnet", "kernel-packager": "sonnet",
+    "validation-auditor": "inherit", "data-detective": "inherit", "error-analyst": "inherit", "ensemble-architect": "inherit",
     "experiment-runner": "inherit", "feature-engineer": "inherit",
 }
 PRELOAD_BUDGET = 20_000  # characters of preloaded SKILL.md per agent, paid every time it starts

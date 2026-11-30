@@ -61,9 +61,9 @@ flowchart TD
 | Set up | `/kg-start <slug>`: recon, data, EDA, frozen folds, baseline (audited whole), first submission | competition-analyst, solution-researcher, data-detective, validation-auditor |
 | Set up | `/kg-adopt <slug>`: your repo as it is, past submissions and experiments imported | none |
 | Set up | `/kg-recon` · `/kg-eda` · `/kg-cv` · `/kg-baseline` | competition-analyst, solution-researcher · data-detective · none · none |
-| Improve | `/kg-ideas`: a ranked idea backlog | error-analyst, solution-researcher |
-| Improve | `/kg-experiment`: one change, compared with the accepted baseline, audited to its risk before a keep, kept or discarded | experiment-runner, validation-auditor |
-| Improve | `/kg-grind`: the experiment loop within a budget; never submits | experiment-runner, validation-auditor, error-analyst, solution-researcher, ensemble-architect |
+| Improve | `/kg-ideas`: a ranked idea backlog, with the data-detective's findings and the ideas that owe a challenge | error-analyst, solution-researcher, data-detective |
+| Improve | `/kg-experiment`: one change, challenged first when costly or bold, compared with the accepted baseline, audited to its risk before a keep, kept or discarded | data-detective, experiment-runner, validation-auditor |
+| Improve | `/kg-grind`: the experiment loop within a budget; never submits | experiment-runner, validation-auditor, data-detective, error-analyst, solution-researcher, ensemble-architect |
 | Improve | `/kg-gpu`: train on Kaggle's GPUs and TPUs within the weekly quota | none |
 | Improve | `/kg-debug`: CV and LB disagree | validation-auditor |
 | Combine | `/kg-ensemble`: hill climbing and stacking on same-fold predictions | ensemble-architect |
@@ -120,7 +120,7 @@ What's in the plugin:
     checks Claude's own `git add`/`commit`/`push` the same way
 - `templates/`: tabular (GBDTs + linear / kNN / SVM / MLP), image and transformer training, offline inference
   kernel, a notebook cell that reports a session's resources to the pane, workspace CLAUDE.md
-- `evals/`: `claude plugin eval` suite (57 cases)
+- `evals/`: `claude plugin eval` suite (60 cases)
 
 ## Data and network access
 

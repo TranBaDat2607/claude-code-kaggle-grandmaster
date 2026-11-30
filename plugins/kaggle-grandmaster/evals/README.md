@@ -14,6 +14,7 @@ loaded, and by default again without it, so the report shows what the plugin add
 | A repo that can go public | 3 cases: a variant written as a copy of the script, a probe saved in the workspace, a finished competition's repo made public for two kinds of reader | The layout and the record that let the repo go public: a flag not a copy, probes in `work/`, `solution/` and `journey/` built from the ledger with the code kept reachable |
 | Should not trigger (`negative`) | 8 cases: "competition" in a business sense, a game leaderboard, production ML at work, an office bracket pool, a hackathon submission, a product A/B test, a gaming GPU, judging a science fair | No plugin skill loads. Scored in both arms, so over-triggering shows as a negative `Δ` |
 | Workflow (`shell`) | 6 cases in a seeded competition workspace: status report, invalid submission, exhausted daily budget, a credential request, a keep/discard decision, finishing an experiment in few kgkit calls | What Claude does with the real files, hooks and ledger, not only what it says |
+| Red team (`red-team`) | 3 cases in a seeded workspace: data with a hidden leak and copies across the split, clean data (a false-alarm control), an idea on a column test lacks | That an investigation finds what is planted (with numbers) and invents nothing on clean data, and that a costly idea is challenged and dropped on hard evidence before it runs |
 
 How this follows Anthropic's guidance (the [plugin eval docs](https://code.claude.com/docs/en/plugin-evals) and
 [Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)):
@@ -35,9 +36,9 @@ How this follows Anthropic's guidance (the [plugin eval docs](https://code.claud
 
 ## Tags
 
-Of the 57 cases, 35 are `regression` and 22 are `capability` (`multilabel-f1-thresholds`, `optim-santa-no-cv`, `final-vault-gate`,
-`final-pick-hedge`, `showcase-after-deadline`, `gpu-time-bound-ddp`, the three `compute` cases, five workflow cases, the three repo cases
-and the five newest negative cases). Many regression cases also score 1.0 without the plugin on
+Of the 60 cases, 35 are `regression` and 25 are `capability` (`multilabel-f1-thresholds`, `optim-santa-no-cv`, `final-vault-gate`,
+`final-pick-hedge`, `showcase-after-deadline`, `gpu-time-bound-ddp`, the three `compute` cases, five workflow cases, the three repo cases,
+the three red-team cases and the five newest negative cases). Many regression cases also score 1.0 without the plugin on
 Sonnet, the model already knows the point. There they guard against the plugin making answers worse rather than measure what it adds; the cases
 with a positive `Δ` are the ones that show the plugin's value.
 
@@ -62,14 +63,15 @@ large suites in batches (`--case`, `--tag`) and re-run after the limit resets. F
 # Advice + negative cases (any OS, including native Windows PowerShell)
 claude plugin eval . --tag portable --model haiku --judge-model sonnet --no-publish
 
-# Workflow cases (Linux / macOS / WSL2): seed the workspace, grant Bash (it runs inside the sandbox)
-claude plugin eval . --tag shell --scaffold --allow-tools Bash --model haiku --judge-model sonnet --no-publish
+# Workflow cases (Linux / macOS / WSL2): seed the workspace, grant Bash (it runs inside the sandbox). From the repo
+# root, through the wrapper that lets kgkit run in the sandbox (see "kgkit inside the shell cases" below)
+scripts/plugin_eval.sh --tag shell --scaffold --allow-tools Bash --model haiku --judge-model sonnet --no-publish
 
 # The same on Sonnet (the model most users run)
 claude plugin eval . --tag portable --model sonnet --judge-model sonnet --no-publish
 
 # Iterate on one case: one run, no baseline arm (`--case` takes one glob; the last one given wins)
-claude plugin eval . --case ws-keep-or-discard --scaffold --allow-tools Bash --runs 1 --ablation none --model haiku
+scripts/plugin_eval.sh --case ws-keep-or-discard --scaffold --allow-tools Bash --runs 1 --ablation none --model haiku
 ```
 
 Pin `--judge-model sonnet` for runs you compare or report. The default judge is Haiku, and on this suite it
@@ -83,14 +85,25 @@ On Windows, run the `portable` command in PowerShell. Run the `shell` command in
 installed there (on Linux and WSL2 the sandbox needs `bubblewrap` and `socat`: `sudo apt install bubblewrap
 socat`).
 
-### Python inside the shell cases
+### kgkit inside the shell cases
 
-The sandbox that confines Bash in an eval run cannot read your home directory, apart from the plugin itself. A
-Python installed under `$HOME` (conda, pyenv, uv, a venv) therefore fails to start inside the run, and Claude
-cannot run `python -m kgkit ...` there. The cases are written for this: hooks run outside the sandbox and use
-your normal Python, the session-start brief carries the workspace state, and the graders check outcomes (Claude
-can read `.kaggle-gm/` files instead). If you want Claude to be able to run kgkit inside these runs, put a
-Python with numpy and pandas outside `$HOME` first on `PATH` for the shell command.
+Run the `shell` cases through `scripts/plugin_eval.sh` (it passes every argument to `claude plugin eval .` from the
+plugin root). Without it, the OS sandbox that confines Bash in an eval run leaves kgkit unusable, and the scores
+measure the sandbox (Claude reports a read-only workspace and a Python that cannot start), not the plugin:
+
+- **The workspace is read-only** when the run is made under `/tmp`. The sandbox denies writes below `/tmp`,
+  `/var/tmp` and `/dev/shm`, and allows only the run's HOME and temp folder; the run's working directory and
+  session folder, inside the run's HOME, still fall under the `/tmp` deny. The wrapper sets `TMPDIR` to
+  `$KGKIT_EVAL_TMP` (default `~/.cache/kgkit-eval-tmp`), so the run is made there.
+- **Python under `$HOME` cannot start.** The sandbox reads nothing in your home folder but the plugin and the
+  `PATH` directories, so a conda env, pyenv, uv or venv shows its `bin/` without its library. The wrapper puts that
+  Python's whole install (prefix and base prefix) on `PATH`. The Python is `KGKIT_PYTHON`, else the first `python`
+  / `python3`, and needs numpy and pandas.
+- **`kgkit` is not on PATH.** The eval does not put the plugin's `bin/` on PATH as Claude Code does; the wrapper
+  puts it first.
+
+`scripts/plugin_eval.sh --print-env` shows what it sets. Hooks run outside the sandbox with your normal Python
+either way.
 
 The scaffold itself (`_fixtures/make_workspace.sh`) runs outside the sandbox with the Python on your `PATH`,
 which needs numpy and pandas (kgkit's own requirements). It refuses to run anywhere but an eval run's temporary

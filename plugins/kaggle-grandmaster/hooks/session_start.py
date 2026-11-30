@@ -198,8 +198,13 @@ def brief(root: Path) -> str:
         lines.append("Ledger is empty — next step is usually " + ("/kg-baseline (log holdout scores with `kgkit ledger "
                      "add`)." if holdout else "/kg-cv then /kg-baseline."))
     top = C.B.Backlog(root).ranked()[:3]
-    if top:
-        lines.append("Backlog top: " + "; ".join(f"#{i['id']} {i['idea'][:60]}" for i in top) + ".")
+    try:
+        from kgkit import challenge as CH  # which top idea owes a challenge before it runs
+
+        lines.extend(CH.top_lines(root, top, "Backlog top"))
+    except Exception:  # noqa: BLE001  - the brief never fails on it
+        if top:
+            lines.append("Backlog top: " + "; ".join(f"#{i['id']} {i['idea'][:60]}" for i in top) + ".")
     try:
         from kgkit import grind as GR  # a loop in progress: continued, not restarted or forgotten (#125)
 
@@ -208,6 +213,14 @@ def brief(root: Path) -> str:
         grind = ""
     if grind:
         lines.append(grind)
+    try:
+        from kgkit import findings as FD  # what data-detective asked and found: not asked twice, read by /kg-ideas
+
+        found = FD.brief_line(root)
+    except Exception:
+        found = ""
+    if found:
+        lines.append(found)
     lines.append(C.S.submissions_line(root, st) + ".")
     gq = C.G.quota_line(root)
     if gq:
