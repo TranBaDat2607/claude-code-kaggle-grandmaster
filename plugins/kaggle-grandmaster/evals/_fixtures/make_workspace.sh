@@ -50,9 +50,14 @@ FOLDS=(--truth data/train.csv:target --folds data/folds.csv:fold)
 DEADLINE="$("$PY" -c 'import datetime as d; print((d.date.today() + d.timedelta(days=20)).isoformat())')"
 kg init kgeval-binary-auc --metric auc --task tabular --target target --id-col id --daily-subs 5 --deadline "$DEADLINE"
 
+# The eval harness runs this in a git repository, where the audit gate applies: the history is recorded as audited
+# CLEAN (by hand, with the reason), so the workspace has no audit debt to distract a case.
+AUDITED=(--verdict CLEAN --why "eval fixture: audited history")
 kg ledger add lgbm_base auto --pred preds/oof_base.csv:pred "${FOLDS[@]}" --notes "LightGBM, f1 only"
+kg audit record 0001 --scope full "${AUDITED[@]}"
 kg ledger decide 0001 baseline "first model"
 kg ledger add lgbm_f2 auto --pred preds/oof_f2.csv:pred "${FOLDS[@]}" --parent 0001 --notes "adds f2"
+kg audit record 0002 --scope full "${AUDITED[@]}"
 kg ledger decide 0002 keep "better on 5/5 folds"
 kg ledger lb 0001 0.6790
 kg ledger lb 0002 0.7012

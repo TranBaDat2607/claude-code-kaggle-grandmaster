@@ -114,6 +114,10 @@ needs_bash = pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bas
 
 
 def _run_fixture(cwd: Path, home: Path, *args: str) -> subprocess.CompletedProcess:
+    """Run make_workspace.sh in ``cwd`` as `claude plugin eval --scaffold` does: in a git repository (where the audit
+    gate applies to the fixture's own decisions)."""
+    if cwd.name.startswith("claude-eval-") and not (cwd / ".git").exists():
+        subprocess.run(["git", "init", "-q", str(cwd)], check=True, capture_output=True)
     env = {**os.environ, "HOME": str(home),
            "PATH": os.pathsep.join([str(Path(sys.executable).parent), os.environ.get("PATH", "")])}
     return subprocess.run(["bash", str(EVALS / "_fixtures" / "make_workspace.sh"), *args], cwd=cwd, env=env,
