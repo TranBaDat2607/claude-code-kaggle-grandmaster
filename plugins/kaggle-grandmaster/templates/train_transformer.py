@@ -669,7 +669,7 @@ def main():
             budget.write_status("done", **({"early_stop": early} if early is not None else {}))
             resume.unlink(missing_ok=True)
         print(f"fold {fold} {cfg['select']} {metric.name} {kept:.5f} (best evaluation {best:.5f})", flush=True)
-        del model, opt
+        model = opt = None  # free the fold's weights and optimiser state before the next fold
         if device.type == "cuda":
             torch.cuda.empty_cache()
 

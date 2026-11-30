@@ -2336,7 +2336,7 @@ def test_scores_known_only_from_the_submission_log_count(ws):
 def test_hand_recorded_picks_do_not_silence_the_warning_until_kaggle_confirms(tmp_path, monkeypatch, capsys):
     from kgkit import cli
 
-    led = _finals_ws(tmp_path)
+    _finals_ws(tmp_path)
     monkeypatch.chdir(tmp_path)
     cli.main(["config", "final_picks=0001,0002,gone"])
     out = capsys.readouterr().out

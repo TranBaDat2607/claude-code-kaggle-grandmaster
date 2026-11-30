@@ -2353,8 +2353,6 @@ def _ledger_noise(led, a):
 
 
 def cmd_blend(a):
-    import numpy as np
-    import pandas as pd
 
     from . import ensemble as E
     from . import metrics as M
@@ -2397,7 +2395,7 @@ def cmd_blend(a):
             res = E.multi_level_stack(oofs, tests, y, folds, metric, n_layers=a.levels)
             for i, ls in enumerate(res["layer_scores"], start=2):
                 print(f"level {i}: " + ", ".join(f"{k}={v:.6f}" for k, v in ls.items()))
-            print(f"final blend of the last level: " + ", ".join(f"{k}={v:.3f}" for k, v in res["weights"].items()))
+            print("final blend of the last level: " + ", ".join(f"{k}={v:.3f}" for k, v in res["weights"].items()))
             params = {"method": "stack", "levels": a.levels + 1, "members": ids, "final_weights": res["weights"],
                       "oof": "out-of-fold"}
         else:

@@ -30,6 +30,21 @@ jobs:
       - name: Test
         run: python -m pytest tests -q -n auto
 
+  # ruff.toml: rules that find bugs (undefined and unused names, syntax, invisible characters in source, mutable
+  # defaults), not style. Its own job, so a PR shows lint by name and fails in seconds. Pinned like requirements-dev.txt:
+  # a new ruff release adds rules, and that should be a PR of its own, not a red main.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install ruff==0.17.6
+      - name: Lint
+        run: ruff check . --output-format github
+
   # docs/skill-authoring.md: Anthropic's skill guidance as checks, in its own job so a PR shows the standard by name
   # and fails in seconds when a skill or agent breaks it.
   skill-standard:

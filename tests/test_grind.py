@@ -66,7 +66,7 @@ def test_experiments_done_are_counted_from_the_ledger(tmp_path, monkeypatch):
     start = time.time() + 5
     GR.start(ws, "sess-a", experiments=3, now=start)
     for name in ("a", "b"):
-        rec = led.log(name, 0.71)
+        led.log(name, 0.71)
         recs = [json.loads(l) for l in led.path.read_text().splitlines()]
         recs[-1]["time"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(start + 60))
         led.path.write_text("".join(json.dumps(r) + "\n" for r in recs))
