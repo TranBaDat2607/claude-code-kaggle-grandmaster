@@ -1,0 +1,9 @@
+{
+  "agent_id": "a0000000000000000",
+  "agent_type": "kaggle-grandmaster:validation-auditor",
+  "cwd": "<cwd>",
+  "hook_event_name": "SubagentStart",
+  "prompt_id": "00000000-0000-0000-0000-000000000000",
+  "session_id": "00000000-0000-0000-0000-000000000000",
+  "transcript_path": "<transcript_path>"
+}

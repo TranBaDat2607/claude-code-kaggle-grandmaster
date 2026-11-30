@@ -11,12 +11,14 @@ Commands
   adv         adversarial validation (train vs test)
   score       score a prediction column against a truth column with a registered metric
   metrics     list registered metrics
-  ledger      list | best | show | lb | add | tag | compare | noise | decide | baseline | lineage | import | phase |
-              journey
+  ledger      list | best | show | lb | add | change | tag | compare | noise | decide | baseline | lineage | dag |
+              import | phase | journey
   final       which submissions Kaggle has selected as finals, and whether auto-selection would pick a fitted file
               (`final pick`: the set of finals with the best expected private score, simulated)
   standing    rank, team count, medal cut-offs and ties on the leaderboard Kaggle shows (private after the end)
   exp         finish  - compare a logged run with its baseline, record the decision, close its backlog idea
+  audit       check | dossier | status | record  - the experiment audit: edge checks, the dossier for
+              validation-auditor, what each record still needs
   backlog     add | list | set | render | fidelity  — the ranked idea backlog (human vs GPU hours)
   features    search  — generate and screen thousands of candidate features on the frozen folds
   kernels     top | pull | review  — study and reproduce public notebooks
@@ -47,6 +49,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from . import dag as _dag
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 
@@ -1250,6 +1253,72 @@ def _fitted_note(r: dict) -> str:
             "correlation; `kgkit status` warns while Kaggle's auto-selection would take it)")
 
 
+def _audit_gate(led, ids: list[str], decision: str, a) -> None:
+    """keep, baseline and --member wait for the audit the edge checks ask for (`kgkit.edgecheck.gate`): refuse the
+    whole list, before anything is recorded, when one of them must wait."""
+    from . import edgecheck as EC
+
+    notes, refused = [], []
+    for i in ids:
+        ok, lines = EC.gate(led.root, i, decision.lower(), member=bool(getattr(a, "member", False)),
+                            unaudited=getattr(a, "unaudited", None))
+        (notes if ok else refused).extend(lines)
+    if refused:
+        raise SystemExit("\n".join(refused))
+    for line in notes:
+        print(line)
+
+
+def _mark_unaudited(led, ids: list[str], a) -> None:
+    why = (getattr(a, "unaudited", None) or "").strip()
+    if not why:
+        return
+    from . import dag as D
+
+    g = D.load(led.root)
+    for i in ids:
+        if not g.coverage(i).covered:
+            led.update(i, unaudited=why)
+
+
+def cmd_audit(a):
+    from . import edgecheck as EC
+    from . import state as S
+
+    root = S.find_root() or Path.cwd()
+    ref = a.args[0] if a.args else None
+    try:
+        if a.action == "check":
+            print(EC.format_check(EC.record(root, EC.check(root, ref, a.against))))
+        elif a.action == "dossier":
+            text = EC.dossier(root, ref, a.against, a.max_lines)
+            if a.out:
+                Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+                Path(a.out).write_text(text, encoding="utf-8")
+                print(f"wrote {a.out}")
+            else:
+                print(text, end="")
+        elif a.action == "status":
+            print(EC.status(root, a.args or None))
+        elif a.action == "record":
+            if not (a.verdict and a.scope and (a.why or "").strip()):
+                raise SystemExit("record needs --verdict, --scope and --why: a verdict written by hand says why "
+                                 "(validation-auditor's are recorded from its report)")
+            e = _dag.append_audit(root, ref, a.verdict, a.scope, against=a.against, findings=a.findings or [],
+                                  by="manual", why=a.why.strip())
+            print(f"{e['id']}: {e['scope']} {e['verdict']}" + (f" against {e['against']}" if e["against"] else "")
+                  + " (recorded by hand)")
+    except (KeyError, ValueError) as e:
+        raise SystemExit(str(e.args[0]) if e.args else str(e))
+
+
+def _change_arg(a) -> dict | None:
+    """`--change` / `--change-kind` as the record's change (None when neither is given: KG_CHANGE then applies)."""
+    if not (getattr(a, "change", None) or getattr(a, "change_kind", None)):
+        return None
+    return {"summary": a.change, "kind": a.change_kind}
+
+
 def cmd_ledger(a):
     from . import evalset as E
     from .experiment import Ledger, fmt_cv
@@ -1278,6 +1347,8 @@ def cmd_ledger(a):
         P.main(led, a)
     elif a.action == "add":
         extra = {"variant": a.variant} if a.variant else {}
+        if _change_arg(a):
+            extra["change"] = _change_arg(a)
         extra.update(_vault_pred_arg(a))
         if a.sub:
             extra["submission"] = a.sub
@@ -1315,9 +1386,11 @@ def cmd_ledger(a):
     elif a.action == "decide":
         try:
             ids = led.ids(a.args[0])
+            _audit_gate(led, ids, a.args[1], a)
             before = led.heads()
             done = [led.decide(i, a.args[1], " ".join(a.args[2:]), parent=a.parent, member=a.member, track=a.track)
                     for i in ids]
+            _mark_unaudited(led, ids, a)
         except KeyError as e:
             raise SystemExit(str(e.args[0]) if e.args else str(e))
         except ValueError as e:
@@ -1354,6 +1427,21 @@ def cmd_ledger(a):
                     print(f"  {t}: {h['id']}  CV {fmt_cv(h)}")
     elif a.action == "tracks":
         _ledger_tracks(led)
+    elif a.action == "change":
+        rec = led.get(a.args[0])
+        cur = rec.get("change") or {}
+        summary = " ".join(a.args[1:]).strip() or cur.get("summary")
+        change = _dag.check_change({"summary": summary, "kind": a.change_kind or cur.get("kind")})
+        if change is None:
+            raise SystemExit("say what changed: `kgkit ledger change <id> --change-kind <kind> <what, in words>`")
+        r = led.update(rec["id"], change=change)
+        print(f"{r['id']}: {change['kind'] or 'kind not given'} - {change['summary'] or '(no summary)'}")
+    elif a.action == "dag":
+        from . import dag as D
+
+        g = D.load(led.root)
+        ref = g.resolve(a.args[0]) if a.args else None
+        print(D.mermaid(g, ref) if a.mermaid else D.render(g, ref))
     elif a.action == "lineage":
         chain = led.lineage(a.args[0] if a.args else led.baseline()["id"])
         prev = None
@@ -2706,11 +2794,13 @@ def _exp_finish(led, a) -> None:
     note = why
     if not note and res is not None:  # the numbers the decision rests on (and the verdict, when it went against it)
         note = _verdict_summary(res) + ("" if decision == suggested else f" (comparison: {res['decision']})")
+    _audit_gate(led, [rec["id"]], decision, a)
     before = led.heads()
     try:
         r = led.decide(rec["id"], decision, note, parent=base["id"] if base is not None else None, member=a.member)
     except ValueError as e:
         raise SystemExit(str(e))
+    _mark_unaudited(led, [rec["id"]], a)
     print(f"{r['id']}: {r['decision']}" + (" (member)" if r.get("member") else "")
           + (f" (vs {r['parent']})" if r.get("parent") else ""))
     _decide_baseline_note(led, [r], before)
@@ -3492,6 +3582,9 @@ _LEDGER_OPTIONS = [
     ("--remove", dict(action="store_true", help="tag: remove the tags instead of adding them")),
     ("--member", dict(action="store_true", help="decide keep: keep it as an ensemble member without making it the "
                                                 "accepted baseline (its worth is tested by blending it: `kgkit blend`)")),
+    ("--unaudited", dict(metavar="WHY", help="decide keep/baseline/--member without the audit the edge checks ask "
+                                             "for (`kgkit audit`), with the reason: written into the record, and "
+                                             "/kg-final asks for the audit again")),
     ("--track", dict(help="the model line the record belongs to (gbdt, cnn, vit-l...): each line has its own accepted "
                           "baseline. Left out: its parent's line (a blend's: ensemble; no parent: main). With "
                           "baseline: start the line")),
@@ -3523,6 +3616,12 @@ _LEDGER_OPTIONS = [
                              "remote, https://github.com/<owner>/<repo>)")),
     ("--plot", dict(metavar="DIR", help="predictiveness: also write public_vs_private.png, private_over_time.png and "
                                         "cv_vs_private.png to DIR (needs matplotlib)")),
+    ("--mermaid", dict(action="store_true", help="dag: print a Mermaid flowchart instead of the tree")),
+    ("--change", dict(help="the one change this run tests, in words (e.g. 'OOF target encoding of city')")),
+    ("--change-kind", dict(choices=list(_dag.KINDS),
+                           help="what kind of change it is: " + ", ".join(_dag.LEAK_PRONE) + " are leak-prone and "
+                                "audited at any gain; " + ", ".join(k for k in _dag.KINDS if k not in _dag.LEAK_PRONE)
+                                + " when the numbers look wrong")),
 ]
 _EXP = ("exp_id", None, "ledger id (e.g. 0012) or name")
 _PAIRED = "--truth --folds --fold --groups --boot --method --rope --public-n --metric"
@@ -3542,7 +3641,9 @@ _LEDGER_ACTIONS = {
                                                "with public files)"),
                                   ("notes", "*", "free text")],
             "--parent --track --tag --variant --notes --pred --vault-pred --units --units-agg --units-param --sub "
-            + _PAIRED),
+            "--change --change-kind " + _PAIRED),
+    "change": ("set what a logged run changed: its summary (the words) and --change-kind; left out, each keeps its "
+               "value", [_EXP, ("summary", "*", "the change, in words")], "--change-kind"),
     "tag": ("add tags to a record, or remove them (--remove): mark a logged file public-lb-fitted or public-tuned",
             [_EXP, ("tag", "+", "tags to add (or remove)")], "--remove"),
     "compare": ("paired comparison of two experiments (or artifacts/<name> folders of per-fold OOFs)",
@@ -3554,7 +3655,7 @@ _LEDGER_ACTIONS = {
     "decide": ("record the decision on a compared experiment (or on several: a sweep decided at once)",
                [("exp_id", None, "ledger id or name, a list 3,7,9 or a range 12..20"),
                 ("baseline|keep|discard|inconclusive", None, "the decision"), ("note", "*", "why")],
-               "--parent --member --track"),
+               "--parent --member --track --unaudited"),
     "phase": ("name the phase new records belong to (no name: list the phases), or put past records in one",
               [("name", "*", "the phase, e.g. stacking public OOFs")], "--records"),
     "journey": ("write journey/experiments.md: every record by phase, its parent, change, scores, decision and a "
@@ -3568,6 +3669,9 @@ _LEDGER_ACTIONS = {
                                                                  "baseline)")], ""),
     "lineage": ("the chain of decisions behind a record, for reverse ablation",
                 [("exp_id", "?", "default: the accepted baseline")], ""),
+    "dag": ("the experiment graph: each record under the run it was compared with, blends with their members, and "
+            "each node's audit (kgkit.dag); with a record: its path to the root, its siblings and its children",
+            [("exp_id", "?", "a record (default: the whole ledger)")], "--mermaid"),
     "import": ("import predictions made elsewhere (teammate, public notebook)",
                [("name", None, "experiment name"), ("oof", None, "OOF predictions: .npy or FILE:COLUMN")],
                "--test --truth --folds --cv --notes --source --track"),
@@ -3583,7 +3687,30 @@ _EXP_ACTIONS = {
                "idea (inconclusive keeps it running). Without a decision it prints the verdict and records nothing",
                [_EXP, ("keep|discard|inconclusive|baseline", "?", "the decision (left out: show the verdict only)"),
                 ("why", "*", "the note (default: the verdict's numbers)")],
-               "--parent --track --backlog --member --tries " + _PAIRED),
+               "--parent --track --backlog --member --unaudited --tries " + _PAIRED),
+}
+
+_AUDIT_OPTIONS = [
+    ("--against", dict(help="the run it is compared with (default: its parent)")),
+    ("--max-lines", dict(type=int, default=400, help="dossier: diff lines shown (default 400)")),
+    ("--out", dict(help="dossier: write it to this file instead of printing it")),
+    ("--verdict", dict(choices=list(_dag.VERDICTS), help="record: the verdict")),
+    ("--scope", dict(choices=list(_dag.SCOPES), help="record: edge (what it changed against its parent), full (the "
+                                                     "whole pipeline) or blend (the blend step)")),
+    ("--finding", dict(action="append", dest="findings", help="record: one finding; repeatable")),
+    ("--why", dict(help="record: why the verdict is recorded by hand (required)")),
+]
+_AUDIT_ACTIONS = {
+    "check": ("run the edge checks on a record against its parent (no model: the code diff, options, predictions, "
+              "siblings), log their facts, and say how closely it must be audited (tier 0, 1 or 2)", [_EXP],
+              "--against"),
+    "dossier": ("what validation-auditor reads: the change, the checks, the siblings, the lines to read first and "
+                "the diff, with the two lines its report ends with", [_EXP], "--against --max-lines --out"),
+    "status": ("for each record named (final candidates): covered, or every audit it still needs on its way to the "
+               "root, with the call that starts each (edges not checked yet are checked now); none named: one line "
+               "per record", [("exp_id", "*", "records (default: every record)")], ""),
+    "record": ("record a verdict by hand, with the reason (validation-auditor's are recorded from its report)",
+               [_EXP], "--against --verdict --scope --finding --why"),
 }
 
 _BACKLOG_OPTIONS = [
@@ -3830,6 +3957,12 @@ def build_parser() -> argparse.ArgumentParser:
                        epilog="`kgkit ledger <action> --help` shows one action's arguments and options")
     _action_parsers(s, _LEDGER_ACTIONS, _LEDGER_OPTIONS)
     s.set_defaults(fn=cmd_ledger)
+
+    s = sub.add_parser("audit", help="the experiment audit: edge checks, the dossier for validation-auditor, what "
+                                     "each record still needs",
+                       epilog="`kgkit audit <action> --help` shows one action's arguments and options")
+    _action_parsers(s, _AUDIT_ACTIONS, _AUDIT_OPTIONS)
+    s.set_defaults(fn=cmd_audit)
 
     s = sub.add_parser("exp", help="one experiment's bookkeeping in one call: `exp finish <id> [decision [why]]`",
                        epilog="`kgkit exp finish --help` shows its arguments and options")

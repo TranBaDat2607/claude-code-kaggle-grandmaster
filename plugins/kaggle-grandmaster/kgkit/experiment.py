@@ -166,20 +166,32 @@ def report_comparison(rec: dict, parent: str | None = None, truth: str | None = 
     """Right after ``Ledger.log``: print the paired comparison of ``rec`` with ``parent`` (else its own parent, else
     the accepted baseline) and the `kgkit exp finish` call that records the decision, so the training output ends
     with the verdict (#127). ``truth`` (FILE:COL[,COL...], default eval_truth or the target in data/train.csv)
-    adds the OOF bootstrap; with ``fallback`` a truth that does not fit gives way to the per-fold scores. Returns
-    the verdict, or None. Never raises: a run that trained is not failed by its bookkeeping. A re-check on
+    adds the OOF bootstrap; with ``fallback`` a truth that does not fit gives way to the per-fold scores. Then the edge
+    checks (``kgkit.edgecheck.after_log``): one line with the audit tier. Returns the verdict, or None. Never raises: a run that trained is not failed by its bookkeeping. A re-check on
     re-drawn folds (``KG_RECHECK``) is not compared: its split is not the baseline's."""
     if os.environ.get("KG_RECHECK"):
         return None
+    res = None
     try:
         from . import cli
 
-        return cli.compare_logged(rec, parent=parent, truth=truth, folds=folds, fallback=fallback, root=root)
+        res = cli.compare_logged(rec, parent=parent, truth=truth, folds=folds, fallback=fallback, root=root)
     except SystemExit as e:
         print(f"not compared: {e}")
     except Exception as e:  # noqa: BLE001
         print(f"not compared ({type(e).__name__}: {e})")
-    return None
+    try:  # the edge checks: whether, and how, the run is audited before it is kept (a decided record: already was)
+        if rec.get("decision"):
+            return res
+        from . import edgecheck as EC
+        from . import state as S
+
+        line = EC.after_log(Path(root) if root else (S.find_root() or Path.cwd()), rec)
+        if line:
+            print(line)
+    except Exception:  # noqa: BLE001
+        pass
+    return res
 
 
 def _check_decision(d: str) -> str:
@@ -343,6 +355,7 @@ class Ledger:
         track: str | None = None,
         units=None,
         vault_pred: np.ndarray | None = None,
+        change: dict | str | None = None,
         **extra,
     ) -> dict:
         """Append an experiment. ``folds_hash`` fingerprints the CV split (``folds`` if given, else the fold
@@ -354,10 +367,16 @@ class Ledger:
         line (a blend's: ``ensemble``; no parent: ``main``). ``units``: a ``kgkit.units.Units`` table, stored
         beside the arrays (see :meth:`log_units`). ``vault_pred``: predictions on the sealed vault's rows
         (``data/vault.csv``, ``kgkit.vault``), fingerprinted by ``vault_hash``; only ``kgkit vault check`` scores
-        them."""
+        them. ``change``: the one change the run tests, ``{"summary", "kind"}`` or a summary (else KG_CHANGE and
+        KG_CHANGE_KIND), the kind one of ``kgkit.dag.KINDS``: it decides how closely the run is audited."""
         if track:
             E.check_track(track)
+        from . import dag as D
         from . import screen as SC
+
+        if change is None and (os.environ.get(D.CHANGE_ENV) or os.environ.get(D.CHANGE_KIND_ENV)):
+            change = {"summary": os.environ.get(D.CHANGE_ENV), "kind": os.environ.get(D.CHANGE_KIND_ENV) or None}
+        change = D.check_change(change)
         from . import sweep as SW
 
         fidelity = extra.pop("fidelity", None) or SC.current_fidelity(self.root)
@@ -398,6 +417,7 @@ class Ledger:
             **(self._replica_fields(replica, cv, seed_env) if replica else {}),  # a seed re-run (KG_REPLICA_OF)
             "decision": _check_decision(decision) if decision else None,
             **({"decision_seq": self._next_decision_seq()} if decision else {}),
+            **({"change": change} if change else {}),
             "phase": (st.phase or None) if st else None,
             "cmd": _command(self.root),
             **_git_info(self.root, exp_id),

@@ -66,6 +66,36 @@ def once(payload: dict, key: str, kind: str = "notes") -> bool:
     return True
 
 
+def _session_file(payload: dict, kind: str) -> Path | None:
+    import tempfile
+
+    sid = re.sub(r"[^A-Za-z0-9_-]", "", str(payload.get("session_id") or ""))[:64]
+    return Path(tempfile.gettempdir()) / "kaggle-gm-router" / f"{sid}.{kind}" if sid else None
+
+
+def mark_session_start(payload: dict) -> None:
+    """Remember when this session started (the first SessionStart; a resume or compaction keeps it), in the ledger's
+    time format: the audit backstop asks only about runs logged since. Never raises."""
+    import time
+
+    p = _session_file(payload, "start")
+    try:
+        if p is not None and not p.exists():
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(time.strftime("%Y-%m-%dT%H:%M:%S"), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def session_started(payload: dict) -> str | None:
+    """When this session started (``mark_session_start``), or None."""
+    p = _session_file(payload, "start")
+    try:
+        return p.read_text(encoding="utf-8").strip() or None if p is not None else None
+    except OSError:
+        return None
+
+
 def router_seen_file(session_id) -> Path | None:
     """Where the prompt router remembers the skills it already suggested in a session (the temp dir, per session);
     session_start clears it after a compaction (#125)."""

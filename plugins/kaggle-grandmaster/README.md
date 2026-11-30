@@ -36,7 +36,9 @@ flowchart TD
   end
   subgraph improve["2 · Improve: one change per experiment"]
     ideas["/kg-ideas<br/>ranked backlog"] --> exp["/kg-experiment<br/>or the /kg-grind loop"]
-    exp -- keep / discard --> ideas
+    exp -- discard, or keep at tier 0 --> ideas
+    exp -- tier 1 or 2 --> aud["validation-auditor<br/>reads the dossier"]
+    aud -- CLEAN: keep --> ideas
     exp -. no local GPU .-> gpu["/kg-gpu"]
     exp -. CV and LB disagree .-> dbg["/kg-debug"]
   end
@@ -56,18 +58,18 @@ flowchart TD
 
 | Stage | Command | Agents it starts |
 |---|---|---|
-| Set up | `/kg-start <slug>`: recon, data, EDA, frozen folds, baseline, first submission | competition-analyst, solution-researcher, data-detective |
+| Set up | `/kg-start <slug>`: recon, data, EDA, frozen folds, baseline (audited whole), first submission | competition-analyst, solution-researcher, data-detective, validation-auditor |
 | Set up | `/kg-adopt <slug>`: your repo as it is, past submissions and experiments imported | none |
 | Set up | `/kg-recon` · `/kg-eda` · `/kg-cv` · `/kg-baseline` | competition-analyst, solution-researcher · data-detective · none · none |
 | Improve | `/kg-ideas`: a ranked idea backlog | error-analyst, solution-researcher |
-| Improve | `/kg-experiment`: one change, compared with the accepted baseline, kept or discarded | experiment-runner, validation-auditor |
+| Improve | `/kg-experiment`: one change, compared with the accepted baseline, audited to its risk before a keep, kept or discarded | experiment-runner, validation-auditor |
 | Improve | `/kg-grind`: the experiment loop within a budget; never submits | experiment-runner, validation-auditor, error-analyst, solution-researcher, ensemble-architect |
 | Improve | `/kg-gpu`: train on Kaggle's GPUs and TPUs within the weekly quota | none |
 | Improve | `/kg-debug`: CV and LB disagree | validation-auditor |
 | Combine | `/kg-ensemble`: hill climbing and stacking on same-fold predictions | ensemble-architect |
 | Submit | `/kg-submit`: validated, within today's budget, LB score into the ledger | none |
 | Submit | `/kg-kernel`: an offline notebook for a code competition | kernel-packager |
-| Finish | `/kg-final`: the finals most likely to hold up on the private LB | none |
+| Finish | `/kg-final`: the finals most likely to hold up on the private LB, each covered by its audits | validation-auditor (missing audits only) |
 | Finish | `/kg-postmortem`: scores, how the finals did, what predicted private, lessons | solution-researcher |
 | Finish | `/kg-showcase`: README around the result, license, figures, write-up draft; audits first and asks before anything goes public | none |
 | Any time | `/kg-status` · `/kaggle-monitor` · `/kg-update` | none |

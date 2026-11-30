@@ -7,6 +7,9 @@ allowed-tools:
   - Glob
   - Grep
   - Agent
+  - 'Bash(kgkit audit check *)'
+  - 'Bash(kgkit audit dossier *)'
+  - 'Bash(kgkit audit status *)'
   - 'Bash(kgkit backlog *)'
   - 'Bash(kgkit exp *)'
   - 'Bash(kgkit ledger *)'
@@ -32,7 +35,7 @@ verdict, the bookkeeping is two kgkit calls: mark the idea running, then `kgkit 
    `kgkit status` only if it is missing or out of date. If nothing is accepted yet, make one first
    (`kgkit exp finish <id> baseline "<why>"`). If the idea is in the backlog, mark it
    `kgkit backlog set <n> --status running --first-experiment "<command you will run>"`; otherwise add it (same
-   options). Keep its number `<n>` for step 6.
+   options). Keep its number `<n>` for step 7.
 2. Restate the hypothesis, the *single* change, the baseline id, and the success criterion:
    paired gain ≥ ~2 standard errors of the per-fold differences (or of the OOF bootstrap) with most
    folds improving. Not "Δ > fold std": the fold std measures fold difficulty, which cancels in a
@@ -47,7 +50,8 @@ verdict, the bookkeeping is two kgkit calls: mark the idea running, then `kgkit 
    keep it on its speed-up with the score unchanged (skill `compute-efficiency`). For long runs (> ~10 min) run in the background and keep working on
    analysis meanwhile; or delegate the whole run to the `experiment-runner` agent.
 4. Log to the ledger with OOF/test preds and `parent=<baseline id>` (notes: hypothesis); the templates take
-   `--parent <baseline id>`. When they log, they print the paired comparison with it (per-fold deltas, folds
+   `--parent <baseline id>`, and `--change "<the one change>" --change-kind <kind>` (features, preprocessing, data,
+   postproc, inference, model, training, hparams, seed, speed, blend): the kind decides how closely it is audited. When they log, they print the paired comparison with it (per-fold deltas, folds
    improved, the paired SE, a row-level test on the target) and end with the `kgkit exp finish` call that records
    it: no separate comparison call. A script of your own does the same with
    `kgkit.experiment.report_comparison(rec, truth="data/train.csv:<target>")` after `Ledger().log`, and follows the
@@ -62,9 +66,17 @@ verdict, the bookkeeping is two kgkit calls: mark the idea running, then `kgkit 
    new backbone) takes `--track <name>`: the line's first run becomes its baseline (`kgkit exp finish <id>
    baseline --track cnn`), and its later runs are compared with that, not with the main line's. A run is compared
    with its nearest kept ancestor (`--parent`), else its line's baseline.
-5. Decide with numbers, from the verdict the run printed: KEEP / DISCARD / INCONCLUSIVE. INCONCLUSIVE → second
+5. **Audit** a run that could be kept. Its output ends with an `audit:` line from the edge checks (else
+   `kgkit audit check <new>`): tier 0 needs nothing; tier 1 (an edge audit) or 2 (a full audit) needs
+   `kgkit audit dossier <new> --out work/audit/<new>.md`, then the `validation-auditor` agent on that file ("Audit
+   the dossier work/audit/<new>.md and end your report with the two lines it gives"). Its verdict is recorded when
+   it ends. CLEAN: decide. SUSPICIOUS: keep only with the reason in the note. LEAKING: discard (`exp finish` refuses
+   anything else, for this run and every run built on it). `exp finish` refuses keep while the audit is missing;
+   `--unaudited "<why>"` records it without, only when the user accepts that (/kg-final asks again). A run delegated
+   to `experiment-runner` comes back audited: it runs the auditor itself.
+6. Decide with numbers, from the verdict the run printed: KEEP / DISCARD / INCONCLUSIVE. INCONCLUSIVE → second
    seed, logged with the same `--variant` so its spread counts as seed noise (or keep only if it adds no
-   complexity/runtime); a flagged huge jump → `validation-auditor` before accepting. A `best of N` line means
+   complexity/runtime). A `best of N` line means
    the run was one of N tries against that baseline (a sweep, or ideas tried in turn): KEEP then needs more than
    2 SE, because the luckiest of N noise runs gets that far; `exp finish` counts the tries as they are when it
    records. Never lower `--tries` to pass a run. `seed noise not included` under the verdict: `kgkit ledger
@@ -72,7 +84,7 @@ verdict, the bookkeeping is two kgkit calls: mark the idea running, then `kgkit 
    options (`--groups data/train.csv:<group>` when rows are clustered and `eval_groups` is unset, `--rope <gain>`
    for changes too small to matter)? Give them to `exp finish`: it then compares afresh. With no verdict printed
    (an older script), `kgkit exp finish <new>` alone compares and records nothing.
-6. Record it, in one call: `kgkit exp finish <new> keep|discard|inconclusive "<gain, folds k/K>" --backlog <n>`.
+7. Record it, in one call: `kgkit exp finish <new> keep|discard|inconclusive "<gain, folds k/K>" --backlog <n>`.
    It records the decision with the baseline it was compared against (KEEP makes it the new baseline: the accepted
    decision made last is the baseline; `exp finish <id> baseline` restores any record) and closes the backlog idea
    with the result (`inconclusive` keeps it running for the second seed). Deciding against the verdict is allowed
@@ -81,5 +93,5 @@ verdict, the bookkeeping is two kgkit calls: mark the idea running, then `kgkit 
    loads into every session. Rewrite `## Current state` in CLAUDE.md only when this decision changes it (the plan,
    a direction now closed, a new standing gotcha); a longer narrative goes in `reports/journal.md`. Commit code. A
    sweep of runs is decided at once: `kgkit ledger decide 12..20 discard "<why>"`.
-7. Suggest the next experiment based on what was learned. When it changes direction (a new model family, new data,
+8. Suggest the next experiment based on what was learned. When it changes direction (a new model family, new data,
    ensembling, the final week), name the new phase first: `kgkit ledger phase "<name>"`.

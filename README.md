@@ -71,7 +71,9 @@ flowchart TD
   end
   subgraph improve["2 · Improve: one change per experiment"]
     ideas["/kg-ideas<br/>ranked backlog"] --> exp["/kg-experiment<br/>or the /kg-grind loop"]
-    exp -- keep / discard --> ideas
+    exp -- discard, or keep at tier 0 --> ideas
+    exp -- tier 1 or 2 --> aud["validation-auditor<br/>reads the dossier"]
+    aud -- CLEAN: keep --> ideas
     exp -. no local GPU .-> gpu["/kg-gpu"]
     exp -. CV and LB disagree .-> dbg["/kg-debug"]
   end
@@ -93,7 +95,7 @@ flowchart TD
 |---|---|
 | `/kg-start <slug>` | New competition: recon, data, EDA, frozen folds, baseline and first submission |
 | `/kg-adopt <slug>` | Already weeks in? Adopts your repo as it is and imports your submission history |
-| `/kg-experiment` · `/kg-grind` | One experiment, or a loop of them, each judged against the baseline |
+| `/kg-experiment` · `/kg-grind` | One experiment, or a loop of them, each judged against the baseline and audited for leaks before it is kept |
 | `/kg-gpu` | Train on Kaggle's free GPUs and TPUs within your weekly quota |
 | `/kg-ensemble` | Hill climbing and stacking on same-fold predictions, with an honest score |
 | `/kg-submit` | Validate, check today's budget, submit, then record the leaderboard score |
@@ -109,7 +111,7 @@ short form works when no other plugin uses the name.
 ## What's inside
 
 **22 playbook skills**, Claude loads them on its own when relevant · **19 slash commands** · **9 specialist agents** ·
-**6 safety hooks** · **`kgkit`**, a tested Python toolkit (folds, 35+ metrics, ensembling, experiment ledger, Kaggle
+**7 safety hooks** · **`kgkit`**, a tested Python toolkit (folds, 35+ metrics, ensembling, experiment ledger, Kaggle
 GPU pipeline) · **training templates** for GBDTs, timm and Hugging Face transformers · **the Kaggle pane**.
 
 ## Your data and keys

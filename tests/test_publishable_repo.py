@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from kgkit import cli
+from kgkit import dag as D
 from kgkit import journey as J
 from kgkit import layout as LY
 from kgkit import snapshot as SN
@@ -224,6 +225,8 @@ def test_decide_a_range_at_once(repo, capsys):
     led = Ledger(repo)
     for name in ("base", "x", "y", "z"):
         led.log(name, 0.8)
+    # in a git repository the first baseline waits for its full audit (kgkit.edgecheck.gate)
+    D.append_audit(repo, "0001_base", "CLEAN", "full", by="validation-auditor")
     cli.main(["ledger", "decide", "1", "baseline", "first"])
     capsys.readouterr()
     cli.main(["ledger", "decide", "2..4", "discard", "lr sweep: no gain", "--parent", "1"])
