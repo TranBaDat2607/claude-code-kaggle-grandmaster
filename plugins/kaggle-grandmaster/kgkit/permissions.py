@@ -24,7 +24,7 @@ from pathlib import Path
 # subcommand -> also allowed with no arguments (Bash(kgkit status) next to Bash(kgkit status *))
 SUBCOMMANDS: dict[str, bool] = {
     "status": True, "ledger": False, "exp": False, "backlog": False, "findings": False, "final": True, "standing": True, "config": True,
-    "eda": False, "adv": False, "validate": False, "metrics": True, "score": False, "speedcheck": False,
+    "eda": False, "adv": False, "scan": False, "validate": False, "metrics": True, "score": False, "speedcheck": False,
     "blend": False, "features": False, "pages": True, "discussions": False, "kernels top": True,
     "kernels pull": False, "datasets": False, "audit-repo": True, "whoami": True, "update-check": True,
     "gpu quota": True, "gpu plan": True, "gpu status": True, "gpu log": True, "gpu wait": False,

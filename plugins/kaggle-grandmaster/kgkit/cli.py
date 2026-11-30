@@ -9,6 +9,7 @@ Commands
   folds       write folds.csv with a leak-free strategy and print the fold report
   eda         markdown EDA report with red flags
   adv         adversarial validation (train vs test)
+  scan        order | dupes | entities | missing | stability | slices | all  — ranked anomalies for data-detective
   score       score a prediction column against a truth column with a registered metric
   metrics     list registered metrics
   ledger      list | best | show | lb | add | change | tag | compare | noise | decide | baseline | lineage | dag |
@@ -1188,6 +1189,66 @@ def cmd_eda(a):
     tr = _read(a.train)
     te = _read(a.test) if a.test else None
     rep = quick_eda(tr, te, a.target, a.id_col)
+    if a.out:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(rep, encoding="utf-8")
+        print(f"wrote {a.out}")
+    print(rep)
+
+
+def _scan_folds(spec: str | None, train, id_col: str | None):
+    """Fold ids aligned to the train rows: ``FILE[:COL]`` (default column ``fold``), matched on the id column when
+    both files have it (folds.csv also lists vault rows that train.csv no longer holds)."""
+    import numpy as np
+
+    if not spec:
+        return None
+    path, _, col = spec.partition(":")
+    df = _read(path)
+    col = col or "fold"
+    if col not in df.columns:
+        raise SystemExit(f"{path} has no column {col}")
+    if id_col and id_col in df.columns and id_col in train.columns:
+        pos = df.set_index(id_col)[col]
+        f = train[id_col].map(pos)
+        if f.isna().any():
+            raise SystemExit(f"{path}: {int(f.isna().sum())} train rows have no fold")
+        return f.to_numpy(dtype=int)
+    if len(df) != len(train):
+        raise SystemExit(f"{path} has {len(df)} rows, train has {len(train)}, and no shared id column to align them")
+    return np.asarray(df[col], dtype=int)
+
+
+def cmd_scan(a):
+    from . import scans as SC
+    from . import state as S
+
+    which = list(SC.SCANS) if a.which == "all" else [a.which]
+    if a.which != "all" and a.which not in SC.SCANS:
+        raise SystemExit(f"unknown scan {a.which!r}: {', '.join(SC.SCANS)} or all")
+    root = S.find_root() or Path.cwd()
+    st = S.load(root) if S.find_root() else None
+    target = a.target or (st.target if st else None)
+    id_col = a.id_col or (st.id_col if st else None)
+    train = _read(a.train)
+    test = _read(a.test) if a.test else None
+    folds_spec = a.folds
+    if folds_spec is None and (root / "data" / "folds.csv").is_file():
+        folds_spec = str(root / "data" / "folds.csv")
+    folds = _scan_folds(folds_spec, train, id_col)
+    oof = None
+    if a.oof:
+        if a.oof.endswith(".npy") or ":" in a.oof:
+            oof = _preds(a.oof, f"{a.train}:{target}" if target else None, id_col or "")
+        else:
+            from .experiment import Ledger
+
+            oof, _ = _load_pred(Ledger(root), a.oof, len(train))
+    try:
+        anoms = SC.run(which, train, test, target=target, id_col=id_col, folds=folds, oof=oof, time_col=a.time_col)
+    except ValueError as e:
+        raise SystemExit(f"scan: {e}")
+    rep = SC.report(anoms, title="Scan: " + ", ".join(which))
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(rep, encoding="utf-8")
@@ -4005,6 +4066,23 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--n-splits", type=int, default=5)
     s.add_argument("--save-p", help="write per-train-row p(test) to this csv")
     s.set_defaults(fn=cmd_adv)
+
+    s = sub.add_parser("scan", help="ranked anomalies for data-detective: order, dupes, entities, missing, "
+                                    "stability, slices",
+                       description="Broad, cheap checks that flag what is surprising: the target following the row "
+                                   "order or the id, duplicate and conflicting rows, train rows copied in test, hidden "
+                                   "groups, missingness, relations that change across folds, and slices where the "
+                                   "out-of-fold loss is high (found on half the folds, confirmed on the other half).")
+    s.add_argument("which", help="order | dupes | entities | missing | stability | slices | all")
+    s.add_argument("train")
+    s.add_argument("--test")
+    s.add_argument("--target", help="default: competition.json target")
+    s.add_argument("--id-col", help="default: competition.json id_col")
+    s.add_argument("--folds", help="FILE[:COL] fold ids (default data/folds.csv when it exists)")
+    s.add_argument("--oof", help="out-of-fold predictions for `slices`: a ledger id, FILE:COL or a .npy")
+    s.add_argument("--time-col", help="stability: compare time buckets of this column instead of folds")
+    s.add_argument("--out", help="also write the report here (e.g. work/scan.md)")
+    s.set_defaults(fn=cmd_scan)
 
     s = sub.add_parser("score", help="score predictions")
     s.add_argument("metric")
