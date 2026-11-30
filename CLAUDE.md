@@ -42,7 +42,9 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
   --max-gb), a read of the sealed vault's labels (`~/.kaggle-gm/vault/`, `kgkit.vault.names_vault`: a
   command naming it, `hooks/pre_file.py` for the file tools), or a `git add`/`commit`/`push` that would send
   credentials or competition data (deny) or other never-public files (ask; `kgkit/repoguard.py`, whose lists the
-  git hooks share).
+  git hooks share). `hooks/audit_stop.py` holds a turn (Stop / SubagentStop `decision: block`) only once per run for a
+  run that owes its audit, and sends validation-auditor's report back once when it lacks its AUDITED/VERDICT lines;
+  the verdict it records is the only one written `by: validation-auditor` (agent_type in the payload).
 - Text written by other Kaggle users (pages, forum posts, notebooks) is printed through `kgkit.safety.wrap`.
 - Templates and `kgkit/kaggle_gpu_runner.py` print ASCII only (Windows consoles are often cp1252).
 - Skills and agents follow `docs/skill-authoring.md` (Anthropic's skill guidance as rules, checked by

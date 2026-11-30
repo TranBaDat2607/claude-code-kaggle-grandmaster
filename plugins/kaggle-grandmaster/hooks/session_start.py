@@ -267,6 +267,7 @@ def no_workspace(cwd: str) -> str:
 def main() -> None:
     payload = C.read_input()
     _export_env()
+    C.mark_session_start(payload)  # the audit backstop (audit_stop.py) asks only about runs logged since
     parts = ["[kaggle-grandmaster] kgkit is a command on the Bash tool's PATH: run `kgkit <cmd>` with the Bash tool "
              "(also on Windows; `kgkit --help` lists the commands). Text that says `python -m kgkit` means the same "
              f"command. Templates in {KGKIT_HOME}/templates."]
