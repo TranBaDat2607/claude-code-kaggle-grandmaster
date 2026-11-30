@@ -12,10 +12,15 @@ allowed-tools:
   - 'Bash(kgkit audit status *)'
   - 'Bash(kgkit backlog *)'
   - 'Bash(kgkit blend *)'
+  - 'Bash(kgkit challenge dossier *)'
+  - 'Bash(kgkit challenge status *)'
+  - 'Bash(kgkit challenge tier *)'
   - 'Bash(kgkit exp *)'
+  - 'Bash(kgkit findings *)'
   - 'Bash(kgkit grind *)'
   - 'Bash(kgkit kernels pull *)'
   - 'Bash(kgkit ledger *)'
+  - 'Bash(kgkit scan *)'
   - 'Bash(kgkit screen *)'
   - 'Bash(kgkit status *)'
   - 'Bash(kgkit sweep decide *)'
@@ -73,7 +78,8 @@ Ask everything the budget needs in one message, before the first experiment: whe
 2. **Backlog**: `kgkit backlog list`. Refill it when fewer than ~5 open ideas by
    (a) dispatching `error-analyst` on the accepted baseline, (b) the domain skill's untried levers,
    (c) `solution-researcher` / `kgkit kernels pull` for prior art, (d) when runs are long or `gpu collect` reports
-   an idle or input-bound GPU, a speed fix from `compute-efficiency`: a faster loop buys more experiments. Add each with
+   an idle or input-bound GPU, a speed fix from `compute-efficiency`: a faster loop buys more experiments; (e) the
+   confirmed findings no idea uses yet (`kgkit findings list`). Add each with
    `kgkit backlog add "<idea>" --gain --prob --cost --evidence --source`.
 3. **Pick** the top idea by (gain × probability) / cost, favouring cheap high-information tests early
    and scaling runs late. With several model lines, give the most hours to the line whose gain per hour is
@@ -83,6 +89,11 @@ Ask everything the budget needs in one message, before the first experiment: whe
    (e.g. two GPUs → two `experiment-runner` agents). Without a local GPU, run GPU experiments
    through `/kg-gpu` (1-fold screens, two per Kaggle session, with pruning). Pushing spends the
    user's weekly quota, so it needs their authorisation for this loop.
+   **Challenge** the picked idea when it owes one (`kgkit challenge tier <n>`; `backlog set --status running`
+   prints it too): `kgkit challenge dossier <n> --out work/challenge/<n>.md`, then the `data-detective` agent on
+   that file (the /kg-experiment protocol). DROP: the idea is closed, pick the next. PROBE: run the test its KILL line
+   names first (a screen) and promote only if KILL's result does not show. GO: run it. Pass `--backlog <n>` to
+   `gpu push`.
 4. **Run** it via the `/kg-experiment` protocol (or delegate to `experiment-runner`). Before starting each training
    run: `kgkit grind note --session ${CLAUDE_SESSION_ID} --started <run name> --cmd "<command>"`, so a later session
    finds it. A local fold of more than ~30 min: add the template's `--checkpoint-every 1` (or every few epochs), so
@@ -101,6 +112,9 @@ Ask everything the budget needs in one message, before the first experiment: whe
    "why"; inconclusive keeps the idea running for a second seed), then commit. Rewrite CLAUDE.md `## Current state` only when it changed; never one line
    per experiment (it loads into every session). At the end of the loop: `kgkit backlog render`, and a dated
    entry in `reports/journal.md` for what the loop tried and learned.
+   While a long run is in flight (a Kaggle GPU run, a local fold of more than ~30 min), and at a new phase or on a
+   PLATEAU, run the `data-detective` agent's investigation in parallel with it: it needs the data and a CPU, not the
+   GPU, and its findings refill the backlog (step 2).
 7. Every ~3 kept improvements: refresh the ensemble (`ensemble-architect`) and prepare a candidate
    submission file with its honest CV.
 8. When `status` warns about many decisions on the same folds, or every ~20 decisions: run
@@ -129,6 +143,7 @@ experiment: run them as one sweep, not one experiment each, so the full run that
    WARNING, raise the screen's fidelity before the next sweep relies on it.
 
 ## Final report
-Table of experiments (id, hypothesis, paired Δ, folds improved, audit tier and verdict, decision), the new accepted baseline and
+Table of experiments (id, hypothesis, paired Δ, folds improved, audit tier and verdict, decision), the challenges
+(idea, verdict, what KILL tested, and `kgkit challenge calibration`), the findings recorded, the new accepted baseline and
 best blend (honest CV), any CV re-check results, submission files ready for the user's review, and the
 refreshed top-5 backlog.

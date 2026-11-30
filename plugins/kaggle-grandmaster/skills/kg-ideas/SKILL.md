@@ -8,6 +8,8 @@ allowed-tools:
   - Grep
   - Agent
   - 'Bash(kgkit backlog *)'
+  - 'Bash(kgkit challenge tier *)'
+  - 'Bash(kgkit findings *)'
   - 'Bash(kgkit discussions *)'
   - 'Bash(kgkit kernels top *)'
   - 'Bash(kgkit kernels pull *)'
@@ -31,6 +33,8 @@ Workspace state and backlog when this command loaded:
 
 !`kgkit backlog list --all || true`
 
+!`kgkit findings list || true`
+
 1. Read what was already tried: the backlog above (done/dropped ideas with their results; don't re-propose a
    failed idea unless the evidence changed) and, for a longer history than the status shows,
    `kgkit ledger list -n 50`. Check the status for a **PLATEAU** or **CROWD** line. Either one means the stack is saturated:
@@ -38,7 +42,8 @@ Workspace state and backlog when this command loaded:
    brings what the stack, the public notebooks and the public datasets lack: a new model family, a new data view
    (a representation, another granularity, the data-generation process), or a new signal. Give more members of a
    family already in the stack gain 1, whatever their CV in isolation. Spend the GPU quota left before the
-   deadline on that kind of idea first.
+   deadline on that kind of idea first. Read the findings above (`kgkit findings list`): a confirmed finding can
+   suggest an idea, or rule one out; an open question on validation comes before ideas that rely on the CV.
 2. In parallel: `error-analyst` agent on the accepted baseline (`kgkit ledger baseline`). It needs
    per-row predictions with labels: OOF in a K-fold workspace; in a `holdout+lb` workspace (`kgkit status`
    shows the validation mode) give it the holdout predictions of each leg instead, and say how many rows
@@ -49,16 +54,23 @@ Workspace state and backlog when this command loaded:
    notebooks, and `kgkit kernels pull` on any that look new (read their `REVIEW.md`); refresh the
    discussion index (`kgkit discussions sync`, then `discussions top --sort recent` and
    `discussions search "leak|trick|magic|cv.*lb|shake|external"`) and read the threads that matter
-   (`discussions read <id>` or WebFetch the printed URL). Tag ideas from there `--source forum`.
+   (`discussions read <id>` or WebFetch the printed URL). Tag ideas from there `--source forum`. When there are no
+   findings, or none since the last phase, or the status shows a PLATEAU: also the `data-detective` agent, to
+   investigate the data on its own questions (not from this backlog); tag the ideas its findings suggest
+   `--source detective`.
 3. Walk the relevant domain skill's lever list and mark which levers are untried. Then brainstorm
    beyond the lists (data-generation process, metric quirks, what the error slices suggest) and label
    those ideas `--source brainstorm`.
 4. Add each idea: `kgkit backlog add "<idea>" --gain <1-5> --prob <0-1> --cost <hands-on hours>
    [--gpu-hours <unattended Kaggle GPU hours>] --evidence "<slice/metric numbers, thread, notebook>"
-   --source <error-analysis|forum|notebook|prior-art|domain|brainstorm> --first-experiment "<smallest test>"`.
+   --source <error-analysis|forum|notebook|prior-art|domain|brainstorm|detective> --first-experiment "<smallest
+   test>"`.
    Gain scale: 1 = within noise, 3 = solid step, 5 = leak or new data source. Mark cheap high-information
    experiments by giving them a low cost. Put background GPU time in `--gpu-hours`, not `--cost`: hours that
    fit in the quota left before the deadline rank as nearly free (unused quota expires), so a long unattended
    retrain is not buried behind small manual tweaks. Ideas already ruled out go in with
    `--status dropped --result "<why>"` so they are never re-proposed.
-5. `kgkit backlog render` (writes `reports/backlog.md`) and present the top 10.
+5. `kgkit challenge tier`: which ideas owe a challenge before they run (tier 1: GPU hours, gain >= 4, a long
+   build, a forum or notebook claim; tier 2: a leak or gain-5 claim). Do not challenge them here: /kg-experiment and
+   /kg-grind do when the idea is picked, so an idea never picked costs nothing.
+6. `kgkit backlog render` (writes `reports/backlog.md`) and present the top 10, marking those that owe a challenge.

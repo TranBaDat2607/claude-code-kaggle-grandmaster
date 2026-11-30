@@ -10,6 +10,8 @@ allowed-tools:
   - 'Bash(kgkit init *)'
   - 'Bash(kgkit eda *)'
   - 'Bash(kgkit adv *)'
+  - 'Bash(kgkit scan *)'
+  - 'Bash(kgkit findings *)'
   - 'Bash(kgkit audit check *)'
   - 'Bash(kgkit audit dossier *)'
   - 'Bash(kgkit audit status *)'
@@ -58,9 +60,11 @@ Follow the `grandmaster-playbook` and `competition-recon` skills. Steps:
    the journey phase by phase when the competition ends.
 6. **Metric**: write `src/metric.py` implementing the exact competition metric (reuse
    `kgkit.metrics` if identical) with a unit test against a hand-computed example.
-7. **EDA & shift**: `kgkit eda data/train.csv --test data/test.csv --target <y> --id-col
-   <id> --out reports/eda.md` and `kgkit adv ...`. For non-tabular data, launch the
-   `data-detective` agent instead.
+7. **EDA, shift and the data's own questions**: `kgkit eda data/train.csv --test data/test.csv --target <y>
+   --id-col <id> --out reports/eda.md` and `kgkit adv ...` (tabular). Then launch the `data-detective` agent to
+   investigate, for any kind of data: it sweeps with `kgkit scan`, asks how the data was made and how the test
+   split was drawn, and records each question and finding (`kgkit findings list`). Its findings on validation
+   (hidden groups, time, copies across the split) decide the scheme of step 8: wait for them before freezing folds.
 8. **Folds and vault**: choose the scheme per `validation-strategy` (groups? time?) and write
    `data/folds.csv` with `kgkit folds ... --vault 0.1` (plus `--time-col <col>` for time-ordered data); show the
    fold report. `--vault` seals ~10% of the rows, drawn like the folds: their labels leave the workspace and
@@ -78,9 +82,11 @@ Follow the `grandmaster-playbook` and `competition-recon` skills. Steps:
    work/audit/<id>.md`, then the `validation-auditor` agent on that file ("Audit the dossier work/audit/<id>.md
    and end your report with the two lines it gives"); its verdict is recorded when it ends. Fix a LEAKING or
    SUSPICIOUS finding and re-run first. Then mark it `kgkit ledger decide <id> baseline` (it refuses while the
-   full audit is missing).
-10. **Backlog**: add the recon's initial ideas with `kgkit backlog add ...` (gain, prob,
-   cost, evidence, source) and `kgkit backlog render`.
+   full audit is missing). Then give `data-detective` the baseline's out-of-fold predictions for a second pass
+   (where the model fails: `kgkit scan slices data/train.csv --oof <id>`), in the background while you go on.
+10. **Backlog**: add the recon's initial ideas and the ideas the confirmed findings suggest with `kgkit backlog
+   add ...` (gain, prob, cost, evidence, source; `--source detective --evidence "finding #<n>: ..."` for a finding)
+   and `kgkit backlog render`.
 11. **Commit** code, folds definition (or seed), CLAUDE.md, `.kaggle-gm/` (its `remote/` and `build/` are ignored). Never commit `data/`, or anything
    made from the competition's files outside it.
 

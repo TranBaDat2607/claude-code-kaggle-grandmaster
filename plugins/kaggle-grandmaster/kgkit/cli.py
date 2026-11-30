@@ -3809,7 +3809,8 @@ _BACKLOG_OPTIONS = [
     ("--gpu-hours", dict(type=float, help="unattended Kaggle GPU hours (ranked against the quota left before the "
                                           "deadline, not as human time)")),
     ("--evidence", dict()),
-    ("--source", dict(help="error-analysis | eda | forum | notebook | prior-art | brainstorm | domain")),
+    ("--source", dict(help="error-analysis | eda | detective | forum | notebook | prior-art | brainstorm | "
+                               "domain")),
     ("--first-experiment", dict(help="the smallest experiment that tests the idea (e.g. its command)")),
     ("--status", dict(choices=["todo", "running", "done", "dropped"])),
     ("--exp", dict(help="ledger id of an experiment testing this idea")),
