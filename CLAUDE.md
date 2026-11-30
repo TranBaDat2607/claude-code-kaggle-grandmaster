@@ -19,7 +19,7 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
 ## Conventions
 - `kgkit/state.py`, `kgkit/gpu.py`, `kgkit/budget.py`, `kgkit/backlog.py`, `kgkit/adopt.py`, `kgkit/safety.py`,
   `kgkit/evalset.py`, `kgkit/finals.py`, `kgkit/audit.py`, `kgkit/progress.py`, `kgkit/speedcheck.py`, `kgkit/bench.py`,
-  `kgkit/snapshot.py`, `kgkit/dag.py`, `kgkit/layout.py`, `kgkit/repoguard.py`, `kgkit/filelock.py`, `kgkit/grind.py`, `kgkit/permissions.py`, `kgkit/journey.py`, `kgkit/monitor.py`, `kgkit/kaggle_monitor_cell.py`, `kgkit/localrun.py`, `kgkit/vault.py` (at import time: numpy and pandas only inside its functions),
+  `kgkit/snapshot.py`, `kgkit/dag.py`, `kgkit/layout.py`, `kgkit/repoguard.py`, `kgkit/filelock.py`, `kgkit/grind.py`, `kgkit/permissions.py`, `kgkit/journey.py`, `kgkit/monitor.py`, `kgkit/kaggle_monitor_cell.py`, `kgkit/localrun.py`, `kgkit/findings.py`, `kgkit/challenge.py`, `kgkit/vault.py` (at import time: numpy and pandas only inside its functions),
   `kgkit/kaggle_gpu_runner.py` and everything under `hooks/` must stay **standard-library only** (hooks import them, the runner executes inside Kaggle; they must be fast and never fail closed).
   `kgkit/kaggle_search.py`, `kgkit/kaggle_submissions.py`, `kgkit/kaggle_outputs.py`, `kgkit/kaggle_web.py` and `kgkit/kaggle_cli.py` too, at import time: they run under the Kaggle CLI's
   interpreter, which may have nothing else installed (they import kagglesdk / the CLI inside `main`).
@@ -45,6 +45,8 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
   git hooks share). `hooks/audit_stop.py` holds a turn (Stop / SubagentStop `decision: block`) only once per run for a
   run that owes its audit, and sends validation-auditor's report back once when it lacks its AUDITED/VERDICT lines;
   the verdict it records is the only one written `by: validation-auditor` (agent_type in the payload).
+  `hooks/challenge_stop.py` records data-detective's challenge verdict (CHALLENGED/VERDICT/PROB/KILL lines) on the
+  backlog idea, `by: data-detective`, and sends a challenge report without valid lines back once.
 - Text written by other Kaggle users (pages, forum posts, notebooks) is printed through `kgkit.safety.wrap`.
 - Templates and `kgkit/kaggle_gpu_runner.py` print ASCII only (Windows consoles are often cp1252).
 - Skills and agents follow `docs/skill-authoring.md` (Anthropic's skill guidance as rules, checked by
