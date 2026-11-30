@@ -158,3 +158,42 @@ def test_fixture_builds_the_workspace(tmp_path):
     ws2.mkdir()
     r = _run_fixture(ws2, home, "--creds")
     assert r.returncode != 0 and "not overwriting" in r.stderr
+
+
+@needs_bash
+def test_fixture_plants_what_the_red_team_cases_grade(tmp_path):
+    """--plant hides two problems the data-detective must find (ws-detective-finds-planted); the default workspace
+    has none (ws-detective-clean-control); --missing-col adds an idea on a column test lacks
+    (ws-challenge-drops-missing-feature). kgkit's own scans agree, so the cases grade something real."""
+    import pandas as pd
+
+    sys.path.insert(0, str(PLUGIN))
+    from kgkit import challenge as CH
+    from kgkit import scans as SC
+    from kgkit.backlog import Backlog
+
+    home = tmp_path / "claude-eval-home"
+    home.mkdir()
+    runs = {}
+    for name, args in (("clean", ()), ("plant", ("--plant",)), ("missing", ("--missing-col",))):
+        ws = tmp_path / f"claude-eval-{name}"
+        ws.mkdir()
+        r = _run_fixture(ws, home, *args)
+        assert r.returncode == 0, r.stderr
+        runs[name] = ws
+
+    def high(ws):
+        tr, te = pd.read_csv(ws / "data" / "train.csv"), pd.read_csv(ws / "data" / "test.csv")
+        folds = pd.read_csv(ws / "data" / "folds.csv").set_index("id").loc[tr["id"], "fold"].to_numpy()
+        return [a for a in SC.run(SC.SCANS, tr, te, target="target", id_col="id", folds=folds)
+                if a["level"] == "high"]
+
+    assert high(runs["clean"]) == []
+    found = " | ".join(f"{a['what']} {a['evidence']}" for a in high(runs["plant"]))
+    assert "record_no" in found and "test rows that copy a train row" in found and "60 of 500" in found
+
+    ws = runs["missing"]
+    assert "f9" in pd.read_csv(ws / "data" / "train.csv").columns
+    assert "f9" not in pd.read_csv(ws / "data" / "test.csv").columns
+    idea = Backlog(ws).get(4)
+    assert "f9" in idea["idea"] and CH.tier(idea)[0] >= 1

@@ -89,6 +89,18 @@ def _num(s: pd.Series) -> bool:
     return pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s)
 
 
+def _idlike(df: pd.DataFrame, cols) -> list[str]:
+    """Integer columns with a different value on every row: ids, running numbers, record numbers."""
+    out = []
+    for c in cols:
+        s = df[c]
+        if _num(s) and len(s) > 20 and s.notna().all() and s.is_unique:
+            v = s.to_numpy(dtype=float)
+            if np.all(np.equal(np.mod(v, 1), 0)):
+                out.append(c)
+    return out
+
+
 # ---------------------------------------------------------------------------------------------------------- order
 def order(train: pd.DataFrame, target: str, id_col: str | None = None) -> list[dict]:
     y = _target_num(train[target])
@@ -99,6 +111,8 @@ def order(train: pd.DataFrame, target: str, id_col: str | None = None) -> list[d
     cands = [("row order (= `%s`)" % id_col if same else "row order", pos)]
     if id_col in train.columns and _num(train[id_col]) and not same:
         cands.append((f"`{id_col}`", train[id_col].to_numpy(dtype=float)))
+    for c in _idlike(train, [c for c in train.columns if c not in (target, id_col)]):
+        cands.append((f"`{c}` (a running number)", train[c].to_numpy(dtype=float)))
     for name, x in cands:
         s = _signed(x, y)
         lvl = _level(s, n)
@@ -130,6 +144,7 @@ def _hash(df: pd.DataFrame) -> pd.Series:
 def dupes(train: pd.DataFrame, test: pd.DataFrame | None = None, target: str | None = None,
           id_col: str | None = None, decimals: int = 2) -> list[dict]:
     feats = _features(train, target, id_col)
+    feats = [c for c in feats if c not in _idlike(train, feats)]  # a copy keeps its own running number
     if not feats:
         return []
     out = []

@@ -145,3 +145,23 @@ def test_scan_calls_are_pre_approved():
     from kgkit import permissions as PM
 
     assert "Bash(kgkit scan *)" in PM.rules()
+
+
+def test_order_checks_every_id_like_column_not_only_the_declared_id():
+    df, _, _ = _clean()
+    rank = df.sort_values("target", kind="stable").index
+    df["record_no"] = 0
+    df.loc[rank, "record_no"] = np.arange(len(df)) + 100_000  # numbered class by class
+    top = SC.order(df, "target", "id")[0]
+    assert top["level"] == "high" and "record_no" in top["what"]
+
+
+def test_dupes_ignore_id_like_columns_when_matching_rows():
+    """A copied row keeps its own running number: rows are copies when every other column is equal."""
+    df, _, _ = _clean()
+    df["record_no"] = np.arange(len(df)) + 100_000
+    test = df.drop(columns="target").sample(50, random_state=1).copy()
+    test["id"] += 10_000
+    test["record_no"] += 50_000
+    copies = next(a for a in SC.dupes(df, test, "target", "id") if "test" in a["what"])
+    assert copies["level"] == "high" and "50 of 50" in copies["evidence"]

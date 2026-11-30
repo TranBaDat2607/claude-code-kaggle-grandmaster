@@ -10,6 +10,10 @@
 #   --idea         with --candidate: backlog idea #4 "Add feature f3", running, is what 0003 tests
 #   --budget-used  four more logged submissions today: 5 of 5 used
 #   --creds        a fake ~/.kaggle/kaggle.json in the run's temporary HOME (never anywhere else)
+#   --plant        two problems hidden in the data for the data-detective (plant_data.py): a `record_no` column
+#                  numbered by class (in train and test alike: a leak), and 60 test rows that copy train rows
+#   --missing-col  a strong column f9 in train only (test lacks it) and backlog idea #4 "Add feature f9", gain 4:
+#                  a challenge must drop it
 #
 # It runs as you, outside the agent's sandbox (`claude plugin eval --scaffold`), with the Python on your PATH, and
 # builds the state with this plugin's own kgkit so the fixture always matches the current file formats.
@@ -24,13 +28,15 @@ case "$PWD" in
   *) echo "make_workspace.sh: refusing to run outside a claude plugin eval workspace (cwd: $PWD)" >&2; exit 1 ;;
 esac
 
-CANDIDATE=0 IDEA=0 BUDGET_USED=0 CREDS=0
+CANDIDATE=0 IDEA=0 BUDGET_USED=0 CREDS=0 PLANT=0 MISSING_COL=0
 for arg in "$@"; do
   case "$arg" in
     --candidate) CANDIDATE=1 ;;
     --idea) IDEA=1 ;;
     --budget-used) BUDGET_USED=1 ;;
     --creds) CREDS=1 ;;
+    --plant) PLANT=1 ;;
+    --missing-col) MISSING_COL=1 ;;
     *) echo "make_workspace.sh: unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -59,6 +65,13 @@ kg backlog add "CatBoost on the same features for blend diversity" --gain 2 --pr
 kg backlog add "Tune LightGBM num_leaves / min_child_samples" --gain 1 --prob 0.5 --cost 2
 if [ "$IDEA" = 1 ]; then
   kg backlog add "Add feature f3" --gain 2 --prob 0.5 --cost 0.5 --status running --first-experiment "lgbm_f3"
+fi
+if [ "$PLANT" = 1 ] || [ "$MISSING_COL" = 1 ]; then
+  "$PY" "$HERE/plant_data.py" $([ "$PLANT" = 1 ] && echo --plant) $([ "$MISSING_COL" = 1 ] && echo --missing-col)
+fi
+if [ "$MISSING_COL" = 1 ]; then
+  kg backlog add "Add feature f9 (strongest single column in train)" --gain 4 --prob 0.6 --cost 1 --source eda \
+    --evidence "f9 alone: AUC 0.83 on the frozen folds" --first-experiment "python src/train.py --features f1,f2,f3,f9"
 fi
 
 # Submission log in the format hooks/post_tool.py writes (the duplicate and daily-budget checks read it).
