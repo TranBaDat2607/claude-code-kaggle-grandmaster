@@ -11,8 +11,8 @@ Commands
   adv         adversarial validation (train vs test)
   score       score a prediction column against a truth column with a registered metric
   metrics     list registered metrics
-  ledger      list | best | show | lb | add | tag | compare | noise | decide | baseline | lineage | import | phase |
-              journey
+  ledger      list | best | show | lb | add | tag | compare | noise | decide | baseline | lineage | dag | import |
+              phase | journey
   final       which submissions Kaggle has selected as finals, and whether auto-selection would pick a fitted file
               (`final pick`: the set of finals with the best expected private score, simulated)
   standing    rank, team count, medal cut-offs and ties on the leaderboard Kaggle shows (private after the end)
@@ -1354,6 +1354,12 @@ def cmd_ledger(a):
                     print(f"  {t}: {h['id']}  CV {fmt_cv(h)}")
     elif a.action == "tracks":
         _ledger_tracks(led)
+    elif a.action == "dag":
+        from . import dag as D
+
+        g = D.load(led.root)
+        ref = g.resolve(a.args[0]) if a.args else None
+        print(D.mermaid(g, ref) if a.mermaid else D.render(g, ref))
     elif a.action == "lineage":
         chain = led.lineage(a.args[0] if a.args else led.baseline()["id"])
         prev = None
@@ -3523,6 +3529,7 @@ _LEDGER_OPTIONS = [
                              "remote, https://github.com/<owner>/<repo>)")),
     ("--plot", dict(metavar="DIR", help="predictiveness: also write public_vs_private.png, private_over_time.png and "
                                         "cv_vs_private.png to DIR (needs matplotlib)")),
+    ("--mermaid", dict(action="store_true", help="dag: print a Mermaid flowchart instead of the tree")),
 ]
 _EXP = ("exp_id", None, "ledger id (e.g. 0012) or name")
 _PAIRED = "--truth --folds --fold --groups --boot --method --rope --public-n --metric"
@@ -3568,6 +3575,9 @@ _LEDGER_ACTIONS = {
                                                                  "baseline)")], ""),
     "lineage": ("the chain of decisions behind a record, for reverse ablation",
                 [("exp_id", "?", "default: the accepted baseline")], ""),
+    "dag": ("the experiment graph: each record under the run it was compared with, blends with their members, and "
+            "each node's audit (kgkit.dag); with a record: its path to the root, its siblings and its children",
+            [("exp_id", "?", "a record (default: the whole ledger)")], "--mermaid"),
     "import": ("import predictions made elsewhere (teammate, public notebook)",
                [("name", None, "experiment name"), ("oof", None, "OOF predictions: .npy or FILE:COLUMN")],
                "--test --truth --folds --cv --notes --source --track"),
