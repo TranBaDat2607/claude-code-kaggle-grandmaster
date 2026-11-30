@@ -1,0 +1,22 @@
+# Lint (the `lint` CI job): `ruff check .` from the repo root. Rules that find bugs, not style: pyflakes (undefined
+# and unused names, imports, f-strings), syntax and statement errors, pylint's error rules, and the bugbear checks for
+# mutable defaults and no-op statements. No formatter: the code keeps its own layout (120 columns).
+target-version = "py310"
+
+[lint]
+select = [
+    "E4", "E7", "E9",  # imports, statements, syntax
+    "F",               # pyflakes
+    "PLE",             # pylint errors (incl. invisible and bidirectional characters in source)
+    "B006", "B008", "B015", "B017", "B018", "B020", "B026", "B033",  # bugbear: likely bugs
+]
+ignore = [
+    "E741",  # ambiguous variable names (l, I, O): style, and short names are common in the numeric code
+]
+
+[lint.per-file-ignores]
+# pytest fixtures imported from another test module (`from test_edgecheck import preds, ws`) are "redefined" as the
+# test functions' parameters: that is how pytest finds them
+"tests/**" = ["F811"]
+# the hooks' shared module: other hooks reach kgkit through it (C.EV, C.RG, ...), so its imports are re-exports
+"plugins/kaggle-grandmaster/hooks/_common.py" = ["F401"]

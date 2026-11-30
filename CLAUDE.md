@@ -7,6 +7,7 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
 - Tests: `python -m pytest tests -q -n auto` (in parallel with pytest-xdist, from `requirements-dev.txt`: about 3 min
   instead of 7 on 12 cores; drop `-n auto` for one process; template tests need torch/timm/transformers; LightGBM
   test is skipped if absent)
+- Lint: `ruff check .` (rules in `ruff.toml`: bugs, not style; no formatter; the `lint` CI job)
 - Validate manifests/skills/agents: `claude plugin validate plugins/kaggle-grandmaster`
 - Install path (marketplace install into a temp project, own Claude config dir; the `install` CI job runs it on
   Linux and Windows): `KGKIT_INSTALL_TEST=1 python -m pytest tests/test_install.py -q`

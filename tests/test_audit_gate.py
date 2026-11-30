@@ -7,7 +7,6 @@ inconclusive never do. A LEAKING verdict on the run or on anything it is built o
 decision; an edge they put at tier 0 counts as covered.
 """
 
-import subprocess
 
 import pytest
 from test_edgecheck import _git, _rid, preds, ws  # noqa: F401  (fixtures)

@@ -586,9 +586,13 @@ def similarity(pa, pb, kind: str = "proba") -> dict:
         return {"disagree": float(diff.any(1).mean() if diff.ndim > 1 else diff.mean()), "n": int(len(pa))}
     a, b = pa.astype(float), pb.astype(float)
     ra, rb = _ranks01(a), _ranks01(b)
-    flat = lambda x, y: float(np.corrcoef(x.ravel(), y.ravel())[0, 1]) if x.std() > 0 and y.std() > 0 else float("nan")
+    def flat(x, y):
+        return float(np.corrcoef(x.ravel(), y.ravel())[0, 1]) if x.std() > 0 and y.std() > 0 else float("nan")
+
+    def pick(x, j):
+        return x if j is None else x[:, j]
+
     cols = [j for j in range(a.shape[1])] if a.ndim > 1 else [None]
-    pick = lambda x, j: x if j is None else x[:, j]
     return {"pearson": float(np.nanmean([flat(pick(a, j), pick(b, j)) for j in cols])),
             "spearman": float(np.nanmean([flat(pick(ra, j), pick(rb, j)) for j in cols])),
             "rank_diff_sd": float(np.mean([np.std(pick(ra, j) - pick(rb, j)) for j in cols])), "n": int(len(pa))}
@@ -703,7 +707,9 @@ def simulated_gap(pa, pb, metric: str, draw: Callable, size: int | None, n_sim: 
             priv.append(gap_priv)
     if failed > 0.05 * n_sim:
         caveats.append(f"{failed} of {n_sim} draws could not be scored")
-    sd = lambda v: float(np.std(v, ddof=1)) if len(v) > 1 else float("nan")
+    def sd(v):
+        return float(np.std(v, ddof=1)) if len(v) > 1 else float("nan")
+
     return {"method": "simulated labels", "n_sim": len(pub), "n_failed": failed, "n_rows": n,
             "size": int(size) if size else None, "se_public": sd(pub),
             "se_private": sd(priv) if size else None,

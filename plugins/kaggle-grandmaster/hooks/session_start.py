@@ -163,7 +163,7 @@ def brief(root: Path) -> str:
         judge = (f"measured {C.EV.format_noise(noise)} (`kgkit ledger compare`)" if noise else
                  "judge differences with `kgkit ledger compare` on stored holdout predictions (paired), not by the "
                  "holdout size")
-        lines.append(f"Validation: fixed holdout" + (f" (n={st.holdout_n})" if st.holdout_n else "")
+        lines.append("Validation: fixed holdout" + (f" (n={st.holdout_n})" if st.holdout_n else "")
                      + f" + public LB, no OOF/K-fold: {judge}; error analysis runs on the holdout predictions; "
                        "public notebooks are judged on inputs and public score.")
     recs = C.ledger_records(root)
