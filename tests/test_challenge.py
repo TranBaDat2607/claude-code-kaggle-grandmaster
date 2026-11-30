@@ -170,7 +170,7 @@ def test_gpu_push_with_backlog_warns_before_pushing(tmp_path, monkeypatch, capsy
     _ws(tmp_path)
     monkeypatch.chdir(tmp_path)
     Backlog(tmp_path).add("bigger backbone", gain=3, prob=0.6, cost=1, gpu_hours=6)
-    with pytest.raises(BaseException):
+    with pytest.raises(SystemExit):
         cli.main(["gpu", "push", "build/nowhere", "--backlog", "1", "--hours", "2"])
     assert "kgkit challenge dossier 1" in capsys.readouterr().out
 
