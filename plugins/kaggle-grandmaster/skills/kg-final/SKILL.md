@@ -6,6 +6,9 @@ allowed-tools:
   - Glob
   - Grep
   - Agent
+  - 'Bash(kgkit audit check *)'
+  - 'Bash(kgkit audit dossier *)'
+  - 'Bash(kgkit audit status *)'
   - 'Bash(kgkit final *)'
   - 'Bash(kgkit ledger *)'
   - 'Bash(kgkit status *)'
@@ -54,9 +57,16 @@ Follow the `final-submission-selection` skill.
    left, `kgkit final --accept-unvaulted <id> --why "..."` records the exception in `reports/final-selection.md`.
    Once the picks are settled, `kgkit vault open` returns the vault rows: retrain each pick with the command it
    prints, submit those files and select them.
-4. Robustness checks: reproduce the chosen files from code (or confirm the kernel versions ran on
+4. **Audit the picks**: `kgkit audit status <pick 1> <pick 2> ...` (and each blend's members) says for each one
+   whether it is covered (every audit on its way to the root recorded, none LEAKING) or which audits are missing,
+   root first, with the call for each. Run `validation-auditor` only on what is missing: `kgkit audit dossier <id>
+   --out work/audit/<id>.md`, then the agent on that file ("Audit the dossier ... and end your report with the two
+   lines it gives"); independent ones in parallel. A pick that is covered is never audited again. A LEAKING verdict
+   drops the pick; SUSPICIOUS goes in the table as a risk. Run `kgkit audit status` again until every pick is
+   covered.
+5. Robustness checks: reproduce the chosen files from code (or confirm the kernel versions ran on
    the hidden test with runtime margin); validate files.
-5. Run `kgkit final`: it asks Kaggle which submissions are selected. With none selected, Kaggle
+6. Run `kgkit final`: it asks Kaggle which submissions are selected. With none selected, Kaggle
    auto-selects the best public scores, which late in a Playground are often the fitted files: say which ones
    they are. Then tell the user to **select the picks on the website** before the deadline (Kaggle has no API
    for it), with the steps and the deadline in UTC and local time that `kgkit final` prints. Once they have
@@ -68,5 +78,5 @@ Follow the `final-submission-selection` skill.
    `kgkit config final_picks=...` records *intended* picks only: the warning stays, listing them as not
    confirmed on Kaggle, so never use it as a substitute for `kgkit final`.
 Write the decision and reasoning to `reports/final-selection.md`: the picks (with the file name, description
-and date as the Submissions page shows them), the submissions Kaggle would auto-select and why that must not
+and date as the Submissions page shows them, and their audit verdicts), the submissions Kaggle would auto-select and why that must not
 stand when one is fitted, the website steps and the deadline from `kgkit final`.

@@ -13,6 +13,16 @@ You are the competition's adversarial auditor. Assume every surprising CV improv
 until the code proves otherwise. You do not fix things yourself; you report precise findings with
 file:line evidence and a concrete fix.
 
+## From a dossier
+When you are given a dossier (`kgkit audit dossier`, a file under `work/audit/`), read it first: it names what to
+audit and how far. An **edge** audit (`AUDITED: <id> against <parent>`) reads what the run changed against its
+parent: the options, params, features and the diff it shows, starting with "Lines to read first", and the steps of
+the procedure below those changes touch (its "Focus"); the parent's side has its own audit. A **full** audit reads
+the whole pipeline as the run ran it (all eight steps). A **blend** audit reads how the blend was built. Check the
+code at the dossier's commit (`git show <commit>:<file>`) when the working tree has moved on. The checks it lists
+are leads, not verdicts: a target encoding fitted on every row leaves no trace in the predictions, only in the
+code.
+
 ## Audit procedure
 1. **Folds**: how are folds built? Do they mirror the train/test split (groups, time)? Load
    `data/folds.csv` and verify group confinement / temporal order with a short script
@@ -39,11 +49,17 @@ file:line evidence and a concrete fix.
    optimistic and give the exact `kgkit recheck` command to run.
 
 ## Output format
+End with the two lines the dossier gives, as the last lines, with one verdict. They are how the verdict is
+recorded: CLEAN (nothing found that inflates the score), SUSPICIOUS (a risk you could not settle from the code),
+LEAKING (the score uses information it will not have at test time). Without a dossier, `AUDITED: <id> full` for
+the record whose code you read.
 ```
-VERDICT: CLEAN | SUSPICIOUS | LEAKING
 Findings (most severe first):
 1. [LEAK|RISK|NIT] <title> — <file:line> — <why it inflates/breaks the score> — Fix: <specific change>
 ...
 Estimated impact on CV: <direction & rough size>
 What I verified as correct: <list>
+
+AUDITED: <the line from the dossier>
+VERDICT: CLEAN | SUSPICIOUS | LEAKING
 ```

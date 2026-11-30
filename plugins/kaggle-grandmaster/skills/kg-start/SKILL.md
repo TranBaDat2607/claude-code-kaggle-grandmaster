@@ -10,6 +10,9 @@ allowed-tools:
   - 'Bash(kgkit init *)'
   - 'Bash(kgkit eda *)'
   - 'Bash(kgkit adv *)'
+  - 'Bash(kgkit audit check *)'
+  - 'Bash(kgkit audit dossier *)'
+  - 'Bash(kgkit audit status *)'
   - 'Bash(kgkit folds *)'
   - 'Bash(kgkit audit-repo *)'
   - 'Bash(kgkit backlog *)'
@@ -70,7 +73,12 @@ Follow the `grandmaster-playbook` and `competition-recon` skills. Steps:
    (`train_gbdt.py`, `train_image.py`, `train_transformer.py`) into `src/`, run it quickly
    (reduced settings if large), log to the ledger, write `subs/<exp_id>.csv`, and validate it with
    `kgkit validate`. Tabular: also run `--model linear` and `--model mlp` on the same folds
-   (diverse baselines, see `/kg-baseline`). Mark the main one `kgkit ledger decide <id> baseline`.
+   (diverse baselines, see `/kg-baseline`). Before the main one is recorded, audit it whole: it is the root every
+   later run is compared with, and a fold or metric bug is cheapest to fix now. `kgkit audit dossier <id> --out
+   work/audit/<id>.md`, then the `validation-auditor` agent on that file ("Audit the dossier work/audit/<id>.md
+   and end your report with the two lines it gives"); its verdict is recorded when it ends. Fix a LEAKING or
+   SUSPICIOUS finding and re-run first. Then mark it `kgkit ledger decide <id> baseline` (it refuses while the
+   full audit is missing).
 10. **Backlog**: add the recon's initial ideas with `kgkit backlog add ...` (gain, prob,
    cost, evidence, source) and `kgkit backlog render`.
 11. **Commit** code, folds definition (or seed), CLAUDE.md, `.kaggle-gm/` (its `remote/` and `build/` are ignored). Never commit `data/`, or anything

@@ -7,6 +7,9 @@ allowed-tools:
   - Glob
   - Grep
   - Agent
+  - 'Bash(kgkit audit check *)'
+  - 'Bash(kgkit audit dossier *)'
+  - 'Bash(kgkit audit status *)'
   - 'Bash(kgkit backlog *)'
   - 'Bash(kgkit blend *)'
   - 'Bash(kgkit exp *)'
@@ -57,8 +60,10 @@ Ask everything the budget needs in one message, before the first experiment: whe
 - Commit code at natural points (each record keeps the exact code it ran from either way); one hypothesis per
   experiment, behind a flag of the existing script, never a copy of it; everything logged and decided (a sweep at
   once: `kgkit ledger decide 12..20 discard "<why>"`); probes and logs in `work/`.
-- Stop early and report if: a comparison is flagged as a suspicious jump (run `validation-auditor`
-  first), repeated crashes, disk/GPU memory issues, or the budget is spent.
+- Every run that could be kept is audited to its tier before it is (Loop step 5); a LEAKING verdict is discarded,
+  and so is every run built on it. Never `--unaudited` unless the user allowed it for this loop.
+- Stop early and report if: an audit says LEAKING on the accepted baseline's lineage, repeated crashes, disk/GPU
+  memory issues, or the budget is spent.
 
 ## Loop
 1. **Orient**: `kgkit grind status --session ${CLAUDE_SESSION_ID}` (budget left, runs in flight; on BUDGET SPENT go
@@ -82,23 +87,29 @@ Ask everything the budget needs in one message, before the first experiment: whe
    run: `kgkit grind note --session ${CLAUDE_SESSION_ID} --started <run name> --cmd "<command>"`, so a later session
    finds it. A local fold of more than ~30 min: add the template's `--checkpoint-every 1` (or every few epochs), so
    a killed run resumes mid-fold. Parent = accepted
-   baseline (`--parent`): the template prints the paired verdict against it when it logs, so there is no
-   separate comparison call. For a promoted screen, record both gains on the backlog item (`--screen-gain`,
+   baseline (`--parent`), with `--change "<the one change>" --change-kind <kind>`: the template prints the paired
+   verdict against it when it logs, so there is no separate comparison call, and then the `audit:` line with its
+   tier. For a promoted screen, record both gains on the backlog item (`--screen-gain`,
    `--full-gain`).
-5. **Update**, in one call: `kgkit exp finish <id> keep|discard|inconclusive "<gain, folds k/K>" --backlog <n>`
+5. **Audit**, before a run is kept: tier 0 needs nothing. Tier 1 or 2: `kgkit audit dossier <id> --out
+   work/audit/<id>.md`, then the `validation-auditor` agent on that file ("Audit the dossier work/audit/<id>.md and
+   end your report with the two lines it gives"); its verdict is recorded when it ends. LEAKING → discard;
+   SUSPICIOUS → keep only with the reason in the note. An `experiment-runner` runs the auditor itself and reports
+   the verdict. A discard or inconclusive needs no audit; a sweep's finalist is audited before its `exp finish` keep.
+6. **Update**, in one call: `kgkit exp finish <id> keep|discard|inconclusive "<gain, folds k/K>" --backlog <n>`
    records the decision and closes the idea with its result (the learning goes there and in the decision's
    "why"; inconclusive keeps the idea running for a second seed), then commit. Rewrite CLAUDE.md `## Current state` only when it changed; never one line
    per experiment (it loads into every session). At the end of the loop: `kgkit backlog render`, and a dated
    entry in `reports/journal.md` for what the loop tried and learned.
-6. Every ~3 kept improvements: refresh the ensemble (`ensemble-architect`) and prepare a candidate
+7. Every ~3 kept improvements: refresh the ensemble (`ensemble-architect`) and prepare a candidate
    submission file with its honest CV.
-7. When `status` warns about many decisions on the same folds, or every ~20 decisions: run
+8. When `status` warns about many decisions on the same folds, or every ~20 decisions: run
    `kgkit recheck --seed <new> --run "<old pipeline>" --run "<current pipeline>" --exp <root_id>
    <baseline_id> --truth data/train.csv:<target>` (root from `kgkit ledger lineage`). If the gain
    shrank or did not survive, reverse-ablate the marginal KEEPs before adding new ideas
    (`grandmaster-playbook`, "Guarding against overfitting the CV itself"). If `kgkit backlog fidelity` or
    `kgkit sweep fidelity` shows screens disagree with full runs, raise screen fidelity before promoting more ideas.
-8. Repeat until the budget is exhausted, then `kgkit grind stop --session ${CLAUDE_SESSION_ID} --reason "<budget spent | why it stopped>"`.
+9. Repeat until the budget is exhausted, then `kgkit grind stop --session ${CLAUDE_SESSION_ID} --reason "<budget spent | why it stopped>"`.
 
 ## Sweeps (`--sweep`, or an idea that is many values of one lever)
 Several values of one lever (learning rates, augmentation sets, backbones, loss weights, prompts) are one
@@ -118,6 +129,6 @@ experiment: run them as one sweep, not one experiment each, so the full run that
    WARNING, raise the screen's fidelity before the next sweep relies on it.
 
 ## Final report
-Table of experiments (id, hypothesis, paired Δ, folds improved, decision), the new accepted baseline and
+Table of experiments (id, hypothesis, paired Δ, folds improved, audit tier and verdict, decision), the new accepted baseline and
 best blend (honest CV), any CV re-check results, submission files ready for the user's review, and the
 refreshed top-5 backlog.
