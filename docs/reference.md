@@ -2,6 +2,7 @@
 
 Everything the [README](../README.md) leaves out: the workflow, the workspace files, each hook, the Kaggle pane,
 every `kgkit` command, the templates, GPU training, how it is tested, and what goes over the network.
+[Sequence diagrams](sequence-diagrams.md) show how the parts talk to each other, end to end and per subflow.
 
 - [Permissions](#permissions)
 - [What's inside](#whats-inside)
