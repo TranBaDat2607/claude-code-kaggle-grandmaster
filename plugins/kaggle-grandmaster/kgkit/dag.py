@@ -44,8 +44,14 @@ STATE_DIR = ".kaggle-gm"
 AUDITS = "audits.jsonl"
 VERDICTS = ("CLEAN", "SUSPICIOUS", "LEAKING")
 SCOPES = ("edge", "full", "blend")
+# what one experiment changes (`change.kind` on its record). The leak-prone kinds are where leaks come from: they are
+# audited at any gain, the others when the numbers look wrong
+KINDS = ("features", "preprocessing", "data", "postproc", "inference", "model", "training", "hparams", "seed", "speed",
+         "blend")
+LEAK_PRONE = ("features", "preprocessing", "data", "postproc", "inference")
+CHANGE_ENV, CHANGE_KIND_ENV = "KG_CHANGE", "KG_CHANGE_KIND"
 # a run's own label and bookkeeping, not part of what it changed
-_IGNORED_OPTIONS = ("--name", "--parent", "--notes")
+_IGNORED_OPTIONS = ("--name", "--parent", "--notes", "--change", "--change-kind")
 _OPTION = re.compile(r"^--?[A-Za-z]")
 
 
@@ -67,6 +73,19 @@ def _read_jsonl(path: Path) -> list[dict]:
             if isinstance(d, dict):
                 out.append(d)
     return out
+
+
+def check_change(change) -> dict | None:
+    """``{"summary", "kind"}`` from a dict, a summary string or None; ValueError for a kind not in KINDS."""
+    if change is None:
+        return None
+    if isinstance(change, str):
+        change = {"summary": change}
+    summary = str(change.get("summary") or "").strip() or None
+    kind = change.get("kind") or None
+    if kind is not None and kind not in KINDS:
+        raise ValueError(f"change kind must be one of {', '.join(KINDS)}, not {kind!r}")
+    return {"summary": summary, "kind": kind} if summary or kind else None
 
 
 def code_of(rec: dict) -> str | None:

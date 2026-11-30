@@ -11,8 +11,8 @@ Commands
   adv         adversarial validation (train vs test)
   score       score a prediction column against a truth column with a registered metric
   metrics     list registered metrics
-  ledger      list | best | show | lb | add | tag | compare | noise | decide | baseline | lineage | dag | import |
-              phase | journey
+  ledger      list | best | show | lb | add | change | tag | compare | noise | decide | baseline | lineage | dag |
+              import | phase | journey
   final       which submissions Kaggle has selected as finals, and whether auto-selection would pick a fitted file
               (`final pick`: the set of finals with the best expected private score, simulated)
   standing    rank, team count, medal cut-offs and ties on the leaderboard Kaggle shows (private after the end)
@@ -47,6 +47,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from . import dag as _dag
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 
@@ -1250,6 +1251,13 @@ def _fitted_note(r: dict) -> str:
             "correlation; `kgkit status` warns while Kaggle's auto-selection would take it)")
 
 
+def _change_arg(a) -> dict | None:
+    """`--change` / `--change-kind` as the record's change (None when neither is given: KG_CHANGE then applies)."""
+    if not (getattr(a, "change", None) or getattr(a, "change_kind", None)):
+        return None
+    return {"summary": a.change, "kind": a.change_kind}
+
+
 def cmd_ledger(a):
     from . import evalset as E
     from .experiment import Ledger, fmt_cv
@@ -1278,6 +1286,8 @@ def cmd_ledger(a):
         P.main(led, a)
     elif a.action == "add":
         extra = {"variant": a.variant} if a.variant else {}
+        if _change_arg(a):
+            extra["change"] = _change_arg(a)
         extra.update(_vault_pred_arg(a))
         if a.sub:
             extra["submission"] = a.sub
@@ -1354,6 +1364,15 @@ def cmd_ledger(a):
                     print(f"  {t}: {h['id']}  CV {fmt_cv(h)}")
     elif a.action == "tracks":
         _ledger_tracks(led)
+    elif a.action == "change":
+        rec = led.get(a.args[0])
+        cur = rec.get("change") or {}
+        summary = " ".join(a.args[1:]).strip() or cur.get("summary")
+        change = _dag.check_change({"summary": summary, "kind": a.change_kind or cur.get("kind")})
+        if change is None:
+            raise SystemExit("say what changed: `kgkit ledger change <id> --change-kind <kind> <what, in words>`")
+        r = led.update(rec["id"], change=change)
+        print(f"{r['id']}: {change['kind'] or 'kind not given'} - {change['summary'] or '(no summary)'}")
     elif a.action == "dag":
         from . import dag as D
 
@@ -3530,6 +3549,11 @@ _LEDGER_OPTIONS = [
     ("--plot", dict(metavar="DIR", help="predictiveness: also write public_vs_private.png, private_over_time.png and "
                                         "cv_vs_private.png to DIR (needs matplotlib)")),
     ("--mermaid", dict(action="store_true", help="dag: print a Mermaid flowchart instead of the tree")),
+    ("--change", dict(help="the one change this run tests, in words (e.g. 'OOF target encoding of city')")),
+    ("--change-kind", dict(choices=list(_dag.KINDS),
+                           help="what kind of change it is: " + ", ".join(_dag.LEAK_PRONE) + " are leak-prone and "
+                                "audited at any gain; " + ", ".join(k for k in _dag.KINDS if k not in _dag.LEAK_PRONE)
+                                + " when the numbers look wrong")),
 ]
 _EXP = ("exp_id", None, "ledger id (e.g. 0012) or name")
 _PAIRED = "--truth --folds --fold --groups --boot --method --rope --public-n --metric"
@@ -3549,7 +3573,9 @@ _LEDGER_ACTIONS = {
                                                "with public files)"),
                                   ("notes", "*", "free text")],
             "--parent --track --tag --variant --notes --pred --vault-pred --units --units-agg --units-param --sub "
-            + _PAIRED),
+            "--change --change-kind " + _PAIRED),
+    "change": ("set what a logged run changed: its summary (the words) and --change-kind; left out, each keeps its "
+               "value", [_EXP, ("summary", "*", "the change, in words")], "--change-kind"),
     "tag": ("add tags to a record, or remove them (--remove): mark a logged file public-lb-fitted or public-tuned",
             [_EXP, ("tag", "+", "tags to add (or remove)")], "--remove"),
     "compare": ("paired comparison of two experiments (or artifacts/<name> folders of per-fold OOFs)",

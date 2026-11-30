@@ -63,6 +63,10 @@ from kgkit import metrics as M
 from kgkit import state as S
 from kgkit.cv import split_indices
 from kgkit.experiment import Ledger, run_seeds, seed_everything
+try:  # a kgkit copy older than the change kinds records the flags as given
+    from kgkit.dag import KINDS as CHANGE_KINDS
+except ImportError:
+    CHANGE_KINDS = None
 try:  # a kgkit vendored before #127 has no report_comparison: the run then ends without the verdict
     from kgkit.experiment import report_comparison
 except ImportError:
@@ -131,6 +135,11 @@ N_TREES_KEY = {"lgbm": "n_estimators", "xgb": "n_estimators", "cat": "iterations
 # (kgkit.featsearch.lightgbm_device_params: device_type cuda, then the OpenCL "gpu" build of the pip wheel), else
 # the CPU with a note. sklearn has no GPU path (cuML: `python -m cuml.accel src/train_gbdt.py`, Linux/WSL2).
 DEVICE_PARAMS = {"cuda": {"xgb": {"device": "cuda"}, "cat": {"task_type": "GPU"}}}
+
+
+def _change(a) -> dict:
+    """--change / --change-kind as the record's `change`: what this run changed, and its kind (kgkit.dag.KINDS)."""
+    return {"change": {"summary": a.change, "kind": a.change_kind}} if a.change or a.change_kind else {}
 
 
 def add_features(train: pd.DataFrame, test: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -333,6 +342,10 @@ def main():
     ap.add_argument("--notes")
     ap.add_argument("--smoke", action="store_true", help="1 fold, 50 rounds, no ledger/submission")
     ap.add_argument("--track", help="model line this run belongs to (gbdt, cnn, vit-l...): compared with that line's accepted baseline, not the main one; with exp finish ... baseline it starts the line")
+    ap.add_argument("--change", help="the one change this run tests, in words (recorded in the ledger)")
+    ap.add_argument("--change-kind", choices=CHANGE_KINDS,
+                    help="its kind: features, preprocessing, data, postproc and inference are leak-prone and audited "
+                         "at any gain; model, training, hparams, seed, speed when the numbers look wrong")
     ap.add_argument("--parent", help="ledger id this experiment changes (the accepted baseline, usually)")
     ap.add_argument("--refit", action=argparse.BooleanOptionalAction, default=None,
                     help="after early stopping, refit on the whole training part with best_iteration / "
@@ -497,7 +510,7 @@ def main():
     if screen is not None or not va_mask.all():  # NaN where no fold predicted (a screen, fold -1 rows)
         oof = np.where(va_mask if oof.ndim == 1 else va_mask[:, None], oof, np.nan)
     rec = Ledger().log(
-        cfg["name"], cv, fold_scores=fold_scores, params=run_params, parent=args.parent, track=args.track,
+        cfg["name"], cv, fold_scores=fold_scores, params=run_params, parent=args.parent, track=args.track, **_change(args),
         features=feats, model=kind, notes=cfg["notes"], oof=oof, test_pred=None if screen is not None else test_pred,
         task=task, seeds=cfg["seeds"], best_iterations=best_iters, runtime_s=round(time.time() - t0, 1),
         train_scores=train_scores, oof_selection="scored-fold" if es_on == "scored-fold" else "independent",

@@ -343,6 +343,7 @@ class Ledger:
         track: str | None = None,
         units=None,
         vault_pred: np.ndarray | None = None,
+        change: dict | str | None = None,
         **extra,
     ) -> dict:
         """Append an experiment. ``folds_hash`` fingerprints the CV split (``folds`` if given, else the fold
@@ -354,10 +355,16 @@ class Ledger:
         line (a blend's: ``ensemble``; no parent: ``main``). ``units``: a ``kgkit.units.Units`` table, stored
         beside the arrays (see :meth:`log_units`). ``vault_pred``: predictions on the sealed vault's rows
         (``data/vault.csv``, ``kgkit.vault``), fingerprinted by ``vault_hash``; only ``kgkit vault check`` scores
-        them."""
+        them. ``change``: the one change the run tests, ``{"summary", "kind"}`` or a summary (else KG_CHANGE and
+        KG_CHANGE_KIND), the kind one of ``kgkit.dag.KINDS``: it decides how closely the run is audited."""
         if track:
             E.check_track(track)
+        from . import dag as D
         from . import screen as SC
+
+        if change is None and (os.environ.get(D.CHANGE_ENV) or os.environ.get(D.CHANGE_KIND_ENV)):
+            change = {"summary": os.environ.get(D.CHANGE_ENV), "kind": os.environ.get(D.CHANGE_KIND_ENV) or None}
+        change = D.check_change(change)
         from . import sweep as SW
 
         fidelity = extra.pop("fidelity", None) or SC.current_fidelity(self.root)
@@ -398,6 +405,7 @@ class Ledger:
             **(self._replica_fields(replica, cv, seed_env) if replica else {}),  # a seed re-run (KG_REPLICA_OF)
             "decision": _check_decision(decision) if decision else None,
             **({"decision_seq": self._next_decision_seq()} if decision else {}),
+            **({"change": change} if change else {}),
             "phase": (st.phase or None) if st else None,
             "cmd": _command(self.root),
             **_git_info(self.root, exp_id),

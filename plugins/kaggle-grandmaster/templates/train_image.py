@@ -70,6 +70,10 @@ from kgkit import metrics as M
 from kgkit import state as S
 from kgkit.budget import TrainBudget
 from kgkit.experiment import Ledger, run_seeds, seed_everything
+try:  # a kgkit copy older than the change kinds records the flags as given
+    from kgkit.dag import KINDS as CHANGE_KINDS
+except ImportError:
+    CHANGE_KINDS = None
 try:  # a kgkit vendored before #127 has no report_comparison: the run then ends without the verdict
     from kgkit.experiment import report_comparison
 except ImportError:
@@ -122,6 +126,11 @@ CONFIG = dict(
     seed=42,
     notes="",
 )
+
+
+def _change(a) -> dict:
+    """--change / --change-kind as the record's `change`: what this run changed, and its kind (kgkit.dag.KINDS)."""
+    return {"change": {"summary": a.change, "kind": a.change_kind}} if a.change or a.change_kind else {}
 
 
 # ----------------------------------------------------------------------------- data
@@ -375,6 +384,10 @@ def main():
     ap.add_argument("--smoke", action="store_true", help="1 fold, 2 batches per epoch, 1 epoch, nothing logged")
     ap.add_argument("--assemble", action="store_true", help="no training: assemble finished folds and log")
     ap.add_argument("--track", help="model line this run belongs to (gbdt, cnn, vit-l...): compared with that line's accepted baseline, not the main one; with exp finish ... baseline it starts the line")
+    ap.add_argument("--change", help="the one change this run tests, in words (recorded in the ledger)")
+    ap.add_argument("--change-kind", choices=CHANGE_KINDS,
+                    help="its kind: features, preprocessing, data, postproc and inference are leak-prone and audited "
+                         "at any gain; model, training, hparams, seed, speed when the numbers look wrong")
     ap.add_argument("--parent", help="ledger id this experiment changes (the accepted baseline, usually); the "
                     "run ends with the paired comparison against it")
     ap.add_argument("--bench", type=int, nargs="?", const=30, metavar="STEPS",
@@ -663,7 +676,7 @@ def main():
     if vault_paths is not None and all((out_dir / f"fold{f}_vault.npy").exists() for f in all_folds):
         vault_pred = np.mean([np.load(out_dir / f"fold{f}_vault.npy") for f in all_folds], axis=0)
     rec = Ledger().log(cfg["name"], cv, fold_scores=fold_scores, model=cfg["backbone"], notes=cfg["notes"],
-                       parent=a.parent, track=a.track,
+                       parent=a.parent, track=a.track, **_change(a),
                        params={k: v for k, v in cfg.items() if k not in ("notes",)}, oof=oof, test_pred=test_pred,
                        runtime_s=round(time.time() - t0, 1),
                        oof_selection="scored-fold" if cfg["select"] == "best" else "independent",
