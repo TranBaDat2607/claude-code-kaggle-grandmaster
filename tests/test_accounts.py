@@ -290,7 +290,7 @@ def test_push_to_the_active_account_by_name_uses_the_sessions_login(ws, accounts
 
 
 def test_repush_deletes_and_pushes_again_as_the_kernels_owner(ws, accounts, monkeypatch):
-    k = _kernel(ws, owner="acca")
+    _kernel(ws, owner="acca")
     G.log_run(ws, {"kernel": "acca/train-a", "version": 2, "hours": 4.0, "status": "queued",
                    "pushed_at": _ago(minutes=50), "dir": "kernels/train-a"})
     fake = AsAccount(accounts)

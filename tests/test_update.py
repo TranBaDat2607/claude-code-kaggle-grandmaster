@@ -6,7 +6,6 @@ new version waits for /reload-plugins and where it runs from, and which `kgkit v
 older."""
 
 import json
-import re
 import subprocess
 import uuid
 from pathlib import Path
