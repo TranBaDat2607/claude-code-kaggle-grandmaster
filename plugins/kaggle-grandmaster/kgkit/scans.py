@@ -445,3 +445,68 @@ def report(anoms: list[dict], title: str = "Scan") -> str:
               "--lens scan --evidence \"<the numbers>\"`; an anomaly explained by a check is a finding (`--kind "
               "finding --status confirmed --script src/eda/<check>.py`)."]
     return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------------------------------- the command
+def _scan_folds(spec: str | None, train, id_col: str | None):
+    """Fold ids aligned to the train rows: ``FILE[:COL]`` (default column ``fold``), matched on the id column when
+    both files have it (folds.csv also lists vault rows that train.csv no longer holds)."""
+    import numpy as np
+
+    if not spec:
+        return None
+    path, _, col = spec.partition(":")
+    from .cli import _read
+
+    df = _read(path)
+    col = col or "fold"
+    if col not in df.columns:
+        raise SystemExit(f"{path} has no column {col}")
+    if id_col and id_col in df.columns and id_col in train.columns:
+        pos = df.set_index(id_col)[col]
+        f = train[id_col].map(pos)
+        if f.isna().any():
+            raise SystemExit(f"{path}: {int(f.isna().sum())} train rows have no fold")
+        return f.to_numpy(dtype=int)
+    if len(df) != len(train):
+        raise SystemExit(f"{path} has {len(df)} rows, train has {len(train)}, and no shared id column to align them")
+    return np.asarray(df[col], dtype=int)
+
+
+def cli_scan(a):
+    from pathlib import Path
+
+    from . import state as S
+    from .cli import _load_pred, _preds, _read
+
+    which = list(SCANS) if a.which == "all" else [a.which]
+    if a.which != "all" and a.which not in SCANS:
+        raise SystemExit(f"unknown scan {a.which!r}: {', '.join(SCANS)} or all")
+    root = S.find_root() or Path.cwd()
+    st = S.load(root) if S.find_root() else None
+    target = a.target or (st.target if st else None)
+    id_col = a.id_col or (st.id_col if st else None)
+    train = _read(a.train)
+    test = _read(a.test) if a.test else None
+    folds_spec = a.folds
+    if folds_spec is None and (root / "data" / "folds.csv").is_file():
+        folds_spec = str(root / "data" / "folds.csv")
+    folds = _scan_folds(folds_spec, train, id_col)
+    oof = None
+    if a.oof:
+        if a.oof.endswith(".npy") or ":" in a.oof:
+            oof = _preds(a.oof, f"{a.train}:{target}" if target else None, id_col or "")
+        else:
+            from .experiment import Ledger
+
+            oof, _ = _load_pred(Ledger(root), a.oof, len(train))
+    try:
+        anoms = run(which, train, test, target=target, id_col=id_col, folds=folds, oof=oof, time_col=a.time_col)
+    except ValueError as e:
+        raise SystemExit(f"scan: {e}")
+    rep = report(anoms, title="Scan: " + ", ".join(which))
+    if a.out:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(rep, encoding="utf-8")
+        print(f"wrote {a.out}")
+    print(rep)

@@ -22,6 +22,8 @@ Commands
               validation-auditor, what each record still needs
   backlog     add | list | set | render | fidelity  — the ranked idea backlog (human vs GPU hours)
   findings    add | set | list | render  — what data-detective asked of the data and found
+  challenge   tier | dossier | evidence | status | calibration | record  — data-detective's challenge of a costly
+              or bold idea before it runs (GO / PROBE / DROP)
   features    search  — generate and screen thousands of candidate features on the frozen folds
   kernels     top | pull | review  — study and reproduce public notebooks
   discussions sync | top | search | solutions | read  — competition forum (live, or Meta Kaggle)
@@ -1196,64 +1198,22 @@ def cmd_eda(a):
     print(rep)
 
 
-def _scan_folds(spec: str | None, train, id_col: str | None):
-    """Fold ids aligned to the train rows: ``FILE[:COL]`` (default column ``fold``), matched on the id column when
-    both files have it (folds.csv also lists vault rows that train.csv no longer holds)."""
-    import numpy as np
-
-    if not spec:
-        return None
-    path, _, col = spec.partition(":")
-    df = _read(path)
-    col = col or "fold"
-    if col not in df.columns:
-        raise SystemExit(f"{path} has no column {col}")
-    if id_col and id_col in df.columns and id_col in train.columns:
-        pos = df.set_index(id_col)[col]
-        f = train[id_col].map(pos)
-        if f.isna().any():
-            raise SystemExit(f"{path}: {int(f.isna().sum())} train rows have no fold")
-        return f.to_numpy(dtype=int)
-    if len(df) != len(train):
-        raise SystemExit(f"{path} has {len(df)} rows, train has {len(train)}, and no shared id column to align them")
-    return np.asarray(df[col], dtype=int)
-
-
 def cmd_scan(a):
-    from . import scans as SC
-    from . import state as S
+    from .scans import cli_scan
 
-    which = list(SC.SCANS) if a.which == "all" else [a.which]
-    if a.which != "all" and a.which not in SC.SCANS:
-        raise SystemExit(f"unknown scan {a.which!r}: {', '.join(SC.SCANS)} or all")
-    root = S.find_root() or Path.cwd()
-    st = S.load(root) if S.find_root() else None
-    target = a.target or (st.target if st else None)
-    id_col = a.id_col or (st.id_col if st else None)
-    train = _read(a.train)
-    test = _read(a.test) if a.test else None
-    folds_spec = a.folds
-    if folds_spec is None and (root / "data" / "folds.csv").is_file():
-        folds_spec = str(root / "data" / "folds.csv")
-    folds = _scan_folds(folds_spec, train, id_col)
-    oof = None
-    if a.oof:
-        if a.oof.endswith(".npy") or ":" in a.oof:
-            oof = _preds(a.oof, f"{a.train}:{target}" if target else None, id_col or "")
-        else:
-            from .experiment import Ledger
+    cli_scan(a)
 
-            oof, _ = _load_pred(Ledger(root), a.oof, len(train))
-    try:
-        anoms = SC.run(which, train, test, target=target, id_col=id_col, folds=folds, oof=oof, time_col=a.time_col)
-    except ValueError as e:
-        raise SystemExit(f"scan: {e}")
-    rep = SC.report(anoms, title="Scan: " + ", ".join(which))
-    if a.out:
-        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.out).write_text(rep, encoding="utf-8")
-        print(f"wrote {a.out}")
-    print(rep)
+
+def cmd_challenge(a):
+    from .challenge import cli_challenge
+
+    cli_challenge(a)
+
+
+def cmd_findings(a):
+    from .findings import cli_findings
+
+    cli_findings(a)
 
 
 def cmd_adv(a):
@@ -2593,6 +2553,12 @@ def cmd_backlog(a):
                    cost=a.cost, gpu_hours=a.gpu_hours, evidence=a.evidence, source=a.source,
                    first_experiment=a.first_experiment, screen_gain=a.screen_gain, full_gain=a.full_gain)
         print(f"#{i['id']} {i['idea']} -> {i['status']}" + (f": {i['result']}" if i.get("result") else ""))
+        if a.status == "running":
+            from . import challenge as CH
+
+            warn = CH.warning(bl.root, i)
+            if warn:
+                print(warn)
     elif a.action == "render":
         print(f"wrote {bl.render(a.out)}")
     elif a.action == "fidelity":
@@ -2605,36 +2571,6 @@ def cmd_backlog(a):
             if f["sign_agreement"] < 0.7 or f["spearman"] < 0.5:
                 print("screens are a poor proxy here: screen on 2 folds, at closer-to-final resolution/epochs, "
                       "or with 2 seeds before promoting")
-
-
-def cmd_findings(a):
-    from . import findings as FD
-    from . import state as S
-
-    root = S.find_root() or Path.cwd()
-    fields = dict(kind=a.kind, status=a.status, lens=a.lens, evidence=a.evidence, script=a.script,
-                  implication=a.implication, idea=a.idea, by=a.by)
-    try:
-        if a.action == "add":
-            i = FD.add(root, " ".join(a.args), **{k: v for k, v in fields.items() if v is not None})
-            print(f"#{i['id']} {i['kind']} ({i['status']}): {i['text']}")
-        elif a.action == "set":
-            text = " ".join(a.args[1:]) or None
-            i = FD.update(root, int(a.args[0]), text=text, **fields)
-            print(FD.line(i))
-        elif a.action == "list":
-            its = FD.search(root, a.search) if a.search else FD.items(root)
-            if a.status and a.status != "all":
-                its = [i for i in its if i.get("status") == a.status]
-            elif not (a.all or a.status == "all"):
-                its = [i for i in its if i.get("status") != "refuted"]
-            order = {"open": 0, "confirmed": 1, "refuted": 2}
-            its = sorted(its, key=lambda i: (order.get(i.get("status"), 3), i["id"]))[: a.n]
-            print("\n".join(FD.line(i) for i in its) if its else "no findings" + (" match" if a.search else " yet"))
-        elif a.action == "render":
-            print(f"wrote {FD.render(root, a.out)}")
-    except (ValueError, KeyError) as e:
-        raise SystemExit(f"findings: {e.args[0] if e.args else e}")
 
 
 # ---------------------------------------------------------------------------- exp: one call per experiment (#127)
@@ -3437,6 +3373,16 @@ def cmd_gpu(a):
               f"log {rec['dir']}/session.log). Next: python -m kgkit gpu wait {rec['kernel']} --collect  (run it in "
               "the background)")
     elif a.gpu_cmd == "push":
+        if a.backlog is not None:
+            from . import challenge as CH
+            from .backlog import Backlog
+
+            try:
+                warn = CH.warning(G._root(None), Backlog(G._root(None)).get(a.backlog))
+            except KeyError:
+                warn = f"warning: no backlog idea #{a.backlog}"
+            if warn:
+                print(warn)
         rec = G.push(None, a.dir, force=a.force, hours=a.hours, check_sources=not a.no_source_check,
                      check_sessions=not a.no_session_check, account=a.account)
         built = rec.get("jobs") != ["notebook"]
@@ -3836,6 +3782,26 @@ _FINDINGS_ACTIONS = {
     "render": ("write reports/findings.md", [], "--out"),
 }
 
+_CHALLENGE_OPTIONS = [
+    ("--out", dict(help="dossier: write it here (e.g. work/challenge/<n>.md)")),
+    ("--prob", dict(type=float, help="record: the revised probability that the idea works")),
+    ("--kill", dict(help="record: PROBE - the cheap run and the result that drops the idea; DROP - the evidence")),
+    ("--why", dict()),
+    ("--by", dict(help="record: who gave the verdict (the hook records data-detective's)")),
+]
+_CHALLENGE_ACTIONS = {
+    "tier": ("each open idea's challenge tier (0 run it, 1 challenge, 2 challenge + data check) and verdict",
+             [("id", "?", "one backlog id")], ""),
+    "dossier": ("phase 1 for data-detective: the claim and the workspace, not the evidence; records the request",
+                [("id", None, "backlog id")], "--out"),
+    "evidence": ("phase 2: what the idea rests on, and the closed ideas and ledger runs like it",
+                 [("id", None, "backlog id")], ""),
+    "status": ("challenges waiting for a verdict, ideas that owe one, verdicts, calibration", [], ""),
+    "calibration": ("do the challenged probabilities beat the proposer's (Brier, decided ideas)?", [], ""),
+    "record": ("record a verdict by hand (data-detective's are recorded by its hook)",
+               [("id", None, "backlog id"), ("verdict", None, "GO | PROBE | DROP")], "--prob --kill --why --by"),
+}
+
 _BACKLOG_OPTIONS = [
     ("--gain", dict(type=float, help="expected gain 1-5 (1 = noise level, 5 = leak/new data scale)")),
     ("--prob", dict(type=float, help="probability it works, 0-1")),
@@ -4113,6 +4079,11 @@ def build_parser() -> argparse.ArgumentParser:
                        epilog="`kgkit backlog <action> --help` shows one action's arguments and options")
     _action_parsers(s, _BACKLOG_ACTIONS, _BACKLOG_OPTIONS)
     s.set_defaults(fn=cmd_backlog)
+
+    s = sub.add_parser("challenge", help="data-detective's challenge of a costly or bold idea (GO / PROBE / DROP)",
+                       epilog="`kgkit challenge <action> --help` shows one action's arguments and options")
+    _action_parsers(s, _CHALLENGE_ACTIONS, _CHALLENGE_OPTIONS)
+    s.set_defaults(fn=cmd_challenge)
 
     s = sub.add_parser("findings", help="the data-detective's questions and findings",
                        epilog="`kgkit findings <action> --help` shows one action's arguments and options")
@@ -4406,6 +4377,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "the session slots look full, or the machine shape is not one Kaggle is known to accept")
     s.add_argument("--no-source-check", action="store_true", help="skip the check that input kernels have finished")
     s.add_argument("--no-session-check", action="store_true", help="skip the busy-session preflight")
+    s.add_argument("--backlog", type=int, metavar="N",
+                   help="the backlog idea this run tests: says so first when the idea still owes its challenge")
     s.add_argument("--account", help="push as this account registered in the Kaggle pane (alias or username), not the "
                                      "active one: the kernel becomes its (<user>/<slug>), its quota, sessions and "
                                      "competition entry are checked, and its token is used; the active account stays. "

@@ -231,3 +231,30 @@ def render(root, out=None) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text("\n".join(parts) + "\n", encoding="utf-8")
     return dest
+
+
+def cli_findings(a):
+    root = S.find_root() or Path.cwd()
+    fields = dict(kind=a.kind, status=a.status, lens=a.lens, evidence=a.evidence, script=a.script,
+                  implication=a.implication, idea=a.idea, by=a.by)
+    try:
+        if a.action == "add":
+            i = add(root, " ".join(a.args), **{k: v for k, v in fields.items() if v is not None})
+            print(f"#{i['id']} {i['kind']} ({i['status']}): {i['text']}")
+        elif a.action == "set":
+            text = " ".join(a.args[1:]) or None
+            i = update(root, int(a.args[0]), text=text, **fields)
+            print(line(i))
+        elif a.action == "list":
+            its = search(root, a.search) if a.search else items(root)
+            if a.status and a.status != "all":
+                its = [i for i in its if i.get("status") == a.status]
+            elif not (a.all or a.status == "all"):
+                its = [i for i in its if i.get("status") != "refuted"]
+            order = {"open": 0, "confirmed": 1, "refuted": 2}
+            its = sorted(its, key=lambda i: (order.get(i.get("status"), 3), i["id"]))[: a.n]
+            print("\n".join(line(i) for i in its) if its else "no findings" + (" match" if a.search else " yet"))
+        elif a.action == "render":
+            print(f"wrote {render(root, a.out)}")
+    except (ValueError, KeyError) as e:
+        raise SystemExit(f"findings: {e.args[0] if e.args else e}")

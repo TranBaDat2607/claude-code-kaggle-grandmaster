@@ -31,6 +31,8 @@ SUBCOMMANDS: dict[str, bool] = {
     "gpu collect": False, "gpu build": False, "gpu release": False, "grind": False, "screen": False,
     "sweep status": True, "sweep decide": False, "sweep fidelity": True,
     "audit check": False, "audit dossier": False, "audit status": True,
+    "challenge tier": True, "challenge dossier": False, "challenge evidence": False, "challenge status": True,
+    "challenge calibration": True,
 }
 NEVER = ("gpu push", "gpu repush", "gpu cancel", "vendor", "bench", "recheck", "sweep run", "folds", "init", "adopt")
 SETTINGS = Path(".claude") / "settings.local.json"

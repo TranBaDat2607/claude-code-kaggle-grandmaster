@@ -708,7 +708,8 @@ def test_image_template_timeout_resume_and_assemble(tmp_path, plugin_root):
                                  "kgkit/evalset.py", "kgkit/finals.py", "kgkit/audit.py", "kgkit/progress.py",
                                  "kgkit/kaggle_gpu_runner.py", "kgkit/monitor.py", "kgkit/kaggle_monitor_cell.py",
                                  "kgkit/update.py", "kgkit/filelock.py", "kgkit/grind.py", "kgkit/permissions.py",
-                                 "kgkit/localrun.py", "kgkit/findings.py"])
+                                 "kgkit/localrun.py", "kgkit/findings.py",
+                                 "kgkit/challenge.py"])
 def test_stdlib_only(plugin_root, rel):
     """Hooks import gpu/budget/state, and the runner executes inside Kaggle: standard library only."""
     import ast
