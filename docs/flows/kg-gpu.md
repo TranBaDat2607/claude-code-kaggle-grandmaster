@@ -25,7 +25,10 @@ sequenceDiagram
     kgkit->>WS: .kaggle-gm/build/{slug}/ (runner + zipped src, kgkit, folds, kg-train.json)
     Claude-->>User: stop rule, promote rule, hours: confirm?
     User-->>Claude: yes
-    Claude->>kgkit: gpu push {dir}
+    Claude->>kgkit: gpu push {dir} [--backlog {n}]
+    opt --backlog {n} and the idea owes a challenge
+        kgkit-->>Claude: challenge: idea #{n} is tier k (a warning, never a refusal)
+    end
     kgkit->>kgkit: best-fit account (quota left, runs in flight)
     kgkit->>kgkit: refuse if the cap exceeds the quota left
     Note over kgkit: no monitor cell for a gpu build folder: the runner prints [kgmon] itself

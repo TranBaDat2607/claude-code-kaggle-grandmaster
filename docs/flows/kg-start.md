@@ -11,6 +11,7 @@ sequenceDiagram
     actor User
     participant Claude
     participant CA as competition-analyst
+    participant DD as data-detective
     participant VA as validation-auditor
     participant AS as audit_stop.py
     participant kgkit
@@ -35,8 +36,15 @@ sequenceDiagram
     kgkit->>WS: competition.json, CLAUDE.md, .gitignore, git hooks, src/ artifacts/ subs/ reports/ work/ studies/
     Claude->>kgkit: audit-repo, ledger phase "baselines"
     Claude->>WS: src/metric.py + unit test
-    Claude->>kgkit: eda, adv (or data-detective agent for non-tabular data)
-    Claude->>kgkit: folds ... --vault 0.1
+    Claude->>kgkit: eda, adv (tabular)
+    Claude->>DD: investigate the data (any kind)
+    DD->>kgkit: scan all data/train.csv --test data/test.csv
+    loop own questions: how the data was made, how the test split was drawn, assumptions, scan anomalies
+        DD->>WS: predict, then a check in src/eda/
+        DD->>kgkit: findings add / set (aggregates only)
+    end
+    DD-->>Claude: confirmed findings (hidden groups, time, copies across the split), open questions, CV scheme
+    Claude->>kgkit: folds ... --vault 0.1 (scheme from the findings on validation)
     alt enough data
         kgkit->>Vault: labels of the sealed rows
         kgkit->>WS: train.csv without them, data/vault.csv without target, folds.csv (vault fold = -2)
@@ -57,7 +65,10 @@ sequenceDiagram
         Claude->>WS: fix, re-run, re-audit
     end
     Claude->>kgkit: ledger decide {id} baseline (refused while the full audit is missing)
-    Claude->>kgkit: backlog add ... from recon ideas, backlog render
+    par in the background
+        Claude->>DD: second pass on the baseline's OOF: scan slices --oof {id} (where the model fails)
+    end
+    Claude->>kgkit: backlog add ... from recon ideas and findings (--source detective), backlog render
     Claude->>WS: git commit (code, folds, CLAUDE.md, .kaggle-gm/)
     Claude-->>User: recon summary, CV scheme, baseline CV, submission ready, top 5 ideas
 ```

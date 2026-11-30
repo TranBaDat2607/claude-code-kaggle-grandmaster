@@ -3,14 +3,17 @@
 [All flows](../sequence-diagrams.md): participants, the overview and the other flows. The
 [reference](../reference.md) has the detail behind each step.
 
-One change against the accepted baseline, judged by a paired comparison. The edge checks (`kgkit/edgecheck.py`)
-decide how closely it must be audited. `exp finish` refuses a keep that owes its audit.
+One change against the accepted baseline, judged by a paired comparison. Before it runs, an idea that owes a
+challenge (tier 1 or 2: GPU hours, a big claim, a long build) goes to `data-detective`
+([the challenge](kg-ideas.md#the-challenge-when-a-picked-idea-owes-one)). After it, the edge checks
+(`kgkit/edgecheck.py`) decide how closely it must be audited. `exp finish` refuses a keep that owes its audit.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor User
     participant Claude
+    participant DD as data-detective
     participant ER as experiment-runner
     participant VA as validation-auditor
     participant AS as audit_stop.py
@@ -19,6 +22,16 @@ sequenceDiagram
 
     User->>Claude: /kg-experiment "{hypothesis}"
     Claude->>kgkit: backlog set {n} --status running
+    opt challenge: idea #{n} is tier 1 or 2
+        Claude->>kgkit: challenge dossier {n} --out work/challenge/{n}.md
+        Claude->>DD: challenge the idea in the dossier
+        DD-->>Claude: VERDICT recorded on the idea by challenge_stop.py
+        alt DROP
+            Claude-->>User: idea closed with the evidence
+        else PROBE
+            Claude->>WS: the cheap run KILL names first, discard if its result shows
+        end
+    end
     Claude->>Claude: restate the single change, baseline id, success rule (paired gain >= ~2 SE)
     alt delegate the whole run
         Claude->>ER: run this hypothesis

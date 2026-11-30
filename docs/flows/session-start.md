@@ -30,7 +30,7 @@ sequenceDiagram
     alt inside a competition workspace
         SS->>WS: refresh the git hooks (they follow kgkit after an update)
         SS->>WS: read state, ledger, backlog, submissions, audits, vault, progress
-        SS-->>CC: additionalContext: PATH line + status brief (deadline, baseline, CV-LB, recent runs, ideas, lessons)
+        SS-->>CC: additionalContext: PATH line + status brief (deadline, baseline, CV-LB, recent runs, ideas, findings, lessons)
     else repo with signs of Kaggle work
         SS-->>CC: additionalContext: PATH line + point at /kg-adopt
     else anywhere else

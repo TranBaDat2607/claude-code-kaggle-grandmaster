@@ -11,6 +11,7 @@ sequenceDiagram
     autonumber
     actor User
     participant Claude
+    participant DD as data-detective
     participant ER as experiment-runner
     participant VA as validation-auditor
     participant EA as ensemble-architect
@@ -21,8 +22,13 @@ sequenceDiagram
     Claude->>kgkit: grind start --session {sid} --budget 4h (or --resume)
     loop until BUDGET SPENT
         Claude->>kgkit: grind status (budget left, runs in flight)
-        Claude->>kgkit: backlog list (refill from error-analyst / solution-researcher when short)
+        Claude->>kgkit: backlog list (refill from error-analyst / solution-researcher / findings list when short)
         Claude->>Claude: pick top idea by gain x prob / cost
+        opt the idea owes a challenge (challenge tier {n})
+            Claude->>kgkit: challenge dossier {n}
+            Claude->>DD: challenge it (verdict recorded by challenge_stop.py)
+            Note over Claude,DD: DROP: pick the next idea. PROBE: screen with KILL first. GO: run it
+        end
         Claude->>kgkit: grind note --started {run} --cmd "..." (so a later session can resume)
         alt delegated
             Claude->>ER: run it
@@ -39,6 +45,10 @@ sequenceDiagram
             end
             Claude->>kgkit: exp finish {id} keep|discard|inconclusive --backlog {n}
         end
+        par while a long run is in flight, at a new phase or on a PLATEAU
+            Claude->>DD: investigate the data (CPU only)
+            DD->>kgkit: scan, findings add / set, backlog add --source detective
+        end
         opt every ~3 keeps
             Claude->>EA: refresh the ensemble
             EA->>kgkit: blend, compare with the best accepted blend
@@ -48,5 +58,5 @@ sequenceDiagram
         end
     end
     Claude->>kgkit: grind stop --reason "..."
-    Claude-->>User: final report: kept, discarded, CV gain, GPU hours
+    Claude-->>User: final report: kept, discarded, challenges and calibration, findings, CV gain, GPU hours
 ```

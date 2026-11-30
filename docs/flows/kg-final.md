@@ -32,6 +32,8 @@ sequenceDiagram
         Claude->>kgkit: final --accept-unvaulted {id} --why "..."
         kgkit->>WS: record the exception in reports/final-selection.md
     end
+    Claude->>kgkit: findings list --status open
+    kgkit-->>Claude: open questions on the split, a shift or a leak: a caveat on each pick they could hit
     Claude->>kgkit: audit status {picks}
     loop each missing audit, root first
         Claude->>kgkit: audit dossier {id}

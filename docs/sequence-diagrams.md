@@ -12,9 +12,9 @@ Participants used throughout:
 | Claude | The main Claude Code session |
 | Hooks | `plugins/kaggle-grandmaster/hooks/*.py`, started through `hooks/run.sh` (standard library only, fail open) |
 | Skills | `kg-*` slash commands and knowledge skills under `skills/` |
-| Agents | Subagents under `agents/` (`validation-auditor`, `experiment-runner`, `competition-analyst`, ...) |
+| Agents | Subagents under `agents/` (`validation-auditor`, `experiment-runner`, `data-detective`, ...) |
 | kgkit | The toolkit, run as `kgkit <cmd>` through `bin/kgkit` |
-| WS | The competition workspace: `.kaggle-gm/` (state, ledger, GPU log, audits), `data/`, `artifacts/`, `subs/` |
+| WS | The competition workspace: `.kaggle-gm/` (state, ledger, GPU log, audits, findings, challenges), `data/`, `artifacts/`, `subs/` |
 | Vault | `~/.kaggle-gm/vault/`: the sealed rows whose labels the agent never reads |
 | Kaggle | Kaggle's API, reached through the Kaggle CLI (and `/api/i` for a few reads) |
 | Kernel | A Kaggle notebook session running `kgkit/kaggle_gpu_runner.py` |
@@ -29,13 +29,14 @@ Contents:
 2. [Session start and prompt routing](flows/session-start.md)
 3. [Tool-call guards](flows/tool-guards.md)
 4. [Bootstrap: `/kg-start`](flows/kg-start.md)
-5. [One experiment and its audit: `/kg-experiment`](flows/kg-experiment.md)
-6. [Training on Kaggle GPUs: `/kg-gpu`](flows/kg-gpu.md)
-7. [Submitting: `/kg-submit`](flows/kg-submit.md)
-8. [The autonomous loop: `/kg-grind`](flows/kg-grind.md)
-9. [Final selection and the vault: `/kg-final`](flows/kg-final.md)
-10. [The Kaggle pane: `/kaggle-monitor`](flows/kaggle-monitor.md)
-11. [Commit and push guard](flows/commit-guard.md)
+5. [Ideas, findings and challenges: `/kg-ideas`](flows/kg-ideas.md)
+6. [One experiment and its audit: `/kg-experiment`](flows/kg-experiment.md)
+7. [Training on Kaggle GPUs: `/kg-gpu`](flows/kg-gpu.md)
+8. [Submitting: `/kg-submit`](flows/kg-submit.md)
+9. [The autonomous loop: `/kg-grind`](flows/kg-grind.md)
+10. [Final selection and the vault: `/kg-final`](flows/kg-final.md)
+11. [The Kaggle pane: `/kaggle-monitor`](flows/kaggle-monitor.md)
+12. [Commit and push guard](flows/commit-guard.md)
 
 ## Overview: a competition end to end
 
@@ -56,8 +57,8 @@ sequenceDiagram
     Note over User,Pane: Session start
     User->>Claude: open Claude Code in the workspace
     Claude->>Hooks: SessionStart (session_start.py)
-    Hooks->>WS: read state, ledger, backlog, submissions, audits
-    Hooks-->>Claude: KGKIT_HOME env + status brief (deadline, baseline, CV/LB, top ideas)
+    Hooks->>WS: read state, ledger, backlog, submissions, audits, findings
+    Hooks-->>Claude: KGKIT_HOME env + status brief (deadline, baseline, CV/LB, top ideas, findings)
     Pane->>Kaggle: poll quota per account (kernels and submissions while shown or live)
     end
 
@@ -66,7 +67,10 @@ sequenceDiagram
     User->>Claude: /kg-start {slug}
     Claude->>Agents: competition-analyst (recon)
     Claude->>Kaggle: kaggle competitions download
-    Claude->>kgkit: init, eda, folds --vault 0.1
+    Claude->>kgkit: init, eda
+    Claude->>Agents: data-detective (investigate before the folds freeze)
+    Agents->>kgkit: scan, findings add / set
+    Claude->>kgkit: folds --vault 0.1 (scheme from the findings on validation)
     kgkit->>WS: competition.json, .gitignore, git hooks, folds.csv
     kgkit->>Vault: seal ~10% of labelled rows
     Claude->>WS: run the baseline template (logs to the ledger)
@@ -76,7 +80,13 @@ sequenceDiagram
     end
 
     rect rgba(128,128,128,0.08)
-    Note over User,Pane: Experiment loop (/kg-experiment, /kg-gpu, /kg-grind)
+    Note over User,Pane: Experiment loop (/kg-ideas, /kg-experiment, /kg-gpu, /kg-grind)
+    Claude->>kgkit: backlog set {n} --status running
+    opt the idea owes a challenge (tier 1 or 2)
+        Claude->>kgkit: challenge dossier {n}
+        Claude->>Agents: data-detective challenges it
+        Agents-->>Hooks: SubagentStop (challenge_stop.py records GO / PROBE / DROP)
+    end
     User->>Claude: "write a training script for the image model"
     Claude->>Hooks: UserPromptSubmit (prompt_router.py)
     Hooks-->>Claude: load skills compute-efficiency, computer-vision
@@ -97,6 +107,9 @@ sequenceDiagram
     end
     Claude->>kgkit: exp finish {id} keep|discard
     kgkit->>WS: decision, new baseline, backlog result
+    par while a long run is in flight, at a new phase or on a plateau
+        Claude->>Agents: data-detective investigates (its findings refill the backlog)
+    end
     end
 
     rect rgba(128,128,128,0.08)
@@ -113,7 +126,7 @@ sequenceDiagram
 
     rect rgba(128,128,128,0.08)
     Note over User,Pane: Finals (/kg-final)
-    Claude->>kgkit: final pick, audit status, vault check
+    Claude->>kgkit: final pick, audit status, vault check, findings list (open ones are caveats)
     kgkit->>Vault: PASS / FAIL only
     Claude->>kgkit: final
     kgkit->>Kaggle: which submissions are selected

@@ -60,9 +60,13 @@ flowchart TD
   adopt(["/kg-adopt slug<br/>already weeks in"]) --> ideas
   subgraph setup["1 · Set up: what /kg-start runs, each also a command of its own"]
     recon["/kg-recon"] --> eda["/kg-eda"] --> cv["/kg-cv<br/>frozen folds"] --> base["/kg-baseline<br/>+ first submission"]
+    eda -. findings on validation .-> cv
   end
   subgraph improve["2 · Improve: one change per experiment"]
+    det["data-detective<br/>investigates on its own questions"] -- findings --> ideas
     ideas["/kg-ideas<br/>ranked backlog"] --> exp["/kg-experiment<br/>or the /kg-grind loop"]
+    exp -. idea of challenge tier 1 or 2 .-> chal["data-detective<br/>challenges it: GO / PROBE / DROP"]
+    chal -. DROP .-> ideas
     exp -- discard, or keep at tier 0 --> ideas
     exp -- tier 1 or 2 --> aud["validation-auditor<br/>reads the dossier"]
     aud -- CLEAN: keep --> ideas
@@ -85,19 +89,19 @@ flowchart TD
 
 | Stage | Command | Agents it starts | What happens |
 |---|---|---|---|
-| Set up | `/kg-start <slug>` | competition-analyst ∥ solution-researcher, data-detective, validation-auditor | recon, data download, `kgkit init`, EDA + adversarial validation, frozen folds, the metric, baseline (audited whole before it is recorded) and first submission |
+| Set up | `/kg-start <slug>` | competition-analyst ∥ solution-researcher, data-detective, validation-auditor | recon, data download, `kgkit init`, EDA + adversarial validation, the data-detective's investigation (its findings decide the scheme), frozen folds, the metric, baseline (audited whole before it is recorded) and first submission |
 | Set up | `/kg-adopt <slug>` | none | an existing repo as it is: writes only `.kaggle-gm/`, imports past submissions and experiments |
 | Set up | `/kg-recon` · `/kg-eda` | competition-analyst, solution-researcher · data-detective | the competition, prior art and the data's red flags, again or in more depth |
 | Set up | `/kg-cv` · `/kg-baseline` | none | the frozen fold split · diverse baselines, the main one marked as the accepted baseline |
-| Improve | `/kg-ideas` | error-analyst, solution-researcher | ideas into `kgkit backlog`, ranked by gain, probability and cost, from error analysis, public notebooks, prior art and levers |
-| Improve | `/kg-experiment` | experiment-runner (which starts validation-auditor), validation-auditor | one change on the frozen folds, logged, compared paired with the accepted baseline, its tier from the edge checks; tier 1 or 2 is audited from its dossier before a keep; decided keep / discard. Tabular: `kgkit features search` (thousands of candidates, batch-screened, rechecked on a fresh split) |
-| Improve | `/kg-grind` | experiment-runner, validation-auditor, error-analyst, solution-researcher, ensemble-architect | the experiment loop within a time and GPU budget, each run audited to its tier before a keep; never submits |
+| Improve | `/kg-ideas` | error-analyst, solution-researcher, data-detective | ideas into `kgkit backlog`, ranked by gain, probability and cost, from error analysis, public notebooks, prior art, levers and the data-detective's findings (an investigation when they are stale or on a plateau); `kgkit challenge tier` marks the ideas that owe a challenge |
+| Improve | `/kg-experiment` | data-detective (a challenge, when the idea owes one), experiment-runner (which starts validation-auditor), validation-auditor | an idea of challenge tier 1 or 2 challenged first (GO, PROBE with the cheap run that would drop it, or DROP on hard evidence); one change on the frozen folds, logged, compared paired with the accepted baseline, its tier from the edge checks; tier 1 or 2 is audited from its dossier before a keep; decided keep / discard. Tabular: `kgkit features search` (thousands of candidates, batch-screened, rechecked on a fresh split) |
+| Improve | `/kg-grind` | experiment-runner, validation-auditor, data-detective, error-analyst, solution-researcher, ensemble-architect | the experiment loop within a time and GPU budget, each picked idea challenged when it owes one and each run audited to its tier before a keep, the data-detective investigating while long runs are in flight; never submits |
 | Improve | `/kg-gpu` | none | no local GPU: 1-fold screens on Kaggle (2 per T4x2 session, pruned), then full-fold runs, within the weekly quota |
 | Improve | `/kg-debug` | validation-auditor | when CV and LB disagree |
 | Combine | `/kg-ensemble` | ensemble-architect | same-fold OOFs, pruning, hill climbing / multi-level / residual stacking, an honest score |
 | Submit | `/kg-submit` | none | validated, within today's budget, the LB score attached to the ledger, the CV↔LB correlation updated |
 | Submit | `/kg-kernel` | kernel-packager | an offline notebook for a code competition |
-| Finish | `/kg-final` | validation-auditor (only for audits still missing) | the finals: best honest CV plus a hedge, aware of LB noise; every pick covered by its audits (`kgkit audit status`) |
+| Finish | `/kg-final` | validation-auditor (only for audits still missing) | the finals: best honest CV plus a hedge, aware of LB noise; every pick covered by its audits (`kgkit audit status`); open findings listed as caveats |
 | Finish | `/kg-postmortem` | solution-researcher | scores, how the finals did, what predicted private, lessons for next time |
 | Finish | `/kg-showcase` | none | `solution/` (the final pipeline and the commands that reproduce it) and `journey/` (how the ideas developed, phase by phase, from the ledger with links to each experiment's code); README, license, figures, write-up draft; audited before anything goes public, asks before each public step |
 | Any time | `/kg-status` · `/kaggle-monitor` · `/kg-update` | none | the dashboard · the Kaggle pane · update the plugin |
