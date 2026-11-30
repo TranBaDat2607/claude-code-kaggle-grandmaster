@@ -208,6 +208,14 @@ def brief(root: Path) -> str:
         grind = ""
     if grind:
         lines.append(grind)
+    try:
+        from kgkit import findings as FD  # what data-detective asked and found: not asked twice, read by /kg-ideas
+
+        found = FD.brief_line(root)
+    except Exception:
+        found = ""
+    if found:
+        lines.append(found)
     lines.append(C.S.submissions_line(root, st) + ".")
     gq = C.G.quota_line(root)
     if gq:

@@ -20,6 +20,7 @@ Commands
   audit       check | dossier | status | record  - the experiment audit: edge checks, the dossier for
               validation-auditor, what each record still needs
   backlog     add | list | set | render | fidelity  — the ranked idea backlog (human vs GPU hours)
+  findings    add | set | list | render  — what data-detective asked of the data and found
   features    search  — generate and screen thousands of candidate features on the frozen folds
   kernels     top | pull | review  — study and reproduce public notebooks
   discussions sync | top | search | solutions | read  — competition forum (live, or Meta Kaggle)
@@ -1009,6 +1010,11 @@ def cmd_status(a):
     top = Backlog(root).ranked()[:3]
     if top:
         print("\ntop of the backlog: " + "; ".join(f"#{i['id']} {i['idea'][:60]}" for i in top))
+    from . import findings as FD
+
+    found = FD.brief_line(root)
+    if found:
+        print("\n" + found)
     from . import layout as LY
 
     layout = LY.brief_line(root)
@@ -2540,6 +2546,36 @@ def cmd_backlog(a):
                       "or with 2 seeds before promoting")
 
 
+def cmd_findings(a):
+    from . import findings as FD
+    from . import state as S
+
+    root = S.find_root() or Path.cwd()
+    fields = dict(kind=a.kind, status=a.status, lens=a.lens, evidence=a.evidence, script=a.script,
+                  implication=a.implication, idea=a.idea, by=a.by)
+    try:
+        if a.action == "add":
+            i = FD.add(root, " ".join(a.args), **{k: v for k, v in fields.items() if v is not None})
+            print(f"#{i['id']} {i['kind']} ({i['status']}): {i['text']}")
+        elif a.action == "set":
+            text = " ".join(a.args[1:]) or None
+            i = FD.update(root, int(a.args[0]), text=text, **fields)
+            print(FD.line(i))
+        elif a.action == "list":
+            its = FD.search(root, a.search) if a.search else FD.items(root)
+            if a.status and a.status != "all":
+                its = [i for i in its if i.get("status") == a.status]
+            elif not (a.all or a.status == "all"):
+                its = [i for i in its if i.get("status") != "refuted"]
+            order = {"open": 0, "confirmed": 1, "refuted": 2}
+            its = sorted(its, key=lambda i: (order.get(i.get("status"), 3), i["id"]))[: a.n]
+            print("\n".join(FD.line(i) for i in its) if its else "no findings" + (" match" if a.search else " yet"))
+        elif a.action == "render":
+            print(f"wrote {FD.render(root, a.out)}")
+    except (ValueError, KeyError) as e:
+        raise SystemExit(f"findings: {e.args[0] if e.args else e}")
+
+
 # ---------------------------------------------------------------------------- exp: one call per experiment (#127)
 DECISIONS = ("keep", "discard", "inconclusive", "baseline")
 # the options of the paired test: given any of them, `exp finish` compares afresh instead of reusing the log
@@ -3713,6 +3749,32 @@ _AUDIT_ACTIONS = {
                [_EXP], "--against --verdict --scope --finding --why"),
 }
 
+_FINDINGS_OPTIONS = [
+    ("--kind", dict(choices=["question", "finding"], help="question (default) or finding")),
+    ("--status", dict(help="open (default) | confirmed | refuted; `list --status all` shows refuted too")),
+    ("--lens", dict(help="where the question came from: process | test-split | assumption | scan | model | "
+                         "failure-mode")),
+    ("--evidence", dict(help="numbers and aggregates (never data rows: the file is committed)")),
+    ("--script", dict(help="the reproducible check, e.g. src/eda/dupes.py")),
+    ("--implication", dict(help="comma list: validation, ideas, audit")),
+    ("--idea", dict(type=int, help="the backlog idea it bears on")),
+    ("--by", dict(help="who recorded it (data-detective)")),
+    ("--search", dict(help="regex over text and evidence")),
+    ("--all", dict(action="store_true", help="include refuted")),
+    ("-n", dict(type=int, default=50)),
+    ("--out", dict(help="output path (default reports/findings.md)")),
+]
+_FINDINGS_FIELDS = "--kind --status --lens --evidence --script --implication --idea --by"
+_FINDINGS_ACTIONS = {
+    "add": ("record a question (or a finding)", [("text", "+", "the question or finding, in words")],
+            _FINDINGS_FIELDS),
+    "set": ("update an item (options left out keep their value)",
+            [("id", None, "finding id"), ("text", "*", "new text (optional)")], _FINDINGS_FIELDS),
+    "list": ("open questions first, then confirmed findings (refuted with --all or --status refuted)", [],
+             "--status --search --all -n"),
+    "render": ("write reports/findings.md", [], "--out"),
+}
+
 _BACKLOG_OPTIONS = [
     ("--gain", dict(type=float, help="expected gain 1-5 (1 = noise level, 5 = leak/new data scale)")),
     ("--prob", dict(type=float, help="probability it works, 0-1")),
@@ -3973,6 +4035,11 @@ def build_parser() -> argparse.ArgumentParser:
                        epilog="`kgkit backlog <action> --help` shows one action's arguments and options")
     _action_parsers(s, _BACKLOG_ACTIONS, _BACKLOG_OPTIONS)
     s.set_defaults(fn=cmd_backlog)
+
+    s = sub.add_parser("findings", help="the data-detective's questions and findings",
+                       epilog="`kgkit findings <action> --help` shows one action's arguments and options")
+    _action_parsers(s, _FINDINGS_ACTIONS, _FINDINGS_OPTIONS)
+    s.set_defaults(fn=cmd_findings)
 
     s = sub.add_parser("features", help="automated feature search")
     s.add_argument("action", choices=["search"])
