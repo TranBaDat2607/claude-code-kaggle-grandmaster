@@ -107,10 +107,12 @@ MACHINE_SHAPES = {"NvidiaTeslaT4": "2x T4", "NvidiaTeslaP100": "1x P100", "TpuV5
 WEIGHT_RE = r"\.(pt|pth|bin|ckpt|safetensors)$"
 BUNDLE_EXCLUDE_DIRS = {"__pycache__", ".git", ".ipynb_checkpoints", "wandb", ".venv", "venv"}
 # kgkit modules a remote run never imports: they look at the local git repository and GitHub, at the private
-# leaderboard after the deadline, or at other users' public notebooks. Left out of the bundle, which counts toward
+# leaderboard after the deadline, or at other users' public notebooks; edgecheck diffs the local repository (its
+# line after a logged run is left out there). Left out of the bundle, which counts toward
 # Kaggle's source limit (SOURCE_MAX_BYTES); `kgkit vendor` copies still have them.
 BUNDLE_KGKIT_LOCAL_ONLY = {"audit.py", "predictiveness.py", "journey.py", "layout.py", "monitor.py",
-                           "kaggle_monitor_cell.py", "localrun.py", "repoguard.py", "kernels.py", "kaggle_web.py"}
+                           "kaggle_monitor_cell.py", "localrun.py", "repoguard.py", "kernels.py", "kaggle_web.py",
+                           "edgecheck.py"}
 BUNDLE_EXCLUDE_SUFFIXES = {".pyc", ".pt", ".pth", ".bin", ".ckpt", ".safetensors", ".npy", ".npz", ".pkl",
                            ".parquet", ".feather", ".zip", ".png", ".jpg", ".jpeg", ".dcm"}
 # Kaggle refuses a kernel source of 1 MB or more with a bare 400 Bad Request from SaveKernel (its editor says it "must

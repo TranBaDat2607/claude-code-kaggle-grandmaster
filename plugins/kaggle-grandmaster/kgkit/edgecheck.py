@@ -494,7 +494,7 @@ def record(root: str | Path, res: dict) -> dict:
     """Append a check's facts to the audit log (no verdict: facts are no audit). Returns ``res``."""
     scope = "edge" if res["against"] and res["scope"] == "edge" else res["scope"]
     D.append_audit(root, res["id"], verdict=None, scope=scope, against=res["against"] if scope == "edge" else None,
-                   by="edge-checks", checks=res["checks"], risk=res["risk"], tier=res["tier"],
+                   by=D.CHECKS_BY, checks=res["checks"], risk=res["risk"], tier=res["tier"],
                    reasons=res["reasons"], kinds=res["kinds"], gain=res["gain"])
     return res
 
@@ -528,28 +528,57 @@ def _verdict_text(g: D.Graph, node: str) -> str:
 
 
 def _latest_facts(root: Path, node: str) -> dict | None:
-    facts = [e for e in D.load(root).audits(node) if e.get("by") == "edge-checks"]
+    facts = [e for e in D.load(root).audits(node) if e.get("by") == D.CHECKS_BY]
     return facts[-1] if facts else None
 
 
-def status(root: str | Path, ref: str | None = None) -> str:
-    """What one record still needs (its checks, run now, and its coverage), or a line per record from the checks
-    already logged."""
+def _dossier_cmd(node: str) -> str:
+    return f"`kgkit audit dossier {node} --out work/audit/{node}.md`"
+
+
+def settle(root: str | Path, ref: str) -> D.Graph:
+    """Run the edge checks on every edge on ``ref``'s way to the root that has no verdict and no facts for the code
+    it ran, so an edge they put at tier 0 counts as covered. Returns the graph read afresh."""
     root = Path(root)
     g = D.load(root)
-    if ref is not None:
-        res = check(root, ref)
-        lines = [f"{res['id']}: {_needs(res)}", *[f"  because: {r}" for r in res["reasons"]]]
-        cov = g.coverage(res["id"])
-        for node, against, scope in cov.missing:
-            lines.append(f"  missing: {scope} audit of {node}" + (f" against {against}" if against else ""))
-        for node in cov.leaking:
-            lines.append(f"  LEAKING: {node}")
-        for node in cov.suspicious:
-            lines.append(f"  suspicious: {node}")
-        if res["tier"]:
-            lines.append(f"  next: `kgkit audit dossier {res['id']}`, then validation-auditor on it")
-        return "\n".join(lines)
+    for node, against, scope in g.coverage(ref).missing:
+        if scope == "edge" and g.facts(node, against) is None:
+            record(root, check(root, node, against))
+    return D.load(root)
+
+
+def status(root: str | Path, refs=None) -> str:
+    """For each record named: covered, or the audits it still needs on its way to the root (the edges not checked
+    yet are checked now), each with the call that starts it. With none named: one line per record from the checks
+    already logged."""
+    root = Path(root)
+    if isinstance(refs, str):
+        refs = [refs]
+    if refs:
+        out = []
+        for ref in refs:
+            g = settle(root, ref)
+            node = g.resolve(ref)
+            cov = g.coverage(node)
+            rec = g.node(node)
+            if cov.leaking:
+                on = ("audited LEAKING" if cov.leaking == [node] else
+                      f"built on {', '.join(n for n in cov.leaking if n != node)}, audited LEAKING")
+                out.append(f"{node}: LEAKING - {on}: never a final pick, never kept")
+            elif cov.covered:
+                out.append(f"{node}: covered - every audit on its way to the root is recorded"
+                           + (f" (SUSPICIOUS: {', '.join(cov.suspicious)})" if cov.suspicious else ""))
+            else:
+                out.append(f"{node}: missing {len(cov.missing)} audit{'s' if len(cov.missing) > 1 else ''}, root "
+                           "first:")
+            for n, against, scope in cov.missing:
+                what = {"edge": f"edge audit of {n} against {against}", "full": f"full audit of {n}",
+                        "blend": f"audit of the blend step of {n}"}[scope]
+                out.append(f"  {what}: {_dossier_cmd(n)}, then validation-auditor on that file")
+            if rec.get("unaudited"):
+                out.append(f"  (decided without its audit: {rec['unaudited']})")
+        return "\n".join(out)
+    g = D.load(root)
     out = []
     for node in g.ids():
         rec = g.node(node)
@@ -562,6 +591,72 @@ def status(root: str | Path, ref: str | None = None) -> str:
             need = f"not checked: `kgkit audit check {node}`"
         out.append(f"{node:32s} {rec.get('decision') or '-':12s} {need:52s} audit: {_verdict_text(g, node)}")
     return "\n".join(out) if out else "(ledger is empty)"
+
+
+# ---------------------------------------------------------------------------------------------- the gate
+KEEPING = ("keep", "baseline")
+
+
+def in_git(root: str | Path) -> bool:
+    return SN._out(Path(root), "rev-parse", "--is-inside-work-tree") == "true"
+
+
+def gate(root: str | Path, ref: str, decision: str, member: bool = False,
+         unaudited: str | None = None) -> tuple[bool, list[str]]:
+    """May ``ref`` be recorded ``decision``? ``(ok, lines to print)``. keep, baseline and --member wait for the
+    audit the edge checks ask for (tier 1 or 2), unless ``unaudited`` gives the reason; discard and inconclusive
+    never wait. A LEAKING verdict on the run or anything it is built on leaves only discard."""
+    if decision not in KEEPING and not member:
+        return True, []
+    root = Path(root)
+    g = D.load(root)
+    node = g.resolve(ref)
+    leaking = g.tainted(node)
+    if leaking:
+        on = "it was audited LEAKING" if leaking == [node] else f"it is built on {', '.join(leaking)}, audited LEAKING"
+        return False, [f"{node} cannot be kept: {on}. Only discard: `kgkit exp finish {node} discard \"<the leak>\"`;"
+                       " fix the leak and log a new run"]
+    if not in_git(root):
+        return True, [f"note: not a git repository: the audit gate cannot tie an audit to the code a run ran, so "
+                      f"{node} is recorded without one (`git init` and commit, so runs are audited)"]
+    res = record(root, check(root, node))
+    if res["tier"] == 0:
+        return True, []
+    g = D.load(root)
+    v = g.verdict(node, None, "full") or (g.verdict(node, res["against"], "edge") if res["scope"] == "edge" else
+                                          g.verdict(node, None, "blend") if res["scope"] == "blend" else None)
+    what = _needs(res).split(": ", 1)[1].replace(" by validation-auditor", "")
+    if v is None:
+        if unaudited is not None:
+            if not unaudited.strip():
+                return False, ["--unaudited needs the reason the run is decided without its audit"]
+            return True, [f"WARNING: {node} recorded {decision if not member else 'as a member'} WITHOUT {what} "
+                          f"({'; '.join(res['reasons'])}). The reason is in the record; /kg-final asks for the audit."]
+        verb = "the baseline" if decision == "baseline" else "kept as a member" if member else "kept"
+        return False, [f"{node} needs {what} before it is {verb} (tier {res['tier']}: {'; '.join(res['reasons'])}):",
+                       f"  {_dossier_cmd(node)}",
+                       "  then the validation-auditor agent on that file: its verdict is recorded when it ends, and "
+                       "this decision then goes through (CLEAN or SUSPICIOUS; LEAKING leaves only discard).",
+                       "  Without the audit: add --unaudited \"<why>\" (written into the record; /kg-final asks for it "
+                       "again). discard and inconclusive never wait."]
+    if v["verdict"] == "SUSPICIOUS":
+        return True, [f"WARNING: {node} was audited SUSPICIOUS ({v['scope']}, by {v.get('by') or '?'}); the note says "
+                      "why it is kept:", *[f"  {f}" for f in v.get("findings") or []]]
+    return True, [f"audit: {node} {v['scope']} {v['verdict']} (by {v.get('by') or '?'})"]
+
+
+def after_log(root: str | Path, rec: dict) -> str | None:
+    """Right after a run is logged: run the edge checks, log their facts, and say the tier in one line (the training
+    output then ends with whether, and how, the run is audited before it is kept). Never raises."""
+    try:
+        res = record(root, check(root, rec["id"]))
+    except Exception as e:  # noqa: BLE001  - a run that trained is never failed by its bookkeeping
+        return f"audit: not checked ({type(e).__name__}: {e}); `kgkit audit check {rec.get('id')}`"
+    if res["tier"] == 0:
+        return f"audit: tier 0 - nothing to audit before it is kept (risk {res['risk']})"
+    what = _needs(res).split(": ", 1)[1]
+    return (f"audit: tier {res['tier']} - {what} before it is kept ({'; '.join(res['reasons'])}): "
+            f"{_dossier_cmd(res['id'])}")
 
 
 def _table(rows: list[list[str]], head: list[str]) -> list[str]:

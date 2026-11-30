@@ -1253,6 +1253,34 @@ def _fitted_note(r: dict) -> str:
             "correlation; `kgkit status` warns while Kaggle's auto-selection would take it)")
 
 
+def _audit_gate(led, ids: list[str], decision: str, a) -> None:
+    """keep, baseline and --member wait for the audit the edge checks ask for (`kgkit.edgecheck.gate`): refuse the
+    whole list, before anything is recorded, when one of them must wait."""
+    from . import edgecheck as EC
+
+    notes, refused = [], []
+    for i in ids:
+        ok, lines = EC.gate(led.root, i, decision.lower(), member=bool(getattr(a, "member", False)),
+                            unaudited=getattr(a, "unaudited", None))
+        (notes if ok else refused).extend(lines)
+    if refused:
+        raise SystemExit("\n".join(refused))
+    for line in notes:
+        print(line)
+
+
+def _mark_unaudited(led, ids: list[str], a) -> None:
+    why = (getattr(a, "unaudited", None) or "").strip()
+    if not why:
+        return
+    from . import dag as D
+
+    g = D.load(led.root)
+    for i in ids:
+        if not g.coverage(i).covered:
+            led.update(i, unaudited=why)
+
+
 def cmd_audit(a):
     from . import edgecheck as EC
     from . import state as S
@@ -1271,7 +1299,7 @@ def cmd_audit(a):
             else:
                 print(text, end="")
         elif a.action == "status":
-            print(EC.status(root, ref))
+            print(EC.status(root, a.args or None))
         elif a.action == "record":
             if not (a.verdict and a.scope and (a.why or "").strip()):
                 raise SystemExit("record needs --verdict, --scope and --why: a verdict written by hand says why "
@@ -1358,9 +1386,11 @@ def cmd_ledger(a):
     elif a.action == "decide":
         try:
             ids = led.ids(a.args[0])
+            _audit_gate(led, ids, a.args[1], a)
             before = led.heads()
             done = [led.decide(i, a.args[1], " ".join(a.args[2:]), parent=a.parent, member=a.member, track=a.track)
                     for i in ids]
+            _mark_unaudited(led, ids, a)
         except KeyError as e:
             raise SystemExit(str(e.args[0]) if e.args else str(e))
         except ValueError as e:
@@ -2764,11 +2794,13 @@ def _exp_finish(led, a) -> None:
     note = why
     if not note and res is not None:  # the numbers the decision rests on (and the verdict, when it went against it)
         note = _verdict_summary(res) + ("" if decision == suggested else f" (comparison: {res['decision']})")
+    _audit_gate(led, [rec["id"]], decision, a)
     before = led.heads()
     try:
         r = led.decide(rec["id"], decision, note, parent=base["id"] if base is not None else None, member=a.member)
     except ValueError as e:
         raise SystemExit(str(e))
+    _mark_unaudited(led, [rec["id"]], a)
     print(f"{r['id']}: {r['decision']}" + (" (member)" if r.get("member") else "")
           + (f" (vs {r['parent']})" if r.get("parent") else ""))
     _decide_baseline_note(led, [r], before)
@@ -3550,6 +3582,9 @@ _LEDGER_OPTIONS = [
     ("--remove", dict(action="store_true", help="tag: remove the tags instead of adding them")),
     ("--member", dict(action="store_true", help="decide keep: keep it as an ensemble member without making it the "
                                                 "accepted baseline (its worth is tested by blending it: `kgkit blend`)")),
+    ("--unaudited", dict(metavar="WHY", help="decide keep/baseline/--member without the audit the edge checks ask "
+                                             "for (`kgkit audit`), with the reason: written into the record, and "
+                                             "/kg-final asks for the audit again")),
     ("--track", dict(help="the model line the record belongs to (gbdt, cnn, vit-l...): each line has its own accepted "
                           "baseline. Left out: its parent's line (a blend's: ensemble; no parent: main). With "
                           "baseline: start the line")),
@@ -3620,7 +3655,7 @@ _LEDGER_ACTIONS = {
     "decide": ("record the decision on a compared experiment (or on several: a sweep decided at once)",
                [("exp_id", None, "ledger id or name, a list 3,7,9 or a range 12..20"),
                 ("baseline|keep|discard|inconclusive", None, "the decision"), ("note", "*", "why")],
-               "--parent --member --track"),
+               "--parent --member --track --unaudited"),
     "phase": ("name the phase new records belong to (no name: list the phases), or put past records in one",
               [("name", "*", "the phase, e.g. stacking public OOFs")], "--records"),
     "journey": ("write journey/experiments.md: every record by phase, its parent, change, scores, decision and a "
@@ -3652,7 +3687,7 @@ _EXP_ACTIONS = {
                "idea (inconclusive keeps it running). Without a decision it prints the verdict and records nothing",
                [_EXP, ("keep|discard|inconclusive|baseline", "?", "the decision (left out: show the verdict only)"),
                 ("why", "*", "the note (default: the verdict's numbers)")],
-               "--parent --track --backlog --member --tries " + _PAIRED),
+               "--parent --track --backlog --member --unaudited --tries " + _PAIRED),
 }
 
 _AUDIT_OPTIONS = [
@@ -3671,8 +3706,9 @@ _AUDIT_ACTIONS = {
               "--against"),
     "dossier": ("what validation-auditor reads: the change, the checks, the siblings, the lines to read first and "
                 "the diff, with the two lines its report ends with", [_EXP], "--against --max-lines --out"),
-    "status": ("what a record still needs (its checks and every audit on its way to the root), or one line per "
-               "record", [("exp_id", "?", "a record (default: every record)")], ""),
+    "status": ("for each record named (final candidates): covered, or every audit it still needs on its way to the "
+               "root, with the call that starts each (edges not checked yet are checked now); none named: one line "
+               "per record", [("exp_id", "*", "records (default: every record)")], ""),
     "record": ("record a verdict by hand, with the reason (validation-auditor's are recorded from its report)",
                [_EXP], "--against --verdict --scope --finding --why"),
 }

@@ -166,20 +166,32 @@ def report_comparison(rec: dict, parent: str | None = None, truth: str | None = 
     """Right after ``Ledger.log``: print the paired comparison of ``rec`` with ``parent`` (else its own parent, else
     the accepted baseline) and the `kgkit exp finish` call that records the decision, so the training output ends
     with the verdict (#127). ``truth`` (FILE:COL[,COL...], default eval_truth or the target in data/train.csv)
-    adds the OOF bootstrap; with ``fallback`` a truth that does not fit gives way to the per-fold scores. Returns
-    the verdict, or None. Never raises: a run that trained is not failed by its bookkeeping. A re-check on
+    adds the OOF bootstrap; with ``fallback`` a truth that does not fit gives way to the per-fold scores. Then the edge
+    checks (``kgkit.edgecheck.after_log``): one line with the audit tier. Returns the verdict, or None. Never raises: a run that trained is not failed by its bookkeeping. A re-check on
     re-drawn folds (``KG_RECHECK``) is not compared: its split is not the baseline's."""
     if os.environ.get("KG_RECHECK"):
         return None
+    res = None
     try:
         from . import cli
 
-        return cli.compare_logged(rec, parent=parent, truth=truth, folds=folds, fallback=fallback, root=root)
+        res = cli.compare_logged(rec, parent=parent, truth=truth, folds=folds, fallback=fallback, root=root)
     except SystemExit as e:
         print(f"not compared: {e}")
     except Exception as e:  # noqa: BLE001
         print(f"not compared ({type(e).__name__}: {e})")
-    return None
+    try:  # the edge checks: whether, and how, the run is audited before it is kept (a decided record: already was)
+        if rec.get("decision"):
+            return res
+        from . import edgecheck as EC
+        from . import state as S
+
+        line = EC.after_log(Path(root) if root else (S.find_root() or Path.cwd()), rec)
+        if line:
+            print(line)
+    except Exception:  # noqa: BLE001
+        pass
+    return res
 
 
 def _check_decision(d: str) -> str:

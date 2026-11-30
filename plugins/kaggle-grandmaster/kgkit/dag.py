@@ -22,7 +22,7 @@ command that ran it, so runs of the same code and arguments (seed re-runs, one v
 audit, and one variant's audit never covers another's. The latest verdict on the same key wins (a re-audit appends).
 
 A node is **covered** when its own audit and every audit on its way to the root are there (a full audit ends the
-walk) and none says LEAKING; a blend when its own step and every member are. A LEAKING verdict **taints** every node
+walk; an edge the edge checks put at tier 0 needs none) and none says LEAKING; a blend when its own step and every member are. A LEAKING verdict **taints** every node
 built on it.
 
 Standard library only: the Stop and SubagentStop hooks read and write the audit log through it.
@@ -44,6 +44,7 @@ STATE_DIR = ".kaggle-gm"
 AUDITS = "audits.jsonl"
 VERDICTS = ("CLEAN", "SUSPICIOUS", "LEAKING")
 SCOPES = ("edge", "full", "blend")
+CHECKS_BY = "edge-checks"  # who wrote an entry that holds the edge checks' facts, not a verdict
 # what one experiment changes (`change.kind` on its record). The leak-prone kinds are where leaks come from: they are
 # audited at any gain, the others when the numbers look wrong
 KINDS = ("features", "preprocessing", "data", "postproc", "inference", "model", "training", "hparams", "seed", "speed",
@@ -250,8 +251,10 @@ class Graph:
         return {"code": {"node": code_of(rec), "against": code_of(par) if par else None},
                 "cmd": {"node": cmd_key(rec.get("cmd")), "against": cmd_key(par.get("cmd")) if par else None}}
 
-    def _matches(self, e: dict, node: str, against: str | None, scope: str) -> bool:
-        if e.get("scope") != scope or e.get("verdict") not in VERDICTS:
+    def _matches(self, e: dict, node: str, against: str | None, scope: str, facts: bool = False) -> bool:
+        if e.get("scope") != scope:
+            return False
+        if (e.get("by") != CHECKS_BY or e.get("verdict") is not None) if facts else e.get("verdict") not in VERDICTS:
             return False
         key = self._key(node, against, scope)
         code, cmd = e.get("code") or {}, e.get("cmd") or {}
@@ -268,6 +271,17 @@ class Graph:
         node = self.resolve(ref)
         hits = [e for e in self._audits if self._matches(e, node, against, scope)]
         return hits[-1] if hits else None
+
+    def facts(self, ref: str, against: str | None = None, scope: str = "edge") -> dict | None:
+        """The latest edge-check facts on ``ref`` (``kgkit.edgecheck``: no verdict, a tier) on the code it ran."""
+        node = self.resolve(ref)
+        hits = [e for e in self._audits if self._matches(e, node, against, scope, facts=True)]
+        return hits[-1] if hits else None
+
+    def cleared(self, ref: str, against: str | None) -> bool:
+        """True when the edge checks put this edge at tier 0 (nothing for the auditor to read) on the code it ran."""
+        f = self.facts(ref, against, "edge")
+        return f is not None and f.get("tier") == 0
 
     def audits(self, ref: str) -> list[dict]:
         """Every audit entry written for ``ref``, oldest first."""
@@ -317,7 +331,7 @@ class Graph:
             e = self.verdict(node, parent, "edge")
             if e:
                 note(e, node)
-            else:
+            elif not self.cleared(node, parent):
                 cov.missing.append((node, parent, "edge"))
 
         need(self.resolve(ref))
