@@ -165,3 +165,14 @@ def test_dupes_ignore_id_like_columns_when_matching_rows():
     test["record_no"] += 50_000
     copies = next(a for a in SC.dupes(df, test, "target", "id") if "test" in a["what"])
     assert copies["level"] == "high" and "50 of 50" in copies["evidence"]
+
+
+@pytest.mark.parametrize("spec, want", [
+    ("data/folds.csv", ("data/folds.csv", "fold")),
+    ("data/folds.csv:k", ("data/folds.csv", "k")),
+    ("C:\\ws\\data\\folds.csv", ("C:\\ws\\data\\folds.csv", "fold")),  # a Windows path: the drive is not a column
+    ("C:\\ws\\data\\folds.csv:fold", ("C:\\ws\\data\\folds.csv", "fold")),
+    ("C:/ws/data/folds.csv", ("C:/ws/data/folds.csv", "fold")),
+])
+def test_folds_spec_keeps_a_windows_drive_in_the_path(spec, want):
+    assert SC.folds_spec(spec) == want

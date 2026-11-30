@@ -463,6 +463,14 @@ def report(anoms: list[dict], title: str = "Scan") -> str:
 
 
 # ---------------------------------------------------------------------------------------- the command
+def folds_spec(spec: str) -> tuple[str, str]:
+    """``FILE[:COL]`` -> (file, column; default ``fold``). A Windows drive (``C:\\...``) stays in the path."""
+    path, sep, col = spec.rpartition(":")
+    if not sep or len(path) == 1 or "/" in col or "\\" in col:
+        return spec, "fold"
+    return path, col or "fold"
+
+
 def _scan_folds(spec: str | None, train, id_col: str | None):
     """Fold ids aligned to the train rows: ``FILE[:COL]`` (default column ``fold``), matched on the id column when
     both files have it (folds.csv also lists vault rows that train.csv no longer holds)."""
@@ -470,11 +478,10 @@ def _scan_folds(spec: str | None, train, id_col: str | None):
 
     if not spec:
         return None
-    path, _, col = spec.partition(":")
+    path, col = folds_spec(spec)
     from .cli import _read
 
     df = _read(path)
-    col = col or "fold"
     if col not in df.columns:
         raise SystemExit(f"{path} has no column {col}")
     if id_col and id_col in df.columns and id_col in train.columns:

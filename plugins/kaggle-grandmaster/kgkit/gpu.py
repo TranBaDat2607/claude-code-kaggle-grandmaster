@@ -109,11 +109,13 @@ BUNDLE_EXCLUDE_DIRS = {"__pycache__", ".git", ".ipynb_checkpoints", "wandb", ".v
 # kgkit modules a remote run never imports: they look at the local git repository and GitHub, at the private
 # leaderboard after the deadline, or at other users' public notebooks; edgecheck diffs the local repository (its
 # line after a logged run is left out there); scans, findings and challenge are the data-detective's, run in the
-# session. Left out of the bundle, which counts toward Kaggle's source limit (SOURCE_MAX_BYTES); `kgkit vendor`
-# copies still have them.
+# session; permissions (Claude Code's settings), update (the plugin's), grind (a Claude session's loop) and the
+# Kaggle-CLI helpers (no credentials in a kernel) serve the session only, through the CLI's own commands. Left out of
+# the bundle, which counts toward Kaggle's source limit (SOURCE_MAX_BYTES); `kgkit vendor` copies still have them.
 BUNDLE_KGKIT_LOCAL_ONLY = {"audit.py", "predictiveness.py", "journey.py", "layout.py", "monitor.py",
                            "kaggle_monitor_cell.py", "localrun.py", "repoguard.py", "kernels.py", "kaggle_web.py",
-                           "edgecheck.py", "scans.py", "findings.py", "challenge.py"}
+                           "edgecheck.py", "scans.py", "findings.py", "challenge.py", "permissions.py", "update.py",
+                           "grind.py", "kaggle_submissions.py", "kaggle_outputs.py"}
 BUNDLE_EXCLUDE_SUFFIXES = {".pyc", ".pt", ".pth", ".bin", ".ckpt", ".safetensors", ".npy", ".npz", ".pkl",
                            ".parquet", ".feather", ".zip", ".png", ".jpg", ".jpeg", ".dcm"}
 # Kaggle refuses a kernel source of 1 MB or more with a bare 400 Bad Request from SaveKernel (its editor says it "must
