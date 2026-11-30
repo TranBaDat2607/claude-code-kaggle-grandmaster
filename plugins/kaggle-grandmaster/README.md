@@ -23,13 +23,59 @@ this marketplace (`/plugin` → **Marketplaces**) or run `claude plugin update k
 
 ## Use
 
+Which command to run at each stage, and the agents it starts. Commands are written with the plugin's name
+(`/kaggle-grandmaster:kg-start`); the short form below works when no other plugin uses the name. Solid arrows are the
+usual path, dotted ones are taken when needed.
 
-Start a competition: `/kaggle-grandmaster:kg-start <competition-slug>`. Already mid-competition in your own
-repo: `/kaggle-grandmaster:kg-adopt <competition-slug>` writes only `.kaggle-gm/` and imports past
-submissions and experiments, leaving your layout alone. After the deadline: `/kaggle-grandmaster:kg-postmortem`
-(scores, how the finals did, what predicted private, lessons), then `/kaggle-grandmaster:kg-showcase` to show the
-work (README around the result, license, figures, write-up draft; it audits first and asks before anything goes
-public).
+```mermaid
+flowchart TD
+  start(["/kg-start slug<br/>new competition"]) --> recon
+  adopt(["/kg-adopt slug<br/>already weeks in"]) --> ideas
+  subgraph setup["1 · Set up: what /kg-start runs, each also a command of its own"]
+    recon["/kg-recon"] --> eda["/kg-eda"] --> cv["/kg-cv<br/>frozen folds"] --> base["/kg-baseline<br/>+ first submission"]
+  end
+  subgraph improve["2 · Improve: one change per experiment"]
+    ideas["/kg-ideas<br/>ranked backlog"] --> exp["/kg-experiment<br/>or the /kg-grind loop"]
+    exp -- keep / discard --> ideas
+    exp -. no local GPU .-> gpu["/kg-gpu"]
+    exp -. CV and LB disagree .-> dbg["/kg-debug"]
+  end
+  subgraph combine["3 · Combine and submit"]
+    ens["/kg-ensemble"] --> sub["/kg-submit"]
+    sub -. code competition .-> ker["/kg-kernel"]
+  end
+  subgraph finish["4 · Finish"]
+    fin["/kg-final<br/>before the deadline"] --> pm["/kg-postmortem<br/>after it"] --> show["/kg-showcase"]
+  end
+  base --> ideas
+  exp --> ens
+  sub -- LB score into the ledger --> ideas
+  sub --> fin
+  ker --> fin
+```
+
+| Stage | Command | Agents it starts |
+|---|---|---|
+| Set up | `/kg-start <slug>`: recon, data, EDA, frozen folds, baseline, first submission | competition-analyst, solution-researcher, data-detective |
+| Set up | `/kg-adopt <slug>`: your repo as it is, past submissions and experiments imported | none |
+| Set up | `/kg-recon` · `/kg-eda` · `/kg-cv` · `/kg-baseline` | competition-analyst, solution-researcher · data-detective · none · none |
+| Improve | `/kg-ideas`: a ranked idea backlog | error-analyst, solution-researcher |
+| Improve | `/kg-experiment`: one change, compared with the accepted baseline, kept or discarded | experiment-runner, validation-auditor |
+| Improve | `/kg-grind`: the experiment loop within a budget; never submits | experiment-runner, validation-auditor, error-analyst, solution-researcher, ensemble-architect |
+| Improve | `/kg-gpu`: train on Kaggle's GPUs and TPUs within the weekly quota | none |
+| Improve | `/kg-debug`: CV and LB disagree | validation-auditor |
+| Combine | `/kg-ensemble`: hill climbing and stacking on same-fold predictions | ensemble-architect |
+| Submit | `/kg-submit`: validated, within today's budget, LB score into the ledger | none |
+| Submit | `/kg-kernel`: an offline notebook for a code competition | kernel-packager |
+| Finish | `/kg-final`: the finals most likely to hold up on the private LB | none |
+| Finish | `/kg-postmortem`: scores, how the finals did, what predicted private, lessons | solution-researcher |
+| Finish | `/kg-showcase`: README around the result, license, figures, write-up draft; audits first and asks before anything goes public | none |
+| Any time | `/kg-status` · `/kaggle-monitor` · `/kg-update` | none |
+
+The `feature-engineer` agent has no command: Claude starts it when you ask for new features or a feature-selection
+pass.
+
+What's in the plugin:
 
 - `skills/`: 22 knowledge playbooks (including `competition-strategy`: choosing competitions, the solo
   gold, teaming and merging; and `compute-efficiency`: speed defaults per domain and hardware, from winning
