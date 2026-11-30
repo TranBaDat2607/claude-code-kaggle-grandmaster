@@ -17,6 +17,8 @@ Commands
               (`final pick`: the set of finals with the best expected private score, simulated)
   standing    rank, team count, medal cut-offs and ties on the leaderboard Kaggle shows (private after the end)
   exp         finish  - compare a logged run with its baseline, record the decision, close its backlog idea
+  audit       check | dossier | status | record  - the experiment audit: edge checks, the dossier for
+              validation-auditor, what each record still needs
   backlog     add | list | set | render | fidelity  — the ranked idea backlog (human vs GPU hours)
   features    search  — generate and screen thousands of candidate features on the frozen folds
   kernels     top | pull | review  — study and reproduce public notebooks
@@ -1249,6 +1251,37 @@ def _fitted_note(r: dict) -> str:
         return ""
     return (" (public-LB fitted: display only, never a final pick. Kept out of best CV, the baseline and the CV-LB "
             "correlation; `kgkit status` warns while Kaggle's auto-selection would take it)")
+
+
+def cmd_audit(a):
+    from . import edgecheck as EC
+    from . import state as S
+
+    root = S.find_root() or Path.cwd()
+    ref = a.args[0] if a.args else None
+    try:
+        if a.action == "check":
+            print(EC.format_check(EC.record(root, EC.check(root, ref, a.against))))
+        elif a.action == "dossier":
+            text = EC.dossier(root, ref, a.against, a.max_lines)
+            if a.out:
+                Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+                Path(a.out).write_text(text, encoding="utf-8")
+                print(f"wrote {a.out}")
+            else:
+                print(text, end="")
+        elif a.action == "status":
+            print(EC.status(root, ref))
+        elif a.action == "record":
+            if not (a.verdict and a.scope and (a.why or "").strip()):
+                raise SystemExit("record needs --verdict, --scope and --why: a verdict written by hand says why "
+                                 "(validation-auditor's are recorded from its report)")
+            e = _dag.append_audit(root, ref, a.verdict, a.scope, against=a.against, findings=a.findings or [],
+                                  by="manual", why=a.why.strip())
+            print(f"{e['id']}: {e['scope']} {e['verdict']}" + (f" against {e['against']}" if e["against"] else "")
+                  + " (recorded by hand)")
+    except (KeyError, ValueError) as e:
+        raise SystemExit(str(e.args[0]) if e.args else str(e))
 
 
 def _change_arg(a) -> dict | None:
@@ -3622,6 +3655,28 @@ _EXP_ACTIONS = {
                "--parent --track --backlog --member --tries " + _PAIRED),
 }
 
+_AUDIT_OPTIONS = [
+    ("--against", dict(help="the run it is compared with (default: its parent)")),
+    ("--max-lines", dict(type=int, default=400, help="dossier: diff lines shown (default 400)")),
+    ("--out", dict(help="dossier: write it to this file instead of printing it")),
+    ("--verdict", dict(choices=list(_dag.VERDICTS), help="record: the verdict")),
+    ("--scope", dict(choices=list(_dag.SCOPES), help="record: edge (what it changed against its parent), full (the "
+                                                     "whole pipeline) or blend (the blend step)")),
+    ("--finding", dict(action="append", dest="findings", help="record: one finding; repeatable")),
+    ("--why", dict(help="record: why the verdict is recorded by hand (required)")),
+]
+_AUDIT_ACTIONS = {
+    "check": ("run the edge checks on a record against its parent (no model: the code diff, options, predictions, "
+              "siblings), log their facts, and say how closely it must be audited (tier 0, 1 or 2)", [_EXP],
+              "--against"),
+    "dossier": ("what validation-auditor reads: the change, the checks, the siblings, the lines to read first and "
+                "the diff, with the two lines its report ends with", [_EXP], "--against --max-lines --out"),
+    "status": ("what a record still needs (its checks and every audit on its way to the root), or one line per "
+               "record", [("exp_id", "?", "a record (default: every record)")], ""),
+    "record": ("record a verdict by hand, with the reason (validation-auditor's are recorded from its report)",
+               [_EXP], "--against --verdict --scope --finding --why"),
+}
+
 _BACKLOG_OPTIONS = [
     ("--gain", dict(type=float, help="expected gain 1-5 (1 = noise level, 5 = leak/new data scale)")),
     ("--prob", dict(type=float, help="probability it works, 0-1")),
@@ -3866,6 +3921,12 @@ def build_parser() -> argparse.ArgumentParser:
                        epilog="`kgkit ledger <action> --help` shows one action's arguments and options")
     _action_parsers(s, _LEDGER_ACTIONS, _LEDGER_OPTIONS)
     s.set_defaults(fn=cmd_ledger)
+
+    s = sub.add_parser("audit", help="the experiment audit: edge checks, the dossier for validation-auditor, what "
+                                     "each record still needs",
+                       epilog="`kgkit audit <action> --help` shows one action's arguments and options")
+    _action_parsers(s, _AUDIT_ACTIONS, _AUDIT_OPTIONS)
+    s.set_defaults(fn=cmd_audit)
 
     s = sub.add_parser("exp", help="one experiment's bookkeeping in one call: `exp finish <id> [decision [why]]`",
                        epilog="`kgkit exp finish --help` shows its arguments and options")

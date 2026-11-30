@@ -94,15 +94,14 @@ def code_of(rec: dict) -> str | None:
     return ref if exact else None
 
 
-def cmd_key(cmd: str | None) -> str | None:
-    """The command as a change: the run's own name, parent and notes dropped, options in a fixed order (the same
-    flags typed in another order are the same run)."""
+def _split_cmd(cmd: str | None) -> tuple[list[str], list[list[str]]] | None:
+    """(the words before the first option, [[option, value...], ...]) of a command, or None when it cannot be split."""
     if not cmd:
         return None
     try:
         words = shlex.split(cmd)
     except ValueError:
-        return cmd
+        return None
     head, groups, cur = [], [], None
     for w in words:
         if _OPTION.match(w):
@@ -112,12 +111,30 @@ def cmd_key(cmd: str | None) -> str | None:
             head.append(w)
         else:
             cur.append(w)
-    kept = []
-    for g in groups:
-        name = g[0].split("=", 1)[0]
-        if name not in _IGNORED_OPTIONS:
-            kept.append(g)
-    return " ".join(head + [" ".join(g) for g in sorted(kept)])
+    return head, [g for g in groups if g[0].split("=", 1)[0] not in _IGNORED_OPTIONS]
+
+
+def cmd_options(cmd: str | None) -> dict[str, str]:
+    """The options a command ran with, ``{"--lr": "3e-4", "--amp": ""}``, its own name, parent, notes and change
+    left out."""
+    parts = _split_cmd(cmd)
+    out: dict[str, str] = {}
+    for g in (parts[1] if parts else []):
+        name, _, inline = g[0].partition("=")
+        out[name] = " ".join(([inline] if inline else []) + g[1:])
+    return out
+
+
+def cmd_key(cmd: str | None) -> str | None:
+    """The command as a change: the run's own name, parent, notes and change dropped, options in a fixed order (the
+    same flags typed in another order are the same run)."""
+    if not cmd:
+        return None
+    parts = _split_cmd(cmd)
+    if parts is None:
+        return cmd
+    head, groups = parts
+    return " ".join(head + [" ".join(g) for g in sorted(groups)])
 
 
 def _blend_refs(rec: dict) -> list[str]:
@@ -337,7 +354,7 @@ def append_audit(root: str | Path, ref: str, verdict: str | None, scope: str, ag
             raise ValueError(str(e.args[0])) from None
         if against is None:
             raise ValueError(f"{node} has no parent: audit it whole (scope full)")
-        if code_of(g.node(node)) is None or code_of(g.node(against)) is None:
+        if verdict is not None and (code_of(g.node(node)) is None or code_of(g.node(against)) is None):
             raise ValueError(f"{node} or {against} has no exact code (no snapshot, and the tree was not clean): "
                              "there is no diff to audit; audit it whole (scope full)")
     else:
