@@ -963,6 +963,9 @@ def cmd_status(a):
     if vault_line:
         print(vault_line)
     print(f"experiments logged: {len(recs)}")
+    from . import resolution as RS
+
+    print(RS.line(RS.check(root, st, recs)))
     if recs:
         best = led.best(1)
         borrowed = led.borrowed_scores()
@@ -1234,6 +1237,12 @@ def cmd_adv(a):
     feats = [c for c in tr.columns if c in te.columns and c not in drop]
     res = adversarial_validation(tr, te, feats, n_splits=a.n_splits)
     print(f"adversarial AUC: {res['auc']:.4f}  (folds: {', '.join(f'{x:.3f}' for x in res['fold_aucs'])})")
+    from . import state as S
+
+    st = S.load()
+    if st is not None:  # the resolution check reads it: a strong shift means CV does not resolve small gains
+        st.adv_auc = round(float(res["auc"]), 4)
+        st.save(S.find_root())
     verdict = ("no meaningful shift" if res["auc"] < 0.6 else "moderate shift — inspect top features" if res["auc"] < 0.8
                else "STRONG shift — CV may not track LB; investigate before modelling")
     print(f"verdict: {verdict}\n\ntop drifting features (AUC drop when permuted):")
