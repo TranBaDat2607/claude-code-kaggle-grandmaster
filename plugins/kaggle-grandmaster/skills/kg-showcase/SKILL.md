@@ -120,7 +120,7 @@ for each, as a table grouped by folder:
 - **remove**: copies of scripts (`train_v2.py`), one-off probes, scratch notebooks. Their code stays reachable: the
   journey's links point at the commits and snapshots that ran them, and `<slug>-workbench` has the whole tree.
 - **untrack** (`git rm --cached`, then ignore): logs, `.kaggle-gm/remote/` and `.kaggle-gm/build/`, generated
-  files, anything the audit flags.
+  files, a `.kaggle-gm/audit.json` an older kgkit committed, anything the audit flags.
 - **rewrite**: what `kgkit audit-repo` lists as PRIVATE in HEAD (helper account names or ids, home or Claude
   session paths): the alias (`acc2`), a relative path, or `kgkit repo-guard local <file>`. History and `refs/kg/*`
   keep the old text (step 11).

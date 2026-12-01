@@ -3892,7 +3892,7 @@ def build_parser() -> argparse.ArgumentParser:
                                    "copies, rows, passages of text, label columns keyed by the competition's IDs. "
                                    "Asks GitHub whether the remote is public (gh, else the anonymous API). Exit "
                                    "status 1 when competition data is found. Nothing is changed but .gitignore "
-                                   "(--fix-gitignore) and .kaggle-gm/audit.json.")
+                                   "(--fix-gitignore) and .kaggle-gm/local/audit.json (ignored by git).")
     s.add_argument("--dir", default=".")
     s.add_argument("--data", nargs="+", action="extend", default=[], metavar="PATH",
                    help="the competition's files or folders to compare with, instead of the default: the untracked "
