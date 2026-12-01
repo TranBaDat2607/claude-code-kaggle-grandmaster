@@ -7,28 +7,45 @@ on:
     branches: [main]
   pull_request:
 
+# A new push to a PR cancels the PR's run still going: only its latest commit can be merged. Runs on main all finish.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # The suite is split over 3 jobs per OS and Python (tests/conftest.py --shard, balanced by tests/durations.json;
+  # refresh that file with `python -m pytest tests -n auto --store-durations` when tests get much slower or faster).
+  # One BLAS/OpenMP thread per xdist worker: 4 workers x 4 threads on a 4-core runner only fight over the cores.
+  # worksteal: a worker that is done takes tests queued on a busy one, so no slow test waits at the end of a queue.
   pytest:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.12"]
+        shard: [1, 2, 3]
+    name: pytest (${{ matrix.os }}, ${{ matrix.python }}, ${{ matrix.shard }}/3)
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
+    env:
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: requirements-dev.txt
       - name: Install
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt lightgbm
+        run: uv pip install --system -r requirements-dev.txt lightgbm
       - name: Test
-        run: python -m pytest tests -q -n auto
+        run: python -m pytest tests -q -n auto --dist worksteal --shard ${{ matrix.shard }}/3
 
   # ruff.toml: rules that find bugs (undefined and unused names, syntax, invisible characters in source, mutable
   # defaults), not style. Its own job, so a PR shows lint by name and fails in seconds. Pinned like requirements-dev.txt:
@@ -93,9 +110,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: requirements-dev.txt
       - name: Install
         run: |
-          pip install -r requirements-dev.txt  # kgkit's own: `kgkit init` imports scipy and scikit-learn
+          uv pip install --system -r requirements-dev.txt  # kgkit's own: `kgkit init` imports scipy and scikit-learn
           npm install -g @anthropic-ai/claude-code
       - name: Install the plugin from the marketplace and check it
         env:
