@@ -42,7 +42,8 @@ workspace docs: the endgame often left them wrong.
 3. `kgkit ledger predictiveness --plot reports/figures`: which signal predicted private, over every
    submission and among the strongest, each with n and a 95% interval; then the comparisons the decisions were
    taken on (each run against its parent): how often a CV gain came with a private gain, what the keeps and
-   discards were worth privately, and the same by audit verdict. Also the private score and private rank
+   discards were worth privately, the same by audit verdict, and by family (model, else kind of change):
+   a family marked "never held on private" is a finding to lead with. Also the private score and private rank
    each way of picking the finals would have given (best CV, best public, best public with fitted files, ours,
    best possible; "your finals" names the read of Kaggle's selection it scores and when, and says stale when a
    later submission may have changed it: run `kgkit ledger sync-lb` again), the public-to-private drop, and a row

@@ -30,9 +30,10 @@ import numpy as np
 from . import dag as D
 from . import evalset as E
 from . import finals as FN
+from . import lineage as L
 from . import safety
 from . import state as S
-from .experiment import ACCEPTED, KEY_FIELDS, has_own_cv
+from .experiment import ACCEPTED, has_own_cv
 
 N_BOOT = 2000
 MIN_N = 3  # fewer points: no correlation
@@ -108,30 +109,21 @@ def spearman(x, y, n_boot: int = N_BOOT, seed: int = SEED) -> dict:
 
 
 def comparison_points(recs: list[dict], g: D.Graph, holdout: bool, greater: bool) -> tuple[list[dict], int]:
-    """The comparisons the decisions were taken on: each run against its parent (``kgkit.dag``), when both have a
-    validation score of their own on the same evaluation set and the run is a change (not a control, a seed re-run or
-    a re-check). Returns the points with both runs scored on both leaderboards, each ``{child, parent, cv, public,
-    private, decision, verdict}`` with gains signed so that positive is better, and the number of comparisons."""
-    by_id = {r["id"]: r for r in recs if isinstance(r, dict) and isinstance(r.get("id"), str)}
-    sign = 1 if greater else -1
-    pts, total = [], 0
-    for child, parent, kind in g.edges():
-        a, b = by_id.get(child), by_id.get(parent)
-        if kind != "parent" or a is None or b is None or not g._is_change(a):
+    """The comparisons the decisions were taken on (``lineage.pairs``: each run against its parent, both scored on
+    the same evaluation set with a score of their own). Returns the points with both runs scored on both
+    leaderboards, each ``{child, parent, cv, public, private, decision, verdict, family}`` with gains signed so that
+    positive is better, and the number of comparisons."""
+    pairs = L.pairs(recs, g, holdout)
+    pts = []
+    for a, b in pairs:
+        gains = {k: L.gain(a, b, f, greater) for k, f in (("cv", "cv"), ("public", "lb_public"),
+                                                           ("private", "lb_private"))}
+        if None in gains.values():
             continue
-        if not (has_own_cv(a, holdout) and has_own_cv(b, holdout)):
-            continue
-        if any(a.get(k) and b.get(k) and a[k] != b[k] for k in KEY_FIELDS):  # scored on other folds or rows
-            continue
-        total += 1
-        scores = [_num(r.get(k)) for r in (a, b) for k in ("lb_public", "lb_private")]
-        if None in scores or a.get("recheck") or b.get("recheck"):
-            continue
-        verdict = g.own_verdict(child)
-        pts.append({"child": child, "parent": parent, "cv": sign * (float(a["cv"]) - float(b["cv"])),
-                    "public": sign * (scores[0] - scores[2]), "private": sign * (scores[1] - scores[3]),
-                    "decision": a.get("decision"), "verdict": (verdict or {}).get("verdict")})
-    return pts, total
+        verdict = g.own_verdict(a["id"])
+        pts.append({"child": a["id"], "parent": b["id"], **gains, "decision": a.get("decision"),
+                    "verdict": (verdict or {}).get("verdict"), "family": L.family(a)})
+    return pts, len(pairs)
 
 
 def _wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -152,6 +144,35 @@ def _share(k: int, n: int) -> str:
         return "-"
     lo, hi = _wilson(k, n)
     return f"{k} of {n} ({100 * k / n:.0f}%) [{100 * lo:.0f}%, {100 * hi:.0f}%]"
+
+
+NO_FAMILY = "(no family)"
+
+
+def _range(xs: list[float]) -> str:
+    lo, hi = min(xs), max(xs)
+    return f"{lo:+.5f}" if f"{lo:+.5f}" == f"{hi:+.5f}" else f"{lo:+.5f}..{hi:+.5f}"
+
+
+def family_comparison_lines(pts: list[dict], val: str) -> list[str]:
+    """The comparisons by family (``lineage.family``), when there are two or more: n, the range of each gain over
+    the parent, how many improved privately, and a mark on a family whose validation gains never held on private
+    (#163: one such family sinks the correlation over every run, and only this breakdown names it)."""
+    fams: dict[str, list[dict]] = {}
+    for p in pts:
+        fams.setdefault(p.get("family") or NO_FAMILY, []).append(p)
+    if len(fams) < 2:
+        return []
+    out = ["  by family (the run's model, else its kind of change): the range of each gain over the parent, and "
+           "how many improved privately"]
+    for name, group in sorted(fams.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        k, n = _agree(group, "cv")
+        never = n >= 2 and k == 0
+        out.append(f"    {name:14s} {len(group):3d}   {val} {_range([p['cv'] for p in group])}   public "
+                   f"{_range([p['public'] for p in group])}   private {_range([p['private'] for p in group])}   "
+                   f"private improved {sum(p['private'] > 0 for p in group)} of {len(group)}"
+                   + (f"  <- the {val} gains never held on private" if never else ""))
+    return out
 
 
 def comparison_lines(pts: list[dict], total: int, val: str) -> list[str]:
@@ -184,6 +205,7 @@ def comparison_lines(pts: list[dict], total: int, val: str) -> list[str]:
             if n:
                 parts.append(f"{v or 'not audited'} {k} of {n}")
         out.append(f"  by the run's audit verdict, {val} and private gain in the same direction: " + "; ".join(parts))
+    out += family_comparison_lines(pts, val)
     ties = sum(p["private"] == 0 for p in pts)
     if ties:
         out.append(f"  note: {ties} comparison(s) with no private change (Kaggle rounds private scores) left out of "

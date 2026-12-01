@@ -540,6 +540,56 @@ def test_comparison_lines_leave_private_ties_out_of_the_shares():
             "score)."]
 
 
+def test_a_family_is_the_model_else_the_kind_of_change():
+    from kgkit import lineage as L
+
+    assert L.family({"model": "avg_blend", "change": {"kind": "blend"}}) == "avg_blend"
+    assert L.family({"model": "", "change": {"kind": "features", "summary": "lags"}}) == "features"
+    assert L.family({"change": "free text"}) is None and L.family({}) is None
+
+
+def _hedges_and_stacks():
+    """#163's s6e11 post-mortem, as comparison points: six 50/50 hedges with a leaky public stack gained 4-11e-5 in
+    CV and on public and lost 42-49e-5 on private; the plain stacks' gains held."""
+    hedges = [{"cv": c * 1e-5, "public": p * 1e-5, "private": -q * 1e-5, "decision": "keep", "verdict": None,
+               "family": "avg_blend"} for c, p, q in [(4, 5, 42), (6, 7, 45), (7, 6, 44), (9, 10, 47), (10, 9, 49),
+                                                      (11, 11, 46)]]
+    stacks = [{"cv": c * 1e-5, "public": c * 1e-5, "private": c * 1e-5, "decision": "keep", "verdict": None,
+               "family": "stack"} for c in (4, 5, 4, 5, 6, 4, 5, 7, 4, 5, 6)]
+    return hedges, stacks
+
+
+def test_comparison_lines_break_the_comparisons_down_by_family():
+    """#163: the hedges' CV gains never held on private; over all comparisons that is one share among many, by
+    family it is the finding."""
+    hedges, stacks = _hedges_and_stacks()
+    out = P.comparison_lines(hedges + stacks, 17, "CV")
+    rows = {l.split()[0]: " ".join(l.split()) for l in out if l.startswith("    ")}
+    assert ("  by family (the run's model, else its kind of change): the range of each gain over the parent, and how "
+            "many improved privately") in out
+    assert rows["avg_blend"] == ("avg_blend 6 CV +0.00004..+0.00011 public +0.00005..+0.00011 private "
+                                 "-0.00049..-0.00042 private improved 0 of 6 <- the CV gains never held on private")
+    assert rows["stack"] == ("stack 11 CV +0.00004..+0.00007 public +0.00004..+0.00007 private +0.00004..+0.00007 "
+                             "private improved 11 of 11")
+    assert not any("by family" in l for l in P.comparison_lines(stacks, 11, "CV"))  # one family: the totals say it
+
+
+def test_predictiveness_shows_the_families_of_the_comparisons(tmp_path, monkeypatch, capsys, fake_kaggle):
+    led = _lineage_ws(tmp_path)
+    for rid in ("0002", "0003", "0004", "0005"):
+        led.update(rid, model="stack")
+    led.update("0006", change={"summary": "hedge with a public stack", "kind": "blend"})
+    fake_kaggle()
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    capsys.readouterr()
+    cli.main(["ledger", "predictiveness", "--top", "3"])
+    out = capsys.readouterr().out
+    rows = {l.split()[0]: " ".join(l.split()) for l in out.splitlines() if l.startswith("    ")}
+    assert rows["stack"].startswith("stack 4 CV +0.00100..+0.02000") and rows["stack"].endswith("improved 4 of 4")
+    assert rows["blend"].startswith("blend 1 CV -0.00100")
+
+
 def test_predictiveness_figures_or_why_not(tmp_path, monkeypatch, capsys, fake_kaggle):
     _ended_ws(tmp_path, validation="holdout+lb")
     fake_kaggle()
