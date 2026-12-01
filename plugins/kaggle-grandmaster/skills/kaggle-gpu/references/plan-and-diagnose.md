@@ -19,6 +19,9 @@ Part of the `kaggle-gpu` skill (section 4).
   measured run lengths and the deadline, and names any account whose quota it could not read.
 
 ## Several accounts
+- In notes, code and READMEs git tracks, call a helper account by its alias (`acc2`), never its username: a public
+  repository would tie the accounts to the user (Kaggle allows one account per person), and the commit guard asks
+  before a commit that names one.
 - A run counts against the account that owns its kernel (`<owner>/<slug>`): `gpu quota` lists other accounts' runs
   apart, and `gpu status`, `wait` and `collect` ask Kaggle about each run with its owner's token.
 - `gpu push` of a `gpu build` folder picks the account itself: of those whose plannable hours cover the cap, the one

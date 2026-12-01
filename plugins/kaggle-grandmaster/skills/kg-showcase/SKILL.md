@@ -121,12 +121,9 @@ for each, as a table grouped by folder:
   journey's links point at the commits and snapshots that ran them, and `<slug>-workbench` has the whole tree.
 - **untrack** (`git rm --cached`, then ignore): logs, `.kaggle-gm/remote/` and `.kaggle-gm/build/`, generated
   files, anything the audit flags.
-- **rewrite**: each file `kgkit audit-repo` lists under PRIVATE in the current tree (a helper Kaggle account's
-  username, a kernel or dataset id it owns, a home-folder or Claude session path). Propose the fix per file: the
-  alias from the Kaggle pane (`acc2`), a path relative to the repository or built with `os.path.expanduser`, or
-  `kgkit repo-guard local <file>` when the file should stay on this machine. Say plainly that history and the
-  snapshot refs (`refs/kg/*`) keep the old text: a rename in a new commit hides nothing, so the user decides before
-  any of them is pushed (step 11).
+- **rewrite**: what `kgkit audit-repo` lists as PRIVATE in HEAD (helper account names or ids, home or Claude
+  session paths): the alias (`acc2`), a relative path, or `kgkit repo-guard local <file>`. History and `refs/kg/*`
+  keep the old text (step 11).
 
 `kgkit status` prints the layout drift it sees. Show the plan; move nothing until the user approves it.
 Then `git mv` (history follows the file), fix the imports and paths the moves break, and run the tests and a
@@ -178,10 +175,8 @@ version, no re-run); a new weights dataset is created private and made public by
   the code folders; the tests; `--help` of each entry point in the solution's commands. Fix what fails.
 - `kgkit audit-repo` checks every branch, every tag, the snapshot refs (`refs/kg/*`, the code of each
   experiment), the history, uncommitted files, and whether the GitHub remote is public. On a LEAK, stop and show
-  the user the steps it prints. PRIVATE (files naming a helper Kaggle account or the home folder) and EMAIL: show
-  them before any push and let the user choose: the alias or a relative path, `kgkit repo-guard local <file>`, or,
-  for names in history or the snapshot refs, a fresh repository from the cleaned tree (renaming in a new commit
-  leaves every earlier version readable). Never push `refs/kg/*` while their PRIVATE findings stand.
+  the user the steps it prints. Show PRIVATE and EMAIL before any push: the user decides (for history, a fresh
+  repository; a new commit hides nothing). Never push `refs/kg/*` while their PRIVATE findings stand.
 - Tag the final state locally: `git tag -a <slug>-final -m "<one-line result>"`.
 - Ask before each push: the branch, the tags (`<slug>-workbench`, `<slug>-final`), and the snapshot refs, which the
   journey's code links need: `git push <remote> 'refs/kg/*:refs/kg/*'`. Then ask before opening a PR, and before
