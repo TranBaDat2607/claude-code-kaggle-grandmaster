@@ -1520,8 +1520,19 @@ def _ledger_phase(led, a) -> None:
             ids = led.ids(a.records)
         except KeyError as e:
             raise SystemExit(str(e.args[0]) if e.args else str(e))
+        def in_current() -> int:
+            return sum(1 for r in led.records() if st.phase and r.get("phase") == st.phase)
+
+        had = in_current()
         n = led.set_phase(ids, name)
         print(f"put {n} record(s) in phase {name!r}: " + (", ".join(ids) if len(ids) <= 6 else f"{ids[0]} .. {ids[-1]}"))
+        if had and not in_current():  # the current phase was emptied: the next record would revive it (UAT #164)
+            emptied, recs = st.phase, led.records()
+            st.phase = (recs[-1].get("phase") or "") if recs else ""
+            st.save(led.root)
+            print(f"current phase {emptied!r} has no records left: "
+                  + (f"now {st.phase!r}, the newest record's, which records logged from now on carry"
+                     if st.phase else 'no current phase now: `kgkit ledger phase "<name>"` names the next one'))
         return
     if name:
         before = st.phase

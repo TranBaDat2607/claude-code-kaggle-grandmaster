@@ -209,6 +209,32 @@ def test_ledger_phase_names_lists_and_reassigns(repo, capsys):
         cli.main(["ledger", "phase", "x", "--records", "7..9"])
 
 
+def test_ledger_phase_moves_off_an_emptied_current_phase(repo, capsys):
+    """UAT #164: `--records` moved every record of the current phase into new ones, and the emptied phase stayed
+    current, so the next record revived it. The current phase becomes the newest record's, whatever the call named."""
+    led = Ledger(repo)
+    cli.main(["ledger", "phase", "x"])
+    for name in ("a", "b", "c", "d"):
+        led.log(name, 0.8)
+    capsys.readouterr()
+    cli.main(["ledger", "phase", "late", "--records", "3..4"])
+    assert "no records left" not in capsys.readouterr().out and S.load(repo).phase == "x"  # x still has two
+    cli.main(["ledger", "phase", "early", "--records", "1..2"])
+    assert "current phase 'x' has no records left: now 'late'" in capsys.readouterr().out
+    assert S.load(repo).phase == "late" and led.log("e", 0.8)["phase"] == "late"
+    cli.main(["ledger", "phase", "fresh"])  # named before anything is logged in it: never emptied, so it stays
+    cli.main(["ledger", "phase", "early", "--records", "5"])
+    assert S.load(repo).phase == "fresh"
+    cli.main(["ledger", "phase", "y"])
+    led.log("f", 0.8)
+    led.log("g", 0.8)
+    led.set_phase(["0007_g"], "")  # the newest record has no phase (one logged before phases were named)
+    capsys.readouterr()
+    cli.main(["ledger", "phase", "z", "--records", "6"])
+    assert "current phase 'y' has no records left: no current phase now" in capsys.readouterr().out
+    assert S.load(repo).phase == ""
+
+
 def test_ids_take_lists_ranges_and_names(repo):
     led = Ledger(repo)
     for name in ("a", "b", "c", "d"):
