@@ -574,6 +574,26 @@ def test_comparison_lines_break_the_comparisons_down_by_family():
     assert not any("by family" in l for l in P.comparison_lines(stacks, 11, "CV"))  # one family: the totals say it
 
 
+def test_family_lines_name_the_family_that_sinks_the_correlation():
+    """#163: CV -> private was +0.25 over 19 records; the 11 plain stacks alone gave 0.99. Leaving the hedges out
+    moves the correlation outside the interval over every record, and the table says so."""
+    stacks = [{"name": f"s{i}", "cv": 0.950 + i * 5e-5, "public": 0.95 + i * 5e-5, "private": 0.940 + i * 5e-5,
+               "family": "stack"} for i in range(11)]
+    hedges = [{"name": f"h{i}", "cv": 0.9506 + i * 2e-5, "public": 0.9506, "private": 0.9396 - i * 1e-5,
+               "family": "avg_blend"} for i in range(6)]
+    out = P.family_lines(stacks + hedges, "CV")
+    assert out[0] == ("  by family, CV -> private over the records with their own validation score (each family, "
+                      "then every other record without it):")
+    rows = {l[4:30].strip(): " ".join(l.split()) for l in out[1:]}
+    assert rows["stack"].startswith("stack 11 +1.00")
+    assert rows["avg_blend"].startswith("avg_blend 6 -1.00")
+    assert rows["without avg_blend"].startswith("without avg_blend 11 +1.00 [")
+    assert rows["without avg_blend"].endswith("<- outside the interval over every record: this family moves it")
+    allrho = P.spearman([p["cv"] for p in stacks + hedges], [p["private"] for p in stacks + hedges])
+    assert allrho["hi"] < 1.0
+    assert P.family_lines(stacks, "CV") == []  # one family: the table above says it
+
+
 def test_predictiveness_shows_the_families_of_the_comparisons(tmp_path, monkeypatch, capsys, fake_kaggle):
     led = _lineage_ws(tmp_path)
     for rid in ("0002", "0003", "0004", "0005"):
@@ -588,6 +608,8 @@ def test_predictiveness_shows_the_families_of_the_comparisons(tmp_path, monkeypa
     rows = {l.split()[0]: " ".join(l.split()) for l in out.splitlines() if l.startswith("    ")}
     assert rows["stack"].startswith("stack 4 CV +0.00100..+0.02000") and rows["stack"].endswith("improved 4 of 4")
     assert rows["blend"].startswith("blend 1 CV -0.00100")
+    level = out[out.index("by family, CV -> private"):out.index("Which comparisons")]
+    assert "    without blend " in level and "    without stack " not in level  # 2 records left: no correlation
 
 
 def test_predictiveness_figures_or_why_not(tmp_path, monkeypatch, capsys, fake_kaggle):

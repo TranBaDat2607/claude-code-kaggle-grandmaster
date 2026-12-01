@@ -77,7 +77,7 @@ def gather(recs: list[dict], rows: list[dict], holdout: bool) -> dict:
         pub, prv = _num(r.get("lb_public")), _num(r.get("lb_private"))
         if pub is None or prv is None or r.get("recheck") or not has_own_cv(r, holdout):
             continue
-        own.append({"name": r["id"], "cv": float(r["cv"]), "public": pub, "private": prv})
+        own.append({"name": r["id"], "cv": float(r["cv"]), "public": pub, "private": prv, "family": L.family(r)})
     return {"subs": subs, "own": own, "fitted": len(fitted), "fitted_pts": fitted}
 
 
@@ -244,6 +244,34 @@ def correlations(g: dict, top: int, greater: bool) -> list[tuple[str, int, dict 
     return out
 
 
+def family_lines(own: list[dict], val: str) -> list[str]:
+    """The validation score's Spearman correlation with private within each family (``lineage.family``) and over
+    every other record without it, when there are two families or more. A row without a family that falls outside
+    the interval over every record is marked: that family moves the correlation (#163: +0.25 over 19 records, 0.99
+    over the 11 that were not 50/50 hedges with a leaky public stack)."""
+    fams: dict[str, list[dict]] = {}
+    for p in own:
+        fams.setdefault(p.get("family") or NO_FAMILY, []).append(p)
+    if len(fams) < 2:
+        return []
+    every = spearman([p["cv"] for p in own], [p["private"] for p in own])
+    out = [f"  by family, {val} -> private over the records with their own validation score (each family, then every "
+           "other record without it):"]
+    ordered = sorted(fams.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    for name, group in ordered:
+        r = spearman([p["cv"] for p in group], [p["private"] for p in group])
+        out.append(f"    {name:24s} {len(group):4d}   {_fmt_rho(r)}")
+    for name, group in ordered:
+        rest = [p for p in own if (p.get("family") or NO_FAMILY) != name]
+        r = spearman([p["cv"] for p in rest], [p["private"] for p in rest])
+        if r["rho"] is None:
+            continue
+        moved = every["lo"] is not None and not every["lo"] <= r["rho"] <= every["hi"]
+        out.append(f"    {'without ' + name:24s} {len(rest):4d}   {_fmt_rho(r)}"
+                   + ("  <- outside the interval over every record: this family moves it" if moved else ""))
+    return out
+
+
 def _span(r: tuple[float, float] | None, digits: int = 5) -> str:
     if r is None:
         return "-"
@@ -312,6 +340,7 @@ def report(st: S.CompetitionState, g: dict, finals: dict, top: int, board: dict 
            f"  {'set':44s} {'n':>4s}   {val + ' -> private':22s}   public -> private"]
     for name, n, cv, pub in rows:
         out.append(f"  {name:44s} {n:4d}   {(_fmt_rho(cv) if cv else '-'):22s}   {_fmt_rho(pub)}")
+    out += family_lines(g["own"], val)
     notes = []
     if not g["own"]:
         notes.append(f"no ledger record has a {val} of its own and both scores: `kgkit ledger sync-lb` links a "
