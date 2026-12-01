@@ -353,7 +353,12 @@ def cmd_repo_guard(a):
             print("git hooks: pre-commit and pre-push check your own commits and pushes too")
         return
     if a.action == "hook":
-        sys.exit(RG._hook_main(a.hook))
+        sys.exit(RG._hook_main(a.paths))
+    if a.action == "local":
+        if not a.paths:
+            raise SystemExit("name the files to keep on this machine only: `kgkit repo-guard local <path> ...`")
+        print("\n".join(RG.keep_local(root, a.paths, cwd=Path(a.dir))))
+        return
     if a.push is not None:
         items, staged_files = RG.pushed(root, a.push or ["HEAD"], a.remote), False
     else:
@@ -3906,11 +3911,15 @@ def build_parser() -> argparse.ArgumentParser:
                                    "not have) would send that must never be public: credentials (by name, or a token "
                                    "inside) and the competition's data (data/, input/, exact copies) exit 1; other "
                                    "never-public files (submissions, predictions, weights, logs, kernel outputs) are "
-                                   "warnings. `install` completes .gitignore and writes the git hooks pre-commit and "
-                                   "pre-push (kgkit init does both); the PreToolUse hook runs the same checks on "
-                                   "Claude's git commands.")
-    s.add_argument("action", choices=["check", "install", "hook"])
-    s.add_argument("hook", nargs="*", help=argparse.SUPPRESS)  # `hook pre-commit|pre-push [remote url]`: as git runs it
+                                   "warnings, and so are files that name you (a helper Kaggle account registered in "
+                                   "the Kaggle pane, this machine's home folder, a Claude session folder). `install` completes .gitignore and "
+                                   "writes the git hooks pre-commit and pre-push (kgkit init does both); the "
+                                   "PreToolUse hook runs the same checks on Claude's git commands. `local PATH...` "
+                                   "keeps files on this machine only: adds them to .gitignore and untracks them "
+                                   "(`git rm --cached`), so Claude still reads and edits them.")
+    s.add_argument("action", choices=["check", "install", "local", "hook"])
+    # local: the files to keep on this machine; hook: `pre-commit|pre-push [remote url]`, as git runs it
+    s.add_argument("paths", nargs="*", metavar="PATH", help="local: files or folders to keep on this machine only")
     s.add_argument("--dir", default=".")
     s.add_argument("--staged", action="store_true", help="check what `git commit` would record (the default)")
     s.add_argument("--all", action="store_true", help="also the changed tracked files, as `git commit -a`")

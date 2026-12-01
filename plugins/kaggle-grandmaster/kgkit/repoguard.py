@@ -14,6 +14,11 @@ publishing the competition's data. Two layers keep the rest out of GitHub:
   PreToolUse hook for Claude's own git commands and as the repository's git hooks (pre-commit, pre-push) for the
   user's. Credentials and competition data are refused; other never-public files (submissions, predictions,
   weights, logs, kernel outputs) are asked about in Claude Code and warned about by the git hooks.
+- **Private details** (:class:`PrivateScan`): text that names the person, not the competition: a helper Kaggle
+  account registered in the Kaggle pane, this machine's home folder, a Claude Code session folder (scratchpad). They get into code, notes and kernel ids, which
+  .gitignore cannot keep out, so the guard asks about them (and ``kgkit audit-repo`` lists them in history). The fix
+  is the alias or a relative path, or ``kgkit repo-guard local <file>`` (:func:`keep_local`): .gitignore plus
+  ``git rm --cached``, so Claude still reads and edits the file and git never sends it.
 
 Standard library only (the hooks import it, and the git hooks run it); nothing here raises.
 """
@@ -21,6 +26,7 @@ Standard library only (the hooks import it, and the git hooks run it); nothing h
 from __future__ import annotations
 
 import fnmatch
+import json
 import os
 import re
 import subprocess
@@ -122,6 +128,75 @@ def ensure_gitignore(root: str | Path) -> list[str]:
         return added
     except OSError:
         return []
+
+
+LOCAL_COMMENT = "# Local only (`kgkit repo-guard local`): Claude reads and edits these, git never sends them"
+
+
+def _gitignore_line(rel: str, is_dir: bool) -> str:
+    """``rel`` as an anchored .gitignore pattern that names only it (wildcards and a leading ``#``/``!`` escaped)."""
+    esc = re.sub(r"([*?\[\]\\])", r"\\\1", rel)
+    esc = ("\\" + esc) if esc[:1] in ("#", "!") else esc
+    if esc.endswith(" "):
+        esc = esc[:-1] + "\\ "
+    return "/" + esc + ("/" if is_dir else "")
+
+
+def keep_local(root: str | Path, paths: list[str], cwd: str | Path | None = None) -> list[str]:
+    """Keep each file or folder of ``paths`` (relative to ``cwd``, default ``root``) on this machine only: name it in
+    ``root/.gitignore`` under :data:`LOCAL_COMMENT` unless git already ignores it, and untrack it (``git rm --cached``:
+    it stays on disk). Earlier versions stay in history. Returns one line per path. Never raises."""
+    root = Path(root)
+    base = Path(cwd or root)
+    out, todo = [], []
+    for p in paths:
+        try:
+            rel = Path(os.path.relpath((base / p).resolve(), root.resolve())).as_posix()
+        except (OSError, ValueError):  # another drive
+            rel = "../"
+        if rel == "." or rel.startswith("../") or rel == ".git" or rel.startswith(".git/"):
+            out.append(f"{p}: not a file of this repository, left alone")
+        else:
+            todo.append(rel)
+    if not todo:
+        return out
+    r = _git(root, "check-ignore", "--no-index", "--stdin", data="\n".join(todo) + "\n")
+    already = set(r.stdout.splitlines()) if r is not None and r.returncode in (0, 1) else set()
+    new = [_gitignore_line(rel, (root / rel).is_dir()) for rel in dict.fromkeys(todo) if rel not in already]
+    gi = root / ".gitignore"
+    try:
+        raw = gi.read_bytes() if gi.is_file() else b""
+        nl = "\r\n" if b"\r\n" in raw else "\n"
+        lines = raw.decode("utf-8", "replace").splitlines()
+        new = [x for x in new if x not in {ln.strip() for ln in lines}]
+        if new:
+            if LOCAL_COMMENT in lines:  # after the last line of kgkit's block
+                i = lines.index(LOCAL_COMMENT) + 1
+                while i < len(lines) and lines[i].strip() and not lines[i].startswith("#"):
+                    i += 1
+                lines[i:i] = new
+            else:
+                lines += ([""] if lines and lines[-1].strip() else []) + [LOCAL_COMMENT, *new]
+            with open(gi, "w", encoding="utf-8", newline="") as f:
+                f.write(nl.join(lines) + nl)
+    except OSError as e:
+        return out + [f".gitignore: not written ({e}); nothing untracked"]
+    for rel in dict.fromkeys(todo):
+        how = "already ignored" if rel in already else "added to .gitignore"
+        tracked = _z(_git(root, "ls-files", "-z", "--", f":(literal){rel}"))
+        if tracked:
+            rm = _git(root, "rm", "-r", "-q", "--cached", "--", f":(literal){rel}")
+            if rm is None or rm.returncode != 0:
+                out.append(f"{rel}: {how}; still tracked: `git rm -r --cached {_quote(rel)}` failed "
+                           f"({(rm.stderr.strip() if rm is not None else '') or 'git did not run'})")
+                continue
+            how += (f"; untracked ({len(tracked)} file(s), still on disk): the next commit takes it off the branch, "
+                    "and its earlier versions stay in history (`kgkit audit-repo` lists what they name)")
+        elif not (root / rel).exists():
+            how += " (no such file yet: it stays out when it is made)"
+        out.append(f"{rel}: {how}")
+    out.append("Claude reads and edits ignored files (Read, Bash); the Grep tool skips them: search them with grep")
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------- the guard
@@ -326,6 +401,120 @@ def _secret_value(data: bytes) -> tuple[str, int] | None:
     return None
 
 
+# ------------------------------------------------------------------------------------------- private details
+# Kaggle allows one account per person: a public repository that names the helper accounts a GPU run went to
+# (a kernel id `<owner>/<slug>`, a journal line) ties them to its author. A home folder names the person too.
+PRIVATE = "private detail: "  # the reason's prefix, which report() and fix_steps() sort on
+MIN_NAME = 4  # shorter usernames match ordinary words
+# home folders of shared or CI accounts: they name no one, and test files hold temporary paths under them
+GENERIC_HOMES = {"root", "runner", "runneradmin", "user", "ubuntu", "jovyan", "kaggle", "vscode", "codespace",
+                 "admin", "administrator", "default"}
+# A Claude Code session's folders: the scratchpad (`/tmp/claude-<uid>/<project>/<session id>/scratchpad/`, under the
+# temp folder on macOS and Windows) and the project folder named after the repository's path (`-home-<user>-<repo>`,
+# matched by home_forms' dashed form). A script written there and committed carries both.
+SESSION_RX = re.compile(r"(?<![A-Za-z0-9_])(?:/private)?/tmp/claude-\d+(?![A-Za-z0-9_])|claude-\d+[/\\]{1,2}"
+                        r"[^\s\"'/\\]+[/\\]{1,2}[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+SESSION_WHAT = "a Claude Code session folder (its scratchpad: temporary, and it names this machine)"
+
+
+def accounts_file() -> Path:
+    """The Kaggle pane's account registry, as ``kgkit.gpu.accounts_file`` (``KGKIT_ACCOUNTS_FILE`` overrides it)."""
+    return Path(os.environ.get("KGKIT_ACCOUNTS_FILE") or Path.home() / ".kaggle" / "kg_accounts.json")
+
+
+def helper_accounts() -> dict[str, str]:
+    """username -> alias of the registered Kaggle accounts other than the main one, which runs with the default login
+    (no ``token_file``, or ``~/.kaggle/access_token``) or is ``KAGGLE_USERNAME``. {} without a registry. Token files
+    are compared as paths, never read. Never raises."""
+    try:
+        reg = json.loads(accounts_file().read_text(encoding="utf-8"))
+        default = (Path.home() / ".kaggle" / "access_token").resolve()
+    except (OSError, ValueError, RuntimeError):
+        return {}
+    if not isinstance(reg, dict):
+        return {}
+    main = {os.environ.get("KAGGLE_USERNAME", "").strip().lower()} - {""}
+    helpers: dict[str, str] = {}
+    for alias, e in reg.items():
+        user = e.get("user") if isinstance(e, dict) else None
+        if not isinstance(user, str) or not user.strip():
+            continue
+        tok = e.get("token_file")
+        try:
+            own = isinstance(tok, str) and tok.strip() and Path(os.path.expanduser(tok.strip())).resolve() != default
+        except (OSError, RuntimeError):
+            own = True
+        if own:
+            helpers.setdefault(user.strip(), str(alias))
+        else:
+            main.add(user.strip().lower())
+    return {u: a for u, a in helpers.items() if u.lower() not in main and len(u) >= MIN_NAME}
+
+
+def home_forms() -> list[str]:
+    """This machine's home folder as files spell it (native, with forward slashes, JSON-escaped, and as Claude Code
+    names a project folder after a path: `-home-<user>`, `C--Users-<user>`); [] when it names no one (the root, a
+    shared or CI account)."""
+    try:
+        home = Path(os.path.expanduser("~"))
+    except (OSError, RuntimeError):
+        return []
+    if len(home.parts) < 2 or home.name.lower() in GENERIC_HOMES:
+        return []
+    s = str(home)
+    return sorted({s, home.as_posix(), s.replace("\\", "\\\\"), re.sub(r"[^A-Za-z0-9]", "-", s)}, key=len, reverse=True)
+
+
+class PrivateScan:
+    """Finds private details in text: the usernames of :func:`helper_accounts` as whole words (any case) and
+    :func:`home_forms`. Built once per check: it reads the registry."""
+
+    def __init__(self, helpers: dict[str, str] | None = None, homes: list[str] | None = None):
+        self.helpers = helper_accounts() if helpers is None else helpers
+        self.alias = {u.lower(): (u, a) for u, a in self.helpers.items()}
+        homes = home_forms() if homes is None else homes
+        self.home = next((h for h in homes if not h.startswith("-") and "--" not in h), homes[0] if homes else None)
+        names = sorted(self.alias, key=len, reverse=True)
+        self.names_rx = (re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join(map(re.escape, names)) + r")(?![A-Za-z0-9_])",
+                                    re.IGNORECASE) if names else None)
+        # a path's form ends at a separator or a quote; the dashed form at a dash (the repository's name follows)
+        forms = [re.escape(h) + (r"(?![A-Za-z0-9_])" if re.fullmatch(r"[A-Za-z0-9-]+", h) else r"(?![A-Za-z0-9_.-])")
+                 for h in homes]
+        self.home_rx = re.compile("|".join(forms), re.IGNORECASE) if homes else None
+        self.session_rx = SESSION_RX
+
+    def __bool__(self) -> bool:
+        return True  # session folders are found on any machine
+
+    def find(self, data: bytes | str) -> list[tuple[str, int]]:
+        """(what, first line) per private detail in ``data``; [] for binary data."""
+        if isinstance(data, bytes):
+            if b"\0" in data[:8000]:
+                return []
+            data = data.decode("utf-8", "replace")
+        out, seen = [], set()
+        for rx in (self.names_rx, self.home_rx, self.session_rx):
+            for m in (rx.finditer(data) if rx else ()):
+                if rx is self.names_rx:
+                    key = m.group(0).lower()
+                    user, alias = self.alias[key]
+                    what = f"your Kaggle account {user} ({alias} in the Kaggle pane)"
+                elif rx is self.home_rx:
+                    what = f"this machine's home folder ({self.home})"
+                else:
+                    what = SESSION_WHAT
+                if what not in seen:
+                    seen.add(what)
+                    out.append((what, data.count("\n", 0, m.start()) + 1))
+        return out
+
+
+def private_why(found: list[tuple[str, int]]) -> str:
+    """The guard's reason for a file with private details."""
+    shown = "; ".join(f"{what}, line {line}" for what, line in found[:3])
+    return PRIVATE + "names " + shown + (f"; and {len(found) - 3} more" if len(found) > 3 else "")
+
+
 class _Competition:
     """The competition's files on this machine (the files of data/ and input/ outside ext/), by size, for the
     exact-copy check. Their blob ids are computed only for a size some item has."""
@@ -410,6 +599,7 @@ def check(root: str | Path, items: list[Item]) -> tuple[list[str], list[str]]:
     comp = None
     seen = 0
     blobs = _prefetch(root, items)
+    private = PrivateScan() if items else None
     for it in items:
         path = it.path
         name = path.rsplit("/", 1)[-1]
@@ -421,9 +611,11 @@ def check(root: str | Path, items: list[Item]) -> tuple[list[str], list[str]]:
             refused.append(f"{path}: in {d}/, where the competition's files are (Kaggle's rules forbid publishing "
                            "them, copies and subsets too)")
             continue
+        data = None
         if it.oid in blobs or (it.worktree is not None and seen < SCAN_MAX and it.size <= READ_MAX):
             seen += 1
-            hit = _secret_value(blobs[it.oid] if it.oid in blobs else it.read(root))
+            data = blobs[it.oid] if it.oid in blobs else it.read(root)
+            hit = _secret_value(data)
             if hit:
                 refused.append(f"{path}: holds what looks like a {hit[0]} (line {hit[1]})")
                 continue
@@ -441,6 +633,9 @@ def check(root: str | Path, items: list[Item]) -> tuple[list[str], list[str]]:
             why = "a file in the data folders that is not the competition's (a kernel output or a public library)"
         if why is None and it.size > BIG:
             why = f"{it.size / 2**20:.0f} MB: GitHub warns above 50 MB and refuses a file above 100 MB"
+        found = private.find(data) if why is None and data is not None and private else []
+        if found:
+            why = private_why(found)
         if why:
             asked.append(f"{path}: {why}")
     return refused, asked
@@ -462,16 +657,32 @@ def _never_public(path: str) -> str | None:
 
 def fix_steps(refused: list[str], asked: list[str], staged_files: bool = True) -> list[str]:
     """What to do about a check's findings, as lines."""
-    paths = [x.split(": ", 1)[0] for x in refused + asked]
-    shown = " ".join(_quote(p) for p in paths[:6]) + (" ..." if len(paths) > 6 else "")
+    def shown(found):
+        paths = [x.split(": ", 1)[0] for x in found]
+        return " ".join(_quote(p) for p in paths[:6]) + (" ..." if len(paths) > 6 else "")
+
+    private = [x for x in asked if _is_private(x)]
+    other = refused + [x for x in asked if not _is_private(x)]
     out = []
-    if staged_files:
-        out.append(f"unstage: `git rm --cached {shown}` (the files stay on disk)")
-    else:
-        out.append("the files are in commits that are not on the remote yet: drop them from those commits "
-                   "(`git reset --soft <commit>` and commit again, or `git rebase -i`) before pushing")
-    out.append("keep them out: `kgkit repo-guard install` completes .gitignore")
+    if other:
+        if staged_files:
+            out.append(f"unstage: `git rm --cached {shown(other)}` (the files stay on disk)")
+        else:
+            out.append("the files are in commits that are not on the remote yet: drop them from those commits "
+                       "(`git reset --soft <commit>` and commit again, or `git rebase -i`) before pushing")
+        out.append("keep them out: `kgkit repo-guard install` completes .gitignore")
+    if private:
+        out.append("private details: write the account's alias from the Kaggle pane (acc2) or a path relative to the "
+                   "repository instead, or keep the file on this machine only: `kgkit repo-guard local "
+                   f"{shown(private)}` (adds it to .gitignore and untracks it; Claude still reads and edits it)")
+        if not staged_files:
+            out.append("a push sends every version in the commits the remote does not have: fix those commits "
+                       "(`git reset --soft <commit>` and commit again, or `git rebase -i`) before pushing")
     return out
+
+
+def _is_private(finding: str) -> bool:
+    return f": {PRIVATE}" in finding
 
 
 def _quote(p: str) -> str:
@@ -485,12 +696,18 @@ def report(refused: list[str], asked: list[str], staged_files: bool = True, limi
         return [f"  - {x}" for x in found[:limit]] + more
 
     out = []
+    private = [x for x in asked if _is_private(x)]
+    other = [x for x in asked if not _is_private(x)]
     if refused:
         out.append("kaggle-grandmaster: these must never be public (credentials, the competition's data):")
         out += listed(refused)
-    if asked:
+    if other:
         out.append("kaggle-grandmaster: never-public files (outputs, logs, kernel outputs) that .gitignore keeps out:")
-        out += listed(asked)
+        out += listed(other)
+    if private:
+        out.append("kaggle-grandmaster: files that name you (a helper Kaggle account, this machine's home folder or a "
+                   "Claude session folder; Kaggle allows one account per person):")
+        out += [x.replace(PRIVATE, "", 1) for x in listed(private)]
     out += [f"  {x}" for x in fix_steps(refused, asked, staged_files)]
     return "\n".join(out)
 

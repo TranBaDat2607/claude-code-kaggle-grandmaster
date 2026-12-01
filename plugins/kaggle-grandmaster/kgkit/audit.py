@@ -47,6 +47,7 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
+from . import repoguard as RG
 from . import state as S
 
 DATA_DIRS = ("data", "input")  # where a workspace keeps the competition's files (/kg-start downloads into data/)
@@ -554,6 +555,36 @@ def _history(top) -> list[tuple[str, int, str]]:
     return blobs
 
 
+# addresses that reach no one: GitHub's noreply ones, reserved domains (RFC 2606), kgkit's own snapshot identity
+NOT_SHOWN_EMAIL = re.compile(r"(?:@users\.noreply\.github\.com|^noreply@github\.com|@localhost|"
+                             r"@example\.(?:com|org|net)|\.invalid|\.test)$", re.IGNORECASE)
+
+
+def mask_email(email: str) -> str:
+    """``ab...@gmail.com``: enough to recognise one's own address, not to copy it."""
+    local, _, domain = email.partition("@")
+    return (local[:2] + "..." if len(local) > 2 else local) + "@" + domain
+
+
+def _shown_email(email: str) -> bool:
+    return "@" in email and not NOT_SHOWN_EMAIL.search(email.strip())
+
+
+def commit_emails(top) -> tuple[list[dict], str | None]:
+    """([{"email" (masked), "commits"}] for each author or committer address on a commit of a branch, tag or snapshot
+    ref that GitHub shows to anyone who can read the repository, the masked ``user.email`` new commits get when it is
+    such an address)."""
+    out = _git(top, "log", "--exclude=refs/stash", "--all", "--format=%ae%x00%ce", timeout=120)
+    counts: Counter = Counter()
+    for line in (out or b"").decode("utf-8", "replace").splitlines():
+        for e in {x.strip().lower() for x in line.split("\0")}:
+            if _shown_email(e):
+                counts[e] += 1
+    emails = [{"email": mask_email(e), "commits": n} for e, n in counts.most_common()]
+    mine = (_git(top, "config", "user.email", timeout=30) or b"").decode("utf-8", "replace").strip()
+    return emails, (mask_email(mine) if _shown_email(mine) else None)
+
+
 def _cat(top, ids: list[str]):
     """(blob id, contents) for each id, through one ``git cat-file --batch`` process (one process per blob is slow,
     on Windows most of all). Stops the process when the caller stops early."""
@@ -908,7 +939,8 @@ def run(start=".", data=(), *, max_seconds: float = 300, max_blob_mb: float = 50
     now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     res: dict = {"at": now, "top": None, "slug": None, "error": None, "remotes": [], "public": None, "head": "",
                  "references": [], "notes": [], "scanned": {}, "findings": [], "leaks": [], "checks": [],
-                 "unignored": [], "unignored_n": 0, "gitignore_added": [], "partial": None, "tables": False}
+                 "unignored": [], "unignored_n": 0, "gitignore_added": [], "partial": None, "tables": False,
+                 "private": [], "emails": [], "user_email": None}
     top = toplevel(start)
     if top is None:
         res["error"] = "not a git repository, so nothing is in git yet (`git init` makes one)"
@@ -960,6 +992,17 @@ def run(start=".", data=(), *, max_seconds: float = 300, max_blob_mb: float = 50
         return out
 
     agg: dict = {}
+    private, priv = RG.PrivateScan(), {}  # path -> {"what", "where", "versions"}: details that name the user
+
+    def note_private(path: str, where: str, ident: str, text: str) -> None:
+        found = private.find(text) if private else []
+        if found:
+            p = priv.setdefault(path, {"what": {}, "where": set(), "versions": set()})
+            for what, line in found:  # rev-list lists newer versions first: the line is the newest one's
+                p["what"].setdefault(what, (line, set()))[1].add(ident)
+            p["where"].add(where)
+            p["versions"].add(ident)
+
     head_tree = {}
     for entry in _z(_git(top, "ls-tree", "-r", "-z", "HEAD")):
         meta, _, path = entry.partition("\t")
@@ -996,7 +1039,9 @@ def run(start=".", data=(), *, max_seconds: float = 300, max_blob_mb: float = 50
         _, _, _, _, path, found = by_id[ident]
         found = dict(found)
         if b"\0" not in data_[:8000]:
-            found.update(ref.check(data_.decode("utf-8", "replace").lstrip("\ufeff"), path))
+            text = data_.decode("utf-8", "replace").lstrip("\ufeff")
+            found.update(ref.check(text, path))
+            note_private(path, "history", ident, text)
         else:
             skipped += 1
         if found:
@@ -1024,7 +1069,9 @@ def run(start=".", data=(), *, max_seconds: float = 300, max_blob_mb: float = 50
             if p.suffix.lower() not in NO_CONTENT_EXT and size <= max_blob:
                 raw = p.read_bytes()
                 if b"\0" not in raw[:8000]:
-                    found.update(ref.check(raw.decode("utf-8", "replace").lstrip("\ufeff"), rel))
+                    text = raw.decode("utf-8", "replace").lstrip("\ufeff")
+                    found.update(ref.check(text, rel))
+                    note_private(rel, "pending", "worktree", text)
         except OSError:
             continue
         if found:
@@ -1047,6 +1094,17 @@ def run(start=".", data=(), *, max_seconds: float = 300, max_blob_mb: float = 50
         res["findings"].append(item)
     res["findings"].sort(key=lambda x: (x["severity"] != "leak", x["where"] == ["history"] and not x["in_head"],
                                         x["path"]))
+    for path, p in sorted(priv.items()):
+        head = head_tree.get(path)
+        now = {"worktree", head}  # the current version: uncommitted, else HEAD's
+        in_head = head in p["versions"]
+        what = sorted(p["what"].items(), key=lambda kv: not (kv[1][1] & now))
+        res["private"].append({"path": path, "what": [f"{w} (line {n})" if ids & now else f"{w} (earlier versions only)"
+                                                      for w, (n, ids) in what],
+                               "where": sorted(p["where"]), "in_head": in_head, "in_tree": path in head_tree,
+                               "versions": len(p["versions"] - {"worktree"})})
+    res["private"].sort(key=lambda x: (not x["in_head"], x["path"]))
+    res["emails"], res["user_email"] = commit_emails(top)
     res["leaks"] = [x["path"] for x in res["findings"] if x["severity"] == "leak"]
     res["checks"] = [x["path"] for x in res["findings"] if x["severity"] == "check"]
     refs = (_git(top, "for-each-ref", "--format=%(refname)", timeout=60) or b"").decode("utf-8", "replace")
@@ -1114,6 +1172,23 @@ def steps(res: dict) -> list[str]:
         out.append(f"Not committed yet: keep {_few(pending)} out of git with .gitignore.")
     if res["unignored"]:
         out.append("Ignore the data folders: `python -m kgkit audit-repo --fix-gitignore` adds them to .gitignore.")
+    priv = res.get("private") or []
+    if any(x["in_head"] or x["where"] == ["pending"] for x in priv):
+        out.append("Files that name you: write the account's alias from the Kaggle pane (acc2) or a relative path "
+                   "instead, or keep a file on this machine only: `kgkit repo-guard local <path>` (adds it to "
+                   ".gitignore and untracks it; Claude still reads and edits it).")
+    if any("history" in x["where"] for x in priv):
+        out.append(("The repository is public: anyone can read them now. " if public else "")
+                   + "Earlier versions keep them in history (the snapshot refs, refs/kg/*, too). Before a repository "
+                   "goes public, the simple way out is a fresh history from the cleaned tree (a new repository), with "
+                   "the snapshot refs left unpushed. Rewriting in place takes git-filter-repo (`--replace-text` with "
+                   "`name==>alias` lines), a force-push of every branch and tag, and GitHub Support for pull-request "
+                   f"refs and forks ({GITHUB_DOCS}).")
+    if res.get("emails") or res.get("user_email"):
+        out.append("Commit with GitHub's noreply address: `git config user.email <id>+<login>@users.noreply.github.com` "
+                   "(GitHub > Settings > Emails shows yours; tick \"Keep my email addresses private\" and \"Block command "
+                   "line pushes that expose my email\"). Commits already made keep their address unless history is "
+                   "rewritten (`git filter-repo --mailmap`).")
     return out
 
 
@@ -1157,6 +1232,22 @@ def report(res: dict) -> list[str]:
         shown = res["unignored"][:8]
         out += ["", f"NOT IGNORED: files in the data folders that `git add -A` would commit ({n:,}):",
                 f"  {', '.join(shown)}" + (f" and {n - len(shown):,} more" if n > len(shown) else "")]
+    priv = res.get("private") or []
+    if priv:
+        out += ["", f"PRIVATE: files that name you ({len(priv)}): a helper Kaggle account (Kaggle allows one account "
+                    "per person), this machine's home folder or a Claude session folder:"]
+        for x in priv[:20]:
+            out.append(f"  {x['path']}  [{_where(x)}]")
+            out += [f"    - {w}" for w in x["what"][:4]] + ([f"    - and {len(x['what']) - 4} more"]
+                                                           if len(x["what"]) > 4 else [])
+        if len(priv) > 20:
+            out.append(f"  ... and {len(priv) - 20} more file(s)")
+    if res.get("emails") or res.get("user_email"):
+        out += ["", "EMAIL: GitHub shows each commit's author and committer address to anyone who can read the "
+                    "repository:"]
+        out += [f"  {e['email']}: {e['commits']} commit(s)" for e in res.get("emails") or []]
+        if res.get("user_email"):
+            out.append(f"  new commits here get {res['user_email']} (`git config user.email`)")
     todo = steps(res)
     if todo:
         out += ["", "What to do" + (" (the repository is PUBLIC)" if res.get("public") else "") + ":"]

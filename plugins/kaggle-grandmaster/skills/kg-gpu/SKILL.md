@@ -92,6 +92,10 @@ Kaggle's status (complete / error / cancelled) and accounts the session's hours;
 The cap is a hard kill (no runner stops the script first): set it to ~1.3-1.5x the measured runtime, and make
 sure the kernel saves its model before a long inference phase. If a cap stops it, `gpu wait` says so and lists the
 files it saved; a re-push with the same cap warns.
+A script that writes kernel folders (a `make_kernel.py`) writes them under `.kaggle-gm/build/<slug>/`, which git
+ignores: the generator is the code to commit, and the folder it writes holds an account's kernel id. It never names
+a helper account: it writes the active user (`kgkit whoami`), and `gpu push <dir> --account <alias>` makes the kernel
+that account's (`<its user>/<slug>`).
 
 ## TPU
 When the GPU quota is gone (or a run is longer than a GPU session), follow the skill's TPU reference (`references/tpu-xla.md`):

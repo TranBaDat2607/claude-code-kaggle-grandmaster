@@ -5,6 +5,7 @@ The .gitignore names only what is never code (data, outputs, weights, logs, cred
 (``refs/kg/*``) leave ignored files out, and the journey links to the code that ran."""
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -302,3 +303,103 @@ def test_an_exact_copy_is_found_when_git_stores_it_with_lf(ws):
     assert _paths(refused) == {"src/copy.csv"} and "an exact copy of data/train.csv" in refused[0]
     git(ws, "reset", "-q")
     assert _paths(RG.check(ws, RG.would_add(ws, ["src/copy.csv"]))[0]) == {"src/copy.csv"}
+
+
+# ----------------------------------------------------------------------------------------- private details
+@pytest.fixture
+def helpers(tmp_path, monkeypatch):
+    """A Kaggle pane registry: the main account (default login) and two helpers with their own token files, and a
+    home folder that names someone."""
+    reg = {"main": {"user": "mainacct"}, "acc2": {"user": "helperone", "token_file": str(tmp_path / "t2")},
+           "acc3": {"user": "HelperTwo", "token_file": str(tmp_path / "t3")}, "acc4": {"user": "abc", "token_file": "x"}}
+    f = tmp_path / "kg_accounts.json"
+    f.write_text(json.dumps(reg), encoding="utf-8")
+    monkeypatch.setenv("KGKIT_ACCOUNTS_FILE", str(f))
+    monkeypatch.delenv("KAGGLE_USERNAME", raising=False)
+    home = tmp_path / "home" / "alice"
+    home.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # Windows
+    return home
+
+
+def test_helper_accounts_are_the_registered_ones_but_the_main_login(helpers, monkeypatch):
+    assert RG.helper_accounts() == {"helperone": "acc2", "HelperTwo": "acc3"}  # "abc": too short to match safely
+    monkeypatch.setenv("KAGGLE_USERNAME", "helperone")  # the active account is the one the user publishes as
+    assert RG.helper_accounts() == {"HelperTwo": "acc3"}
+
+
+def test_a_commit_that_names_a_helper_account_or_the_home_folder_is_asked_about(repo, helpers):
+    (repo / "notes.md").write_text("fold 3 ran on helperone/s6e11-lm (2x T4); helperone2 is someone else\n"
+                                   "mainacct submits; helpertwo too\n", encoding="utf-8")
+    (repo / "run.py").write_text(f"OUT = {str(helpers / 'out')!r}\nCACHE = {json.dumps(str(helpers) + 'x')}\n",
+                                 encoding="utf-8")
+    (repo / "clean.py").write_text("print('acc2 ran it')\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    refused, asked = RG.check(repo, RG.staged(repo))
+    assert refused == []
+    by = {x.split(": ", 1)[0]: x for x in asked}
+    assert set(by) == {"notes.md", "run.py"}
+    assert "helperone (acc2 in the Kaggle pane), line 1" in by["notes.md"]
+    assert "HelperTwo (acc3 in the Kaggle pane), line 2" in by["notes.md"]  # any case
+    assert "mainacct" not in by["notes.md"] and "helperone2" not in by["notes.md"]
+    assert "home folder" in by["run.py"] and "line 1" in by["run.py"]
+    text = RG.report(refused, asked)
+    assert "files that name you" in text and RG.PRIVATE not in text  # the internal prefix is dropped
+    assert "kgkit repo-guard local notes.md run.py" in text
+    assert "git rm --cached notes.md" not in text  # not the fix for a file that names you
+
+
+def test_the_pre_commit_hook_warns_about_private_details_and_lets_the_commit_through(repo, helpers, monkeypatch,
+                                                                                     capsys):
+    (repo / "CLAUDE.md").write_text("GPU on helperone\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    monkeypatch.chdir(repo)
+    assert RG._hook_main(["pre-commit"]) == 0
+    assert "helperone" in capsys.readouterr().err
+
+
+def test_repo_guard_local_keeps_a_file_on_this_machine(repo, capsys):
+    (repo / "CLAUDE.md").write_text("notes\n", encoding="utf-8")
+    (repo / "kernels" / "k[1]").mkdir(parents=True)
+    (repo / "kernels" / "k[1]" / "kernel-metadata.json").write_text("{}\n", encoding="utf-8")
+    (repo / "src.py").write_text("x = 1\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "init")
+    (repo / ".gitignore").write_text("*.log\r\n", encoding="utf-8", newline="")
+    cli.main(["repo-guard", "local", "CLAUDE.md", "kernels/k[1]/kernel-metadata.json", "../outside", "--dir",
+              str(repo)])
+    out = capsys.readouterr().out
+    assert "CLAUDE.md: added to .gitignore; untracked (1 file(s), still on disk)" in out
+    assert "../outside: not a file of this repository" in out
+    assert (repo / "CLAUDE.md").read_text(encoding="utf-8") == "notes\n"  # Claude still reads and edits it
+    assert git(repo, "ls-files").stdout.split() == ["src.py"]  # the commit takes them off the branch
+    paths = ["CLAUDE.md", "kernels/k[1]/kernel-metadata.json"]
+    assert ignored(repo, paths + ["src.py", "kernels/k1/kernel-metadata.json"]) == set(paths)  # only them
+    raw = (repo / ".gitignore").read_bytes()
+    assert raw.startswith(b"*.log\r\n\r\n" + RG.LOCAL_COMMENT.encode() + b"\r\n/CLAUDE.md\r\n")  # CRLF kept
+    # again, and one more file: one line each, in kgkit's block
+    (repo / ".gitignore").write_bytes(raw + b"# mine\r\n*.tmp\r\n")
+    cli.main(["repo-guard", "local", "CLAUDE.md", "reports/journal.md", "--dir", str(repo)])
+    assert "CLAUDE.md: already ignored" in capsys.readouterr().out
+    text = (repo / ".gitignore").read_text(encoding="utf-8")
+    assert text.count("/CLAUDE.md") == 1
+    assert text.index("/reports/journal.md") < text.index("# mine")
+    assert ignored(repo, ["reports/journal.md"]) == {"reports/journal.md"}
+
+
+def test_claude_session_folders_are_private_details_on_any_machine(helpers):
+    """A scratchpad path committed in a study script (#161): it names the machine's user and is gone tomorrow. The
+    paths are built here so that this file holds none."""
+    sid = "21062a52-7f4d-441f-957c-a368c9084833"
+    project = re.sub(r"[^A-Za-z0-9]", "-", str(helpers / "comp"))  # as Claude Code names a project's folder
+    scan = RG.PrivateScan()
+    linux = "/".join(["", "tmp", "claude-1000", project, sid, "scratchpad", "probe.py"])
+    windows = "\\".join(["C:", "Users", "bob", "AppData", "Local", "Temp", "claude-1001", "C--Users-bob-comp", sid])
+    assert [w for w, _ in scan.find(f"x = 1\nOUT = {linux!r}\n")][-1] == RG.SESSION_WHAT
+    assert any(w == RG.SESSION_WHAT and n == 2 for w, n in scan.find("x\n" + json.dumps(windows)))  # as JSON writes it
+    assert any(w == RG.SESSION_WHAT for w, _ in scan.find(windows))  # as a raw string
+    # the project folder alone (`-<home with dashes>-<repo>`) names the home folder too
+    assert "home folder" in scan.find(project)[0][0]
+    # look-alikes are not
+    assert RG.PrivateScan(helpers={}, homes=[]).find("/".join(["", "tmp", "claude-code-notes"]) + " claude-3 opus") == []

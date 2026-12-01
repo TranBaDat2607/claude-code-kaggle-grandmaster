@@ -116,8 +116,9 @@ What's in the plugin:
     by `adopt`
   - `repo-guard`: what a commit or push would send that must never be public. `init` writes `.gitignore` for
     what is never code (data, outputs, weights, logs, credentials; not the copies and probes `/kg-showcase` cleans
-    up, which snapshots need) and git hooks that refuse credentials and competition data; the PreToolUse hook
-    checks Claude's own `git add`/`commit`/`push` the same way
+    up, which snapshots need) and git hooks that refuse credentials and competition data and warn about files that name you (a helper Kaggle
+    account, your home folder); the PreToolUse hook checks Claude's own `git add`/`commit`/`push` the same way.
+    `repo-guard local <file>` keeps a file on your machine only (`.gitignore` + `git rm --cached`)
 - `templates/`: tabular (GBDTs + linear / kNN / SVM / MLP), image and transformer training, offline inference
   kernel, a notebook cell that reports a session's resources to the pane, workspace CLAUDE.md
 - `evals/`: `claude plugin eval` suite (60 cases)
