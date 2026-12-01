@@ -92,6 +92,16 @@ def test_a_cycle_does_not_loop(led):
     assert set(_leaves(led, s2)) == {a["id"]}
 
 
+def test_a_stack_whose_members_are_not_on_record_is_not_own_work(led):
+    """S6E11: a stack script logged its members under keys of its own (`added`, `pool`); the record is a stack, not
+    a leaf of the team's own work."""
+    by_model = led.log("s1", 0.9, model="stack_cbag", params={"pool": "0023's 108 members", "added": ["x"]})
+    by_tag = led.log("s2", 0.9, model="avg", tags=["blend"], params={"recipe": "equal ranks"})
+    for rec in (by_model, by_tag):
+        leaf = _leaves(led, rec)[rec["id"]]
+        assert leaf["kind"] == "unknown" and "members" in leaf["why"]
+
+
 def test_member_entries_do_not_break_the_other_readers_of_members(led):
     a = led.log("a", 0.8)
     stack = _stack(led, "stack", [a["id"], {"name": "bank_gb", "dataset": "alice/oof-bank"}, {"id": a["id"]}])
@@ -110,6 +120,15 @@ def test_the_command_prints_the_tree_the_leaves_and_what_is_left_to_confirm(led,
     assert "alice/oof-bank" in out and "alice" in out
     assert "own 1" in out and "public 1" in out and "unknown 1" in out
     assert f"kgkit ledger members {stack['id']} --set" in out  # how to record the unknown one
+
+
+def test_a_public_bank_left_to_confirm_is_grouped_by_prefix(led, capsys):
+    cols = {f"bank_m{i}": 0.01 for i in range(40)} | {f"ms_m{i}": 0.01 for i in range(5)} | {"solo": 0.1}
+    stack = led.log("stack", 0.9, model="stack_logreg", params={"weights": cols})
+    cli.main(["ledger", "members", stack["id"]])
+    out = capsys.readouterr().out
+    assert "bank_* (40)" in out and "ms_* (5)" in out and "solo" in out
+    assert "bank_m39" not in out.split("to confirm")[1]  # the groups, not every name
 
 
 def test_the_command_has_a_json_form(led, capsys):

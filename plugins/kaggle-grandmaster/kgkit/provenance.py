@@ -33,6 +33,7 @@ PUBLIC = ("notebook", "dataset", "model", "external")  # other people's publishe
 GROUPS = ("own", "public", "teammate", "competition", "unknown")
 ENTRY_KEYS = (("dataset", "dataset"), ("kernel", "notebook"), ("notebook", "notebook"), ("model", "model"),
               ("competition", "competition"))
+STACK_WORDS = ("stack", "blend", "hedge", "ensemble")  # a record's model or tags that say it is made of others
 TAG_KINDS = ("notebook", "teammate", "external")  # the --source an import tags its record with
 REGISTRY = "inputs.json"
 
@@ -76,6 +77,10 @@ def of_record(rec: dict) -> dict:
     if isinstance(prov, dict) and prov.get("kind") in KINDS:
         return source(prov["kind"], prov.get("ref"), prov.get("owner"), via="record")
     tags = set(rec.get("tags") or ())
+    model = str(rec.get("model") or "").lower()
+    if rec.get("model") == "blend" or tags & set(STACK_WORDS) or any(w in model for w in STACK_WORDS):
+        return source("unknown", via="ledger", why="a blend or stack whose members are not on record "
+                                                    "(params.members): answer for it as a whole with --set")
     for kind in TAG_KINDS:
         if kind in tags:
             return source(kind, via="import tag", why="imported without --from: its owner is not on record")
@@ -287,6 +292,22 @@ def _line(leaf: dict) -> str:
     return f"{leaf['name']}: {leaf['kind']}" + (f" {leaf['ref']}" if leaf.get("ref") else "") + who + tags + why
 
 
+PREFIX = re.compile(r"^([A-Za-z0-9]+[_:.-])")
+
+
+def _grouped(names: list[str], most: int = 12) -> list[str]:
+    """Names sharing a prefix (``bank_``, ``ser:``) three times or more as one glob with its count: a public bank is
+    usually answered by one --set."""
+    groups: dict[str, list[str]] = {}
+    for n in names:
+        m = PREFIX.match(n)
+        groups.setdefault(m.group(1) if m else n, []).append(n)
+    out = []
+    for key, members in groups.items():
+        out += [f"{key}* ({len(members)})"] if len(members) >= 3 and key not in members else members
+    return out[:most] + ([f"... and {len(out) - most} more"] if len(out) > most else [])
+
+
 def format_report(rep: dict) -> str:
     lines = [f"{rep['id']}: {len(rep['leaves'])} leaves"]
 
@@ -307,7 +328,7 @@ def format_report(rep: dict) -> str:
     if pending:
         lines.append(f"to confirm ({len(pending)}): ask the user whose work each is; never guess:")
         for holder in dict.fromkeys(leaf["stack"] or rep["id"] for leaf in pending):
-            names = [leaf["name"] for leaf in pending if (leaf["stack"] or rep["id"]) == holder]
+            names = _grouped([leaf["name"] for leaf in pending if (leaf["stack"] or rep["id"]) == holder])
             lines.append(f"  {', '.join(names)}: kgkit ledger members {holder} --set '<name or glob>=<kind>[:<ref>]'")
         lines.append(f"  kinds: {', '.join(KINDS)}; ref: owner/slug (a teammate: their name)")
     return "\n".join(lines)
