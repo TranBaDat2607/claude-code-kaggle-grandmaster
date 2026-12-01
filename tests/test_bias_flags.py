@@ -77,6 +77,21 @@ def test_a_flagged_blend_or_member_cannot_be_kept_without_a_reason(led):
     assert "checked by hand" in r["decision_note"]
 
 
+def test_a_member_entry_is_flagged_like_a_member_record(led):
+    """#172 with #165 step 3: a stack script that lists a public column as an entry, with no ledger record, records
+    its split and its stop rule beside it, and the column is gated like a record would be."""
+    a = led.log("a", 0.8)
+    stack = led.update(_blend(led, [a])["id"], params={"oof": "nested", "members": [
+        a["id"],
+        {"name": "bank_gb", "dataset": "alice/oof-bank", "folds_hash": "ffff"},
+        {"name": "alex_tabm", "dataset": "alex/oofs", "oof_selection": "scored-fold"},
+        {"name": "probe", "path": "/kaggle/input/x/p.npy", "tags": ["public-lb-fitted"]},
+        {"name": "clean", "dataset": "alice/oof-bank", "folds_hash": "aaaa"}]}, folds_hash="aaaa")
+    assert _codes(led, stack) == sorted([("other-split", "bank_gb"), ("scored-fold-stop", "alex_tabm"),
+                                         ("public-fit", "probe")])
+    assert B.gated(led.get(stack["id"]))
+
+
 def test_a_single_run_is_a_direction_and_is_not_gated(led):
     """Early stopping on the scored fold in a plain run is compared like for like (`selection_note`): the gate is
     for members and finals, where a flagged component inflates what the stack reports."""

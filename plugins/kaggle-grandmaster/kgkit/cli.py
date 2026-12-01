@@ -1414,6 +1414,7 @@ def cmd_ledger(a):
         P.main(led, a)
     elif a.action == "add":
         extra = {"variant": a.variant} if a.variant else {}
+        extra.update(_from_arg(a))
         if _change_arg(a):
             extra["change"] = _change_arg(a)
         extra.update(_vault_pred_arg(a))
@@ -1525,19 +1526,54 @@ def cmd_ledger(a):
         if len(chain) > 2:
             print("\nreverse ablation: re-test removing each marginal KEEP above from the current baseline; "
                   "small gains decided on the same folds can be noise that compounded.")
+    elif a.action == "members":
+        _ledger_members(led, a)
     elif a.action == "import":
         import numpy as np
 
         def arr(spec):
             return np.load(spec) if spec.endswith(".npy") else _col(spec).to_numpy()
 
+        prov = _from_arg(a, a.source)
+        if prov and a.source == "external":  # --from dataset:<ref> tags the record with its kind
+            a.source = prov["provenance"]["kind"]
         y = _truth(a.truth) if a.truth else None
         folds = _col(a.folds).to_numpy() if a.folds else None
         r = led.import_preds(a.args[0], arr(a.args[1]), arr(a.test) if a.test else None, y_true=y, folds=folds,
                              cv=a.cv, notes=a.notes or "", source=a.source, tags=a.tag or (),
-                             **({"track": a.track} if a.track else {}))
+                             **({"track": a.track} if a.track else {}), **prov)
         print(f"logged {r['id']}: CV {r['cv']:.5f}" + (f" +/- {E.fmt_se(r['cv_std'])}" if r.get("cv_std") else "")
               + f" [{a.source}]")
+
+
+def _from_arg(a, default_kind: str | None = None) -> dict:
+    """``--from [KIND:]REF`` as the record's ``provenance`` field (``kgkit.provenance``), or nothing."""
+    if not getattr(a, "from_", None):
+        return {}
+    from . import provenance as P
+
+    try:
+        return {"provenance": P.parse(a.from_, default_kind)}
+    except ValueError as e:
+        raise SystemExit(f"--from {a.from_!r}: {e}") from None
+
+
+def _ledger_members(led, a) -> None:
+    """`ledger members <id> [--set NAME=KIND[:REF] ...] [--json]`: the leaves of a blend or a stack with whose work
+    each is (kgkit.provenance); --set records the answers first."""
+    from . import provenance as P
+
+    rec = led.get(a.args[0])
+    if a.set:
+        try:
+            done = P.set_answers(led, rec["id"], a.set)
+        except ValueError as e:
+            raise SystemExit(str(e)) from None
+        if not a.json:
+            print("recorded: " + "; ".join(done) + "\n")
+        rec = led.get(rec["id"])
+    rep = P.report(rec, led.records(), led.root)
+    print(json.dumps(rep, indent=1) if a.json else P.format_report(rep))
 
 
 def _ledger_phase(led, a) -> None:
@@ -3434,6 +3470,10 @@ def cmd_datasets(a):
     from . import datasets as DS
 
     res = DS.pull(a.dataset, a.dest, files=a.files, per_file=a.per_file, force=a.force, unzip=not a.no_unzip)
+    if res["mode"] == "whole" or res["files"]:
+        from . import provenance as P
+
+        P.remember_input(a.dest, "dataset", a.dataset)
     if res["mode"] == "whole":
         print(f"downloaded {a.dataset} -> {res['dest']}")
         return
@@ -3737,7 +3777,11 @@ _LEDGER_OPTIONS = [
     ("--metric", dict(help="kgkit metric name or alias (default: competition.json)")),
     ("--test", dict(help="test predictions (.npy or FILE:COLUMN)")),
     ("--cv", dict(type=float, help="reported CV when no --truth is given")),
-    ("--source", dict(default="external", help="teammate | notebook | external")),
+    ("--source", dict(default="external", help="teammate | notebook | dataset | model | external")),
+    ("--from", dict(dest="from_", metavar="[KIND:]REF",
+                    help="whose work it is, for `ledger members` and the showcase's credits: KIND:owner/slug "
+                         "(notebook:alice/x, dataset:alice/oof-bank, model:alice/m/pytorch/v/1, teammate:<name>); "
+                         "import: a bare REF is of the source kind the import names")),
     ("--notes", dict(help="free text (add: appended to the notes words)")),
     ("--tag", dict(action="append", help="tag the record; repeatable. lb-blend: blended with public files (K-fold: "
                                          "its CV is borrowed, kept out of best CV and the CV-LB correlation; "
@@ -3787,6 +3831,11 @@ _LEDGER_OPTIONS = [
     ("--plot", dict(metavar="DIR", help="predictiveness: also write public_vs_private.png, private_over_time.png, "
                                         "cv_vs_private.png and cv_gain_vs_private_gain.png to DIR (needs matplotlib)")),
     ("--mermaid", dict(action="store_true", help="dag: print a Mermaid flowchart instead of the tree")),
+    ("--json", dict(action="store_true", help="members: print the tree, the leaves and the summary as JSON")),
+    ("--set", dict(action="append", metavar="NAME=KIND[:REF]",
+                   help="members: record whose work a member is (a name or a glob of the stack's members; KIND one of "
+                        "own, notebook, dataset, model, teammate, competition, external, unknown; REF owner/slug, a "
+                        "teammate's name); repeatable")),
     ("--change", dict(help="the one change this run tests, in words (e.g. 'OOF target encoding of city')")),
     ("--change-kind", dict(choices=list(_dag.KINDS),
                            help="what kind of change it is: " + ", ".join(_dag.LEAK_PRONE) + " are leak-prone and "
@@ -3811,7 +3860,7 @@ _LEDGER_ACTIONS = {
                                                "with public files)"),
                                   ("notes", "*", "free text")],
             "--parent --track --tag --variant --notes --pred --vault-pred --units --units-agg --units-param --sub "
-            "--change --change-kind " + _PAIRED),
+            "--change --change-kind --from " + _PAIRED),
     "change": ("set what a logged run changed: its summary (the words) and --change-kind; left out, each keeps its "
                "value", [_EXP, ("summary", "*", "the change, in words")], "--change-kind"),
     "tag": ("add tags to a record, or remove them (--remove): mark a logged file public-lb-fitted or public-tuned",
@@ -3845,9 +3894,12 @@ _LEDGER_ACTIONS = {
     "dag": ("the experiment graph: each record under the run it was compared with, blends with their members, and "
             "each node's audit (kgkit.dag); with a record: its path to the root, its siblings and its children",
             [("exp_id", "?", "a record (default: the whole ledger)")], "--mermaid"),
+    "members": ("a blend or a stack resolved, recursively, to its leaves: for each, whose work it is (own record, "
+                "notebook, dataset, model, teammate) and its owner, from the ledger, the stack's member entries and "
+                "the inputs the project mounts; what is unknown is listed to confirm", [_EXP], "--set --json"),
     "import": ("import predictions made elsewhere (teammate, public notebook)",
                [("name", None, "experiment name"), ("oof", None, "OOF predictions: .npy or FILE:COLUMN")],
-               "--test --truth --folds --cv --notes --source --track --tag"),
+               "--test --truth --folds --cv --notes --source --from --track --tag"),
 }
 
 _EXP_OPTIONS = [*_LEDGER_OPTIONS,

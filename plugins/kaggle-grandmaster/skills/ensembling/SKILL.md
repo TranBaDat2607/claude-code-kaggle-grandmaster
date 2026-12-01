@@ -92,8 +92,8 @@ score, you're overfitting the blend — use fewer models, simpler weights, or pl
   weight. With hundreds of logged experiments, keep the library: prune duplicates and let a stack +
   honest scoring choose. Either way, save OOF + test predictions for *every* experiment, including
   failed ones. A model that loses alone can still add to the blend.
-- Teammates' and public notebooks' predictions join through `kgkit ledger import` (CV recomputed on
-  the shared folds); see `competition-strategy` for the merge protocol. Top public notebooks are often
+- Teammates' and public notebooks' predictions join through `kgkit ledger import --from <owner/slug>` (CV
+  recomputed on the shared folds; `--from` records whose work it is); see `competition-strategy` for the merge protocol. Top public notebooks are often
   re-blends of the same two or three sources: `kgkit kernels lineage` groups them by shared parent, and
   one family counts as one candidate until OOF correlation says otherwise.
 - Audit public OOF files before stacking them. A notebook that early-stops (or picks its epoch, iteration count
@@ -102,7 +102,10 @@ score, you're overfitting the blend — use fewer models, simpler weights, or pl
   `eval_set` or validation split that is also the predicted fold is the sign. Re-train such a member with
   early stopping on an inner split, or keep it out of the stack. The plugin's templates select off the scored
   fold and record it (`oof_selection` in the ledger); a member logged with `scored-fold` has the same problem.
-- Keep the blend reproducible: the ledger entry records weights and member experiment ids.
+- Keep the blend reproducible: the ledger entry records weights and member experiment ids. A stack script of
+  your own logs `params.members`: ledger ids, and for a column with no record an entry `{"name", "path",
+  "dataset" | "kernel" | "model": "<owner/slug>", "folds_hash", "oof_selection"}`. The bias gates check the
+  entry like a record, and `kgkit ledger members <id>` credits it (`/kg-showcase`).
 - For code competitions, account for inference time of every member; drop the members with the
   worst (Δscore / runtime) ratio first.
 - Retrain-on-full-data models have no OOF: assign them the weights learned for their CV twins.

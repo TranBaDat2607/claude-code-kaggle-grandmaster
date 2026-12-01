@@ -11,7 +11,8 @@ gained on CV and lost on private, 6 of 6. So a member or a final is checked for 
 * ``in-sample-stack``: stack weights fitted on the OOF they report (``kgkit blend`` without ``--folds``).
 
 The flags are derived from fields the records already carry (``folds_hash``, ``oof_selection``, the training
-params, tags, a blend's ``params.oof``), so they never go stale. A plain run is a *direction* and is not gated: its
+params, tags, a blend's ``params.oof``), so they never go stale. A stack's member with no ledger record (a public
+column a stack script reads) is checked on the same fields of its entry in ``params.members`` (``kgkit.provenance``). A plain run is a *direction* and is not gated: its
 early stopping is compared like for like (``experiment.selection_note``). Standard library only.
 """
 
@@ -59,7 +60,9 @@ def flags(rec: dict, recs: list[dict]) -> list[dict]:
             return
         seen.add(node.get("id"))
         out.extend({"code": c, "member": node.get("id"), "why": w} for c, w in _own(node))
-        members = [by_id[m] for m in E.resolve_members(node, recs) if m in by_id]
+        entries = E.member_entries(node)  # a column with no record: its entry carries the same fields (#172)
+        members = [by_id[m] if m in by_id else {**entries[m], "id": m}
+                   for m in E.resolve_members(node, recs) if m in by_id or m in entries]
         hashes = Counter(m.get("folds_hash") for m in members if m.get("folds_hash"))
         ref = node.get("folds_hash") or (hashes.most_common(1)[0][0] if hashes else None)
         for m in members:

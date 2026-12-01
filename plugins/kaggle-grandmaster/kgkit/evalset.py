@@ -399,13 +399,30 @@ def base_for(rec: dict, recs: list[dict]) -> dict | None:
     return accepted_baseline(recs) if track == MAIN else accepted_baseline(recs, track)
 
 
+def member_ref(m) -> str:
+    """How a member is named: a ledger id or a name, or an entry ``{id|name|path, ...}`` a stack script wrote for a
+    column that has no ledger record (its source and fold split beside it: ``kgkit.provenance``)."""
+    if isinstance(m, dict):
+        return str(m.get("id") or m.get("name") or m.get("path") or "")
+    return str(m)
+
+
+def member_entries(rec: dict) -> dict[str, dict]:
+    """A stack's member entries (``params.members`` items that are dicts), by :func:`member_ref`."""
+    members = (rec.get("params") or {}).get("members")
+    return {member_ref(m): m for m in members if isinstance(m, dict)} if isinstance(members, list) else {}
+
+
 def resolve_members(rec: dict, recs: list[dict]) -> list[str]:
     """The ledger ids a blend record was made of (``params.members``, else its weights' keys). Blends logged before
-    the ids were stored name their members as typed (``1``, ``0001``, a name): matched to the ids here."""
+    the ids were stored name their members as typed (``1``, ``0001``, a name): matched to the ids here. A member
+    no record holds (a public column, a file) is returned as named."""
     params = rec.get("params") or {}
     ids = [r.get("id") for r in recs]
     out = []
-    for ref in (str(m) for m in (params.get("members") or params.get("weights") or ())):
+    for ref in (member_ref(m) for m in (params.get("members") or params.get("weights") or ())):
+        if not ref:
+            continue
         hit = next((i for i in ids if i == ref), None) or next(
             (i for i in ids if ref.isdigit() and str(i).split("_")[0] == ref.zfill(4)), None) or next(
             (r.get("id") for r in recs if r.get("name") == ref), None)

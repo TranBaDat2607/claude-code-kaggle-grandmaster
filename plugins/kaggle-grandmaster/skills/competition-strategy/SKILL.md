@@ -50,7 +50,7 @@ A shake-up-heavy competition is fine for a team medal hedge and wrong for a plan
    notebooks by the public score on record (not by the score in their titles, which is self-reported); read
    `REVIEW.md` for their CV schemes and external inputs; skim discussion threads by votes.
 2. Build your folds first. Re-run the best public pipelines on *your* folds and import their OOFs
-   (`kgkit ledger import --source notebook`); public LB numbers are not your CV.
+   (`kgkit ledger import --source notebook --from <owner/slug>`); public LB numbers are not your CV.
 3. Spend the time on what public notebooks lack: diversity (a different model family), a better CV,
    and error analysis. Do not fork the most-forked notebook; its LB is saturated and its errors are shared by
    hundreds of teams.

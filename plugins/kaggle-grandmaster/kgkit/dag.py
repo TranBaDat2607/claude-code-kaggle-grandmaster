@@ -143,7 +143,11 @@ def _blend_refs(rec: dict) -> list[str]:
     members = params.get("members")
     if not members and isinstance(params.get("weights"), dict):
         members = list(params["weights"])
-    return [str(m) for m in members] if isinstance(members, (list, tuple)) else []
+    if not isinstance(members, (list, tuple)):
+        return []
+    from . import evalset as E
+
+    return [r for r in (E.member_ref(m) for m in members) if r]
 
 
 @dataclass
