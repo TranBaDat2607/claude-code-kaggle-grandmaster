@@ -25,5 +25,11 @@
   "license": "MIT",
   "homepage": "https://github.com/TranBaDat2607/claude-code-kaggle-grandmaster",
   "repository": "https://github.com/TranBaDat2607/claude-code-kaggle-grandmaster",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "engines": {
+    "claude-code": ">=2.1.333"
+  },
+  "network": {
+    "hosts": ["www.kaggle.com", "api.kaggle.com", "storage.googleapis.com", "api.github.com"]
+  }
 }
