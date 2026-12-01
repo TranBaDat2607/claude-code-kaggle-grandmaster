@@ -200,19 +200,21 @@ def test_a_check_needs_vault_predictions_of_this_vault(sealed):
 
 def test_the_vault_rule_lets_noise_through_rarely_and_real_gains_often():
     """A pipeline picked as the best of many seed-only variants on the folds has no real gain: the vault, which it
-    never saw, passes it about as rarely as one-sided z >= 2 allows (~2%). A real gain passes almost always."""
+    never saw, passes it about as rarely as one-sided z >= 2 allows (~2%). A real gain passes almost always.
+    1000 rows take the influence-function path (compare.CLT_MIN_UNITS): smaller vaults bootstrap the same z, which
+    made this test take 100 s."""
     rng = np.random.default_rng(0)
-    n, trials = 400, 120
+    n, trials = 1000, 400
     noise_pass = real_pass = 0
     for _ in range(trials):
         y = rng.integers(0, 2, n)
-        base = y * 0.8 + rng.normal(0, 1, n)
-        lucky = base + rng.normal(0, 0.3, n)  # the same model, another seed: no gain on unseen rows
-        better = y * 1.6 + rng.normal(0, 1, n)
+        model = y * 0.8 + rng.normal(0, 1, n)
+        base, lucky = (model + rng.normal(0, 0.3, n) for _ in range(2))  # one model, two seeds: no gain on new rows
+        better = y * 1.2 + rng.normal(0, 1, n)
         noise_pass += V.judge(y, lucky, base, None, "auc", True)
         real_pass += V.judge(y, better, base, None, "auc", True)
-    assert noise_pass / trials < 0.07
-    assert real_pass / trials > 0.9
+    assert 0 < noise_pass / trials < 0.05
+    assert real_pass / trials > 0.95
 
 
 def test_a_candidate_worse_than_the_baseline_fails():

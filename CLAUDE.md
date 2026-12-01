@@ -6,7 +6,8 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
 ## Commands
 - Tests: `python -m pytest tests -q -n auto` (in parallel with pytest-xdist, from `requirements-dev.txt`: about 3 min
   instead of 7 on 12 cores; drop `-n auto` for one process; template tests need torch/timm/transformers; LightGBM
-  test is skipped if absent)
+  test is skipped if absent). CI runs it in shards per OS and Python (`--shard I/N`, `tests/conftest.py`; 3 on Linux, 4 on Windows), balanced
+  by `tests/durations.json`: refresh it with `--store-durations` on a full run after tests get much slower or faster
 - Lint: `ruff check .` (rules in `ruff.toml`: bugs, not style; no formatter; the `lint` CI job)
 - Validate manifests/skills/agents: `claude plugin validate plugins/kaggle-grandmaster`
 - Install path (marketplace install into a temp project, own Claude config dir; the `install` CI job runs it on
