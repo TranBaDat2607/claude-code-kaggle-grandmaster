@@ -1008,19 +1008,60 @@ def _cached_tie(c: dict) -> str:
     return out
 
 
-def _finals_line(st: S.CompetitionState, c: dict | None) -> str:
+def _utc_time(s) -> dt.datetime | None:
+    """A UTC time as kgkit writes one: ``2026-11-30T05:10:00Z`` (standing.json, the submissions log) or
+    ``2026-11-30 05:10 UTC`` (``final_picks_confirmed``); None for anything else."""
+    for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%d %H:%M UTC"):
+        try:
+            return dt.datetime.strptime(str(s or ""), fmt).replace(tzinfo=dt.timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def _hm(t: dt.datetime) -> str:
+    return t.strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _stale_finals(root, st: S.CompetitionState, c: dict, read: dt.datetime) -> str:
+    """What happened after ``standing.json`` read the finals and may have changed them: a later read of a different
+    selection by ``kgkit final``, or a later submission made before the deadline (it may have been selected, or
+    changed Kaggle's auto-selection pool; a late one cannot be a final). Empty when nothing did."""
+    shown = {str(x) for x in (c.get("selected") or c.get("auto") or ())}
+    picks = [str(p) for p in st.final_picks or ()]
+    confirmed = _utc_time(st.final_picks_confirmed) if picks else None
+    if confirmed and confirmed > read and set(picks) != shown:
+        return f"Kaggle's selection as `kgkit final` read it at {_hm(confirmed)}"
+    day = S.deadline_date(st)
+    end = (dt.datetime.combine(day, dt.time(), tzinfo=dt.timezone.utc) + dt.timedelta(days=1)) if day else None
+    later = [t for r in S.submission_records(root) if isinstance(r, dict) and r.get("status") != "failed"
+             and (t := _utc_time(r.get("time_utc"))) and t > read and (end is None or t < end)]
+    return f"a submission at {_hm(max(later))}" if later else ""
+
+
+def _finals_line(root, st: S.CompetitionState, c: dict | None) -> str:
+    """The finals after the deadline, with what read them and when: the cached standing unless something after it
+    may have changed them (then stale), else the selection ``kgkit final`` last confirmed. Never the intended picks
+    or the set ``kgkit final pick`` recommended: neither is Kaggle's selection."""
     if c is not None:
+        read = _utc_time(c.get("at"))
+        by = c.get("by") if c.get("by") in ("final", "standing") else "final"
+        src = f"read {_hm(read)} by `kgkit {by}`" if read else f"read by `kgkit {by}`, time unknown"
+        stale = _stale_finals(root, st, c, read) if read else ""
+        if stale:
+            return (f"Finals: stale: the cached standing ({src}) predates {stale}: run `python -m kgkit final` for "
+                    "the finals Kaggle has.")
         sel = [str(x) for x in c.get("selected") or ()]
         if sel:
-            return f"Finals: {len(sel)} of {c.get('n') or _picks(st)} selected on Kaggle: {', '.join(sel)}."
+            return f"Finals: {len(sel)} of {c.get('n') or _picks(st)} selected on Kaggle ({src}): {', '.join(sel)}."
         auto = [str(x) for x in c.get("auto") or ()]
         if not auto:
-            return "Finals: none were selected, and Kaggle listed no public score to auto-select from."
-        return (f"Finals: none were selected, so Kaggle auto-selected from {', '.join(auto)}"
+            return f"Finals: none were selected ({src}), and Kaggle listed no public score to auto-select from."
+        return (f"Finals: none were selected ({src}), so Kaggle auto-selected from {', '.join(auto)}"
                 + (" (tied at the cut: the API can't tell which it took)." if c.get("tied") else "."))
     picks = [str(p) for p in st.final_picks or ()]
     if picks and st.final_picks_confirmed:
-        return (f"Finals: {', '.join(picks)} selected on Kaggle (checked {st.final_picks_confirmed}): "
+        return (f"Finals: {', '.join(picks)} selected on Kaggle (read {st.final_picks_confirmed} by `kgkit final`): "
                 "`python -m kgkit final` reports how they did.")
     return ("Finals: not checked since the deadline: `python -m kgkit final` says what was selected, or what Kaggle "
             "auto-selected.")
@@ -1054,12 +1095,13 @@ def _lessons_line(slug: str) -> str:
 
 def ended_lines(root, st: S.CompetitionState) -> list[str]:
     """The session brief after the deadline: what is left to do now that the CV, submission and GPU checks no longer
-    matter. The standing and finals come from the last ``kgkit final`` (``standing.json``); the post-mortem, the repo
+    matter. The standing and finals come from the last ``kgkit final`` or ``kgkit standing`` (``standing.json``,
+    stale once a later read or submission may have changed the finals); the post-mortem, the repo
     audit and the lessons from the files those steps write. No network. Never raises."""
     root = Path(root)
     out = ["After the competition (the CV, submission and GPU checks are off):"]
     c = load_standing(root, st.slug)
-    for build in (lambda: _standing_line(c), lambda: _finals_line(st, c),
+    for build in (lambda: _standing_line(c), lambda: _finals_line(root, st, c),
                   lambda: "Post-mortem: reports/postmortem.md " + ("written." if (root / POSTMORTEM).is_file() else
                                                                    "not written yet: run /kg-postmortem."),
                   lambda: _repo_line(root), lambda: _lessons_line(st.slug)):
