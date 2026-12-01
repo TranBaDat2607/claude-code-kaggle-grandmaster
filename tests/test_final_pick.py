@@ -200,6 +200,45 @@ def test_final_pick_skips_where_rows_mean_nothing(tmp_path, monkeypatch, capsys,
     assert FN.load_pick(tmp_path, "demo") is None
 
 
+def _family_history(ws, public_gains):
+    """Two earlier avg_blend runs compared with 0001, discarded, with their public scores: their CV gains were +0.001
+    and +0.002, their public gains ``public_gains``. 0002_twin, a candidate, is an avg_blend too."""
+    led = Ledger(ws)
+    led.update("0002", model="avg_blend")
+    cv0 = led.get("0001")["cv"]
+    led.attach_lb("0001", 0.85)
+    for i, (dc, dp) in enumerate(zip((0.001, 0.002), public_gains)):
+        led.log(f"hedge{i}", cv0 + dc, model="avg_blend", parent="0001", decision="discard")
+        led.attach_lb(f"hedge{i}", 0.85 + dp)
+
+
+def test_final_pick_warns_of_a_family_whose_cv_gains_never_held_on_public(tmp_path, monkeypatch, capsys):
+    """#163: a candidate of a family whose comparisons gained in CV and never on public: the CV the pick ranks it by
+    may not be real (a leaky member, a step fitted on the OOF)."""
+    ws = _workspace(tmp_path, monkeypatch)
+    _family_history(ws, (-0.001, -0.002))
+    capsys.readouterr()
+    cli.main(["final", "pick", "0001", "0002", "0003", "--draws", "500"])
+    out = capsys.readouterr().out
+    assert ("WARNING: avg_blend (0002_twin): in 2 comparisons of a run with its parent, both with a public score, "
+            "the CV gain never held on public (CV +0.00100..+0.00200, public -0.00200..-0.00100): read what the "
+            "family changed before picking it.") in out
+
+
+def test_no_family_warning_when_the_gains_held_or_are_too_few():
+    def recs(public_gains):
+        base = {"id": "0001_a", "cv": 0.80, "lb_public": 0.85, "model": "gbm"}
+        kids = [{"id": f"000{i + 2}_h{i}", "cv": 0.80 + 0.001 * (i + 1), "lb_public": 0.85 + dp, "parent": "0001_a",
+                 "model": "avg_blend"} for i, dp in enumerate(public_gains)]
+        return [base, *kids]
+    for gains in [(0.001, -0.002), (-0.001,), (0.0, 0.0)]:  # one held; one comparison only; no public change
+        r = recs(gains)
+        assert FP.family_warnings(r[-1:], r, holdout=False, greater=True) == [], gains
+    r = recs((-0.001, -0.002))
+    assert len(FP.family_warnings(r[-1:], r, holdout=False, greater=True)) == 1
+    assert FP.family_warnings(r[:1], r, holdout=False, greater=True) == []  # gbm has no comparisons
+
+
 def test_an_unknown_record_is_named(tmp_path, monkeypatch):
     _workspace(tmp_path, monkeypatch)
     with pytest.raises(SystemExit, match="'nope' not found"):

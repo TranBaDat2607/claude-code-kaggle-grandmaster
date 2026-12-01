@@ -33,8 +33,10 @@ from pathlib import Path
 import numpy as np
 
 from . import compare as C
+from . import dag as D
 from . import evalset as E
 from . import finals as FN
+from . import lineage as L
 from . import metrics as M
 from . import state as S
 from . import vault as V
@@ -102,6 +104,32 @@ def pool(st: S.CompetitionState, recs: list[dict], gate: dict | None, key: str |
         out = ranked[:MAX_CANDIDATES]
         excluded += [(r["id"], f"beyond the {MAX_CANDIDATES} best scores") for r in ranked[MAX_CANDIDATES:]]
     return out, excluded
+
+
+def family_warnings(cands: list[dict], recs: list[dict], holdout: bool, greater: bool) -> list[str]:
+    """A warning per family (``lineage.family``) of the candidates whose comparisons (a run against its parent, both
+    with a public score) gained in validation score and never on public, over two comparisons or more (#163: 50/50
+    hedges with a leaky public stack gained in CV every time and lost on private; on public, when the public set
+    disagrees as well, this is the warning before the deadline). Comparisons with no public change are not counted
+    against the family."""
+    val = "holdout" if holdout else "CV"
+    pairs = L.pairs(recs, D.Graph(recs, []), holdout)
+    fams: dict[str, list[str]] = {}
+    for c in cands:
+        if (f := L.family(c)) is not None:
+            fams.setdefault(f, []).append(c["id"])
+    out = []
+    for fam, ids in fams.items():
+        pts = [(L.gain(a, b, "cv", greater), L.gain(a, b, "lb_public", greater)) for a, b in pairs
+               if L.family(a) == fam]
+        pts = [(c, p) for c, p in pts if c is not None and p is not None]
+        both = [(c, p) for c, p in pts if c and p]
+        if len(both) < 2 or any((c > 0) == (p > 0) for c, p in both):
+            continue
+        out.append(f"WARNING: {fam} ({', '.join(ids)}): in {len(pts)} comparisons of a run with its parent, both with "
+                   f"a public score, the {val} gain never held on public ({val} {L.span([c for c, _ in pts])}, public "
+                   f"{L.span([p for _, p in pts])}): read what the family changed before picking it.")
+    return out
 
 
 def shared_rows(preds: dict[str, np.ndarray]) -> tuple[np.ndarray, list[str]]:

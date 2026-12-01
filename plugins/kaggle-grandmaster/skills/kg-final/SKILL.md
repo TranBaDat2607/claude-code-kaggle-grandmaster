@@ -48,6 +48,8 @@ Follow the `final-submission-selection` skill.
    k finals by the expected *best* score, with each set's correlation and its gain over the top k by CV. Report
    the recommended set, the records it left out and why, and its caveats (time shift, an assumed private size).
    When it says the sets are within its error, say so: the choice is then a judgement call, not a measured gain.
+   When it warns that a family's CV gains never held on public, read what that family changed (a leaky member, a
+   step fitted on the OOF) before picking from it, and report the warning.
    Then recommend pick 1 (best honest CV) and pick 2 (credible hedge on a different risk axis), with a
    short argument for each and what scenario each protects against. An LB-only blend can only be the hedge;
    a public-LB-fitted file cannot be either. A public-tuned file is not a hedge: if one is proposed, put the
