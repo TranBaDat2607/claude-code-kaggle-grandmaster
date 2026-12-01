@@ -253,3 +253,14 @@ def test_kernels_inputs_download_remembers_each_input_it_fetched(led, monkeypatc
     K.download_inputs(items, led.root, led.root / "ref", 10 ** 9)
     reg = {e["local"]: e["ref"] for e in P.registry(led.root) if e.get("local")}
     assert reg == {"data/ext/oof-bank": "alice/oof-bank", "data/ext/compact-lm": "bob/compact-lm"}
+
+
+def test_provenance_is_standard_library_only(plugin_root):
+    """bias reads member entries the same way, and hooks import bias: no numpy, no pandas."""
+    import ast
+    import sys
+
+    tree = ast.parse((plugin_root / "kgkit" / "provenance.py").read_text(encoding="utf-8"))
+    mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    mods |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.level == 0}
+    assert mods <= set(sys.stdlib_module_names) | {"__future__"}, mods

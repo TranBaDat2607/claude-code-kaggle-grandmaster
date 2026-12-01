@@ -53,14 +53,10 @@ visibility. Never rewrite history, force-push or change visibility without their
 - `kgkit ledger sync-lb`, then `kgkit ledger predictiveness --plot reports/figures`: every score on
   record, the figures (refreshed where `/kg-postmortem` put them), and what predicted private. If `reports/postmortem.md` does not exist, also do
   `/kg-postmortem`'s steps 4–5 for "what the winners did".
-- Own work vs public work. Sources:
-  - The ledger (`kgkit ledger list -n 500`): records tagged `lb-only` or `lb-blend`, or imported with
-    `--source notebook`, hold other people's work.
-  - `ref/*/REVIEW.md`: public notebooks studied with `kgkit kernels pull`, with their authors.
-  - The final notebook's `kernel-metadata.json`: `dataset_sources`, `kernel_sources` and `model_sources` list
-    every input it attaches, so every author to credit.
-
-  Show the user the split and have them confirm it. Never guess who wrote what.
+- Own work vs public work: `kgkit ledger members <final>` for each final resolves its blends and stacks
+  to their leaves, each with its source (own, notebook, dataset, model, teammate) and owner. Ask the user about
+  every leaf it lists to confirm (`ref/*/REVIEW.md` names the authors of the notebooks studied) and record
+  each answer with the `--set` line it prints. Show the user the split. Never guess who wrote what.
 - Quote scores, ranks and dates from this output. Never retype them from memory or older docs.
 
 ## 2. Freeze the workbench
