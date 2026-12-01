@@ -51,7 +51,7 @@ visibility. Never rewrite history, force-push or change visibility without their
 - `kgkit final`: rank, number of teams, top %, the medal zone (computed from Kaggle's table, say so),
   the winning score, the finals (or the pool Kaggle picked from when none was selected) and their private scores.
 - `kgkit ledger sync-lb`, then `kgkit ledger predictiveness --plot reports/figures`: every score on
-  record, the figures (the folder `/kg-postmortem` plots into: one copy, refreshed), and what predicted private. If `reports/postmortem.md` does not exist, also do
+  record, the figures (refreshed where `/kg-postmortem` put them), and what predicted private. If `reports/postmortem.md` does not exist, also do
   `/kg-postmortem`'s steps 4–5 for "what the winners did".
 - Own work vs public work. Sources:
   - The ledger (`kgkit ledger list -n 500`): records tagged `lb-only` or `lb-blend`, or imported with
@@ -120,7 +120,7 @@ for each, as a table grouped by folder:
 - **remove**: copies of scripts (`train_v2.py`), one-off probes, scratch notebooks. Their code stays reachable: the
   journey's links point at the commits and snapshots that ran them, and `<slug>-workbench` has the whole tree.
 - **untrack** (`git rm --cached`, then ignore): logs, `.kaggle-gm/remote/` and `.kaggle-gm/build/`, generated
-  files, a `.kaggle-gm/audit.json` an older kgkit committed, anything the audit flags.
+  files, a `.kaggle-gm/audit.json` an older kgkit left, anything the audit flags.
 - **rewrite**: what `kgkit audit-repo` lists as PRIVATE in HEAD (helper account names or ids, home or Claude
   session paths): the alias (`acc2`), a relative path, or `kgkit repo-guard local <file>`. History and `refs/kg/*`
   keep the old text (step 11).
@@ -145,7 +145,7 @@ were read.
 - Competition data is never ours to license or publish (step 11 checks the repo).
 
 ## 8. Figures
-`ledger predictiveness --plot reports/figures` (step 1) writes `public_vs_private.png`, `private_over_time.png`,
+`ledger predictiveness --plot reports/figures` writes `public_vs_private.png`, `private_over_time.png`,
 `cv_vs_private.png` and, with decisions on record, `cv_gain_vs_private_gain.png` (it needs matplotlib, and says so if
 it is missing). Put one in the README and the score over
 time in `journey/README.md`, with alt text that states what it shows ("private 0.015 below public for every
