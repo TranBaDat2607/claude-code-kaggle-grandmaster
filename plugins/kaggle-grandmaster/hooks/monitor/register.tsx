@@ -22,11 +22,11 @@ import {
   type Cli,
   type Paths,
   type Reading,
-  type Registry,
   accountEnv,
   accountsBrief,
   accountsOf,
   copyToken,
+  editRegistry,
   entryFor,
   failure,
   findCli,
@@ -37,7 +37,6 @@ import {
   quota as fetchQuota,
   readTokenInput,
   removeFile,
-  saveRegistry,
   sessionOutputs,
   submissions as fetchSubmissions,
   tilde,
@@ -153,7 +152,6 @@ const statusColor = (s: string) =>
 let platform: Platform = 'other'
 let P: Paths | undefined
 let cli: Cli | undefined
-let reg: Registry = { entries: {}, exists: false }
 let accounts: Account[] = []
 let active: string | undefined
 let isSwitched = false
@@ -220,10 +218,14 @@ async function say($: EngineInterface, text: string, isError = false) {
   await update($, noteA, () => ({ text, isError }))
 }
 
+/** Whether the CLI's own token file exists: the `main` account when no registry lists accounts. */
+async function hasDefaultToken($: EngineInterface, paths_: Paths): Promise<boolean> {
+  return $.fs.exists(paths_.defaultToken).catch(() => false)
+}
+
 async function reloadAccounts($: EngineInterface) {
   if (!P) return
-  reg = await loadRegistry($, P)
-  accounts = accountsOf(reg, P, await $.fs.exists(P.defaultToken).catch(() => false))
+  accounts = accountsOf(await loadRegistry($, P), P, await hasDefaultToken($, P))
   if (active && !activeAccount()) active = undefined
   await publishAccounts($)
 }
@@ -723,12 +725,13 @@ async function addAccount($: EngineInterface) {
     check = dst
   }
   const account: Account = { alias, user, tokenPath: check }
-  if (!reg.exists) {
-    for (const a of accounts) reg.entries[a.alias] = entryFor(a, paths_)
-    reg.exists = true
+  const saved = await editRegistry($, paths_, await hasDefaultToken($, paths_), entries => {
+    entries[alias] = entryFor(account, paths_, entries[alias])
+  })
+  if (typeof saved === 'string') {
+    await say($, `${alias} was not saved: ${saved} Its token is in ${tilde(check, paths_)}.`, true)
+    return
   }
-  reg.entries[alias] = entryFor(account, paths_, reg.entries[alias])
-  await saveRegistry($, paths_, reg)
   await reloadAccounts($)
   formAlias = ''
   formGen++
@@ -748,12 +751,13 @@ async function removeAccount($: EngineInterface, alias: string) {
   }
   await update($, confirmA, () => '')
   const a = accounts.find(x => x.alias === alias)
-  if (!reg.exists) {
-    for (const x of accounts) reg.entries[x.alias] = entryFor(x, P)
-    reg.exists = true
+  const saved = await editRegistry($, P, await hasDefaultToken($, P), entries => {
+    delete entries[alias]
+  })
+  if (typeof saved === 'string') {
+    await say($, `${alias} was not removed: ${saved}`, true)
+    return
   }
-  delete reg.entries[alias]
-  await saveRegistry($, P, reg)
   await reloadAccounts($)
   await update($, quotasA, q => Object.fromEntries(Object.entries(q).filter(([k]) => k !== alias)))
   await update($, kernelsA, k => Object.fromEntries(Object.entries(k).filter(([x]) => x !== alias)))

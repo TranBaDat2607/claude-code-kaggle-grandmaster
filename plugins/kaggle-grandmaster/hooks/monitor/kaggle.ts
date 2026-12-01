@@ -393,19 +393,9 @@ export async function whoami($: EngineInterface, cli: Cli, tokenPath: string): P
 export type Registry = { entries: Record<string, Record<string, unknown>>; exists: boolean }
 
 export async function loadRegistry($: EngineInterface, P: Paths): Promise<Registry> {
-  try {
-    const v = JSON.parse(await $.fs.read(P.registry)) as unknown
-    if (v && typeof v === 'object' && !Array.isArray(v)) {
-      const entries: Record<string, Record<string, unknown>> = {}
-      for (const [k, e] of Object.entries(v as Record<string, unknown>)) {
-        if (e && typeof e === 'object' && !Array.isArray(e)) entries[k] = e as Record<string, unknown>
-      }
-      return { entries, exists: true }
-    }
-  } catch {
-    // absent or unreadable: the default token alone
-  }
-  return { entries: {}, exists: false }
+  const entries = await registryEntries($, P)
+  // absent or unreadable: the default token alone
+  return typeof entries === 'string' ? { entries: {}, exists: false } : { entries, exists: true }
 }
 
 export function accountsOf(reg: Registry, P: Paths, hasDefault: boolean): Account[] {
@@ -418,8 +408,66 @@ export function accountsOf(reg: Registry, P: Paths, hasDefault: boolean): Accoun
   return out
 }
 
-export async function saveRegistry($: EngineInterface, P: Paths, reg: Registry): Promise<void> {
-  await $.fs.write(P.registry, `${JSON.stringify(reg.entries, null, 2)}\n`)
+/** How often a registry edit reads the file again after another writer got there between its read and its write. */
+export const REGISTRY_TRIES = 3
+
+/**
+ * Applies `change` to the registry as the file stands now and writes it only while it still stands so
+ * (`ifVersion`), reading it again when another session's pane wrote it in between: one alias added or
+ * removed here never undoes an edit made elsewhere. A file not there yet is created only while it is
+ * still absent, holding the default account (when its token exists) beside the change. A file that is
+ * not a JSON object (half written, or broken by hand) is read again, and in the end left as it is.
+ * @returns the registry written, or why nothing was
+ */
+export async function editRegistry(
+  $: EngineInterface,
+  P: Paths,
+  hasDefault: boolean,
+  change: (entries: Record<string, Record<string, unknown>>) => void,
+): Promise<Registry | string> {
+  let why = ''
+  for (let i = 0; i < REGISTRY_TRIES; i++) {
+    const version = await $.fs.stat(P.registry).then(
+      s => s.version,
+      () => 0, // absent (or not to be looked at): created only while absent, so an existing file is never overwritten
+    )
+    if (version === undefined) return `${tilde(P.registry, P)} gives no version to write against, so it was not changed.`
+    let entries: Record<string, Record<string, unknown>> = {}
+    if (version === 0) {
+      for (const a of accountsOf({ entries: {}, exists: false }, P, hasDefault)) entries[a.alias] = entryFor(a, P)
+    } else {
+      const read = await registryEntries($, P)
+      if (typeof read === 'string') {
+        why = read
+        continue
+      }
+      entries = read
+    }
+    change(entries)
+    const written = await $.fs.write(P.registry, `${JSON.stringify(entries, null, 2)}\n`, { ifVersion: version }).catch((err: unknown) => String(err))
+    if (typeof written === 'string') why = `${tilde(P.registry, P)} could not be written (${written}).`
+    else if (written.isSet) return { entries, exists: true }
+    else why = `${tilde(P.registry, P)} was changed by something else ${REGISTRY_TRIES} times while saving; try again.`
+  }
+  return why
+}
+
+/** The registry's entries as the file holds them, or why they cannot be read. */
+async function registryEntries($: EngineInterface, P: Paths): Promise<Record<string, Record<string, unknown>> | string> {
+  let v: unknown
+  try {
+    v = JSON.parse(await $.fs.read(P.registry))
+  } catch (err) {
+    return err instanceof SyntaxError
+      ? `${tilde(P.registry, P)} is not valid JSON, so it was left as it is: fix or delete it, then try again.`
+      : `${tilde(P.registry, P)} could not be read (${String(err)}).`
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return `${tilde(P.registry, P)} is not a JSON object, so it was left as it is: fix or delete it, then try again.`
+  const entries: Record<string, Record<string, unknown>> = {}
+  for (const [k, e] of Object.entries(v as Record<string, unknown>)) {
+    if (e && typeof e === 'object' && !Array.isArray(e)) entries[k] = e as Record<string, unknown>
+  }
+  return entries
 }
 
 /** A registry entry for `a`, keeping fields this mod does not know. */

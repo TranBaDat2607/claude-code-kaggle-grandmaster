@@ -1,8 +1,9 @@
+import type { EngineInterface } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
 import type { Kernel, KernelLive } from '../../types'
 import { describe, lastLine } from './describe'
-import { accountsBrief, parseKgmon, parseQuota, status, utc } from './kaggle'
+import { type Paths, accountsBrief, editRegistry, parseKgmon, parseQuota, status, utc } from './kaggle'
 import { HISTORY_MAX, LiveTracker, parseProgress, spark } from './live'
 import { etime, parseGpus } from './probe'
 import { age, clockOf, endNotes, limitText, runOf } from './session'
@@ -24,6 +25,114 @@ const PANE = {
     view: {},
   },
 } as const
+
+const HOME_PATHS: Paths = {
+  home: '/home/u',
+  sep: '/',
+  kaggleDir: '/home/u/.kaggle',
+  registry: '/home/u/.kaggle/kg_accounts.json',
+  defaultToken: '/home/u/.kaggle/access_token',
+}
+
+/**
+ * kg_accounts.json as the engine serves it: a version that moves on every write, and `ifVersion` honoured.
+ * `others` are writes another session makes, one just before each of the mod's next writes lands. `$` is
+ * the slice of a plugin's `$` the registry code calls (the test's own `$` is the engine's, with no `fs`);
+ * `stat`, `read` and `write` answer the same as hooks.
+ */
+function registryFile(initial?: string) {
+  const f = { text: initial, version: initial === undefined ? 0 : 1, tries: [] as (number | undefined)[], others: [] as string[] }
+  const stat = () => {
+    if (f.text === undefined) throw new Error(`stat ${HOME_PATHS.registry} failed: ENOENT`)
+    return { kind: 'file' as const, size: f.text.length, mtimeMs: f.version, isLink: false, version: f.version }
+  }
+  const read = () => {
+    if (f.text === undefined) throw new Error(`ENOENT: ${HOME_PATHS.registry}`)
+    return f.text
+  }
+  const write = (text: string, ifVersion?: number) => {
+    f.tries.push(ifVersion)
+    const other = f.others.shift()
+    if (other !== undefined) {
+      f.text = other
+      f.version++
+    }
+    if (ifVersion !== undefined && ifVersion !== f.version) return { isSet: false, version: f.version }
+    f.text = text
+    f.version++
+    return ifVersion === undefined ? undefined : { isSet: true, version: f.version }
+  }
+  const fs = {
+    stat: async () => stat(),
+    read: async () => read(),
+    write: async (_: string, text: string, options?: { ifVersion: number }) => write(text, options?.ifVersion),
+  }
+  return {
+    f,
+    $: { fs } as unknown as EngineInterface,
+    stat: () => ({ value: stat() }),
+    read: () => ({ value: read() }),
+    write: (e: { text: string; ifVersion?: number }) => ({ value: write(e.text, e.ifVersion) }),
+  }
+}
+
+test('a registry save re-reads what another session changed and keeps it: an add, a removal', async () => {
+  const file = registryFile(JSON.stringify({ main: { user: 'me' } }))
+  // another session's pane adds acc8 between this one's read and its write: that write misses, the next keeps both
+  file.f.others.push(JSON.stringify({ main: { user: 'me' }, acc8: { user: 'u8' } }))
+  const added = await editRegistry(file.$, HOME_PATHS, true, entries => {
+    entries.acc7 = { user: 'u7', token_file: '~/.kaggle/access_token_acc7' }
+  })
+  expect(typeof added === 'string' ? added : Object.keys(added.entries)).toEqual(['main', 'acc8', 'acc7'])
+  expect(JSON.parse(file.f.text!)).toEqual({ main: { user: 'me' }, acc8: { user: 'u8' }, acc7: { user: 'u7', token_file: '~/.kaggle/access_token_acc7' } })
+  expect(file.f.tries).toEqual([1, 2]) // every write is conditional: the first missed, the second landed
+
+  // removing acc7 while another session adds acc9: acc9 stays
+  file.f.others.push(JSON.stringify({ ...JSON.parse(file.f.text!), acc9: { user: 'u9' } }))
+  await editRegistry(file.$, HOME_PATHS, true, entries => {
+    delete entries.acc7
+  })
+  expect(Object.keys(JSON.parse(file.f.text!))).toEqual(['main', 'acc8', 'acc9'])
+})
+
+test('a registry save gives up after 3 clashes, and never writes over a file it cannot read as JSON', async () => {
+  const file = registryFile(JSON.stringify({ main: {} }))
+  for (const n of [1, 2, 3]) file.f.others.push(JSON.stringify({ main: {}, [`other${n}`]: {} }))
+  const r = await editRegistry(file.$, HOME_PATHS, true, entries => {
+    entries.acc7 = { user: 'u7' }
+  })
+  expect(r).toMatch(/changed by something else 3 times/)
+  expect(JSON.parse(file.f.text!)).toEqual({ main: {}, other3: {} }) // the other writer's, untouched
+  expect(file.f.tries.length).toBe(3)
+
+  // half written (or hand-broken): read again, and in the end left as it is
+  file.f.text = '{"main": {'
+  file.f.tries = []
+  const broken = await editRegistry(file.$, HOME_PATHS, true, entries => {
+    entries.acc7 = { user: 'u7' }
+  })
+  expect(broken).toMatch(/not valid JSON/)
+  expect(file.f.text).toBe('{"main": {')
+  expect(file.f.tries).toEqual([])
+})
+
+test('the first registry save creates the file with the default account, only while it is still absent', async () => {
+  const file = registryFile()
+  await editRegistry(file.$, HOME_PATHS, true, entries => {
+    entries.acc7 = { user: 'u7', token_file: '~/.kaggle/access_token_acc7' }
+  })
+  expect(file.f.tries).toEqual([0])
+  expect(JSON.parse(file.f.text!)).toEqual({ main: {}, acc7: { user: 'u7', token_file: '~/.kaggle/access_token_acc7' } })
+
+  // no default token, and another session creates the file first: its accounts are kept, no `main` is made up
+  const late = registryFile()
+  late.f.others.push(JSON.stringify({ acc8: { user: 'u8' } }))
+  await editRegistry(late.$, HOME_PATHS, false, entries => {
+    entries.acc7 = { user: 'u7' }
+  })
+  expect(late.f.tries).toEqual([0, 1])
+  expect(JSON.parse(late.f.text!)).toEqual({ acc8: { user: 'u8' }, acc7: { user: 'u7' } })
+})
 
 test('a command line reads as what it does', async () => {
   expect(describe('python train.py --fold 3 --model convnext_tiny --epochs 20').what).toBe(
@@ -940,15 +1049,19 @@ test('with the pane hidden every account is read and the model told once, then a
   on('clock.now', () => ({ value: now }))
   on('clock.after', () => ({ value: undefined }))
   on('clock.every', () => new Promise(resolve => (fire = () => resolve({ value: undefined }))))
-  let registry = JSON.stringify({ main: { user: 'me' }, acc6: { user: 'u6', token_file: '~/.kaggle/access_token_acc6' } })
+  const registry = registryFile(JSON.stringify({ main: { user: 'me' }, acc6: { user: 'u6', token_file: '~/.kaggle/access_token_acc6' } }))
   const files = ['/home/u/.kaggle/access_token', '/home/u/.kaggle/access_token_acc6', '/home/u/.kaggle/access_token_acc7', '/opt/kaggle']
   on('fs.exists', (_, e) => ({ value: files.includes(e.path) }))
+  on('fs.stat', (_, e) => {
+    if (e.path === HOME_PATHS.registry) return registry.stat()
+    throw new Error(`stat ${e.path} failed: ENOENT`)
+  })
   on('fs.read', (_, e) => {
-    if (e.path === '/home/u/.kaggle/kg_accounts.json') return { value: registry }
+    if (e.path === HOME_PATHS.registry) return registry.read()
     throw new Error(`ENOENT: ${e.path}`)
   })
   on('fs.write', (_, e) => {
-    if (e.path === '/home/u/.kaggle/kg_accounts.json') registry = e.text
+    if (e.path === HOME_PATHS.registry) return registry.write(e)
     return { value: undefined }
   })
   on('process.run', (_, e) => {
@@ -992,14 +1105,17 @@ test('with the pane hidden every account is read and the model told once, then a
   const again = await told()
   expect(again[0]).toContain('acc6 18.5h')
 
-  // an account added in the pane: the next prompt says so, once, and its quota is read right away
+  // an account added in the pane: the next prompt says so, once, and its quota is read right away.
+  // Meanwhile another session's pane registered acc8: its write lands first, and is kept.
   left.u7 = 30
+  registry.f.others.push(JSON.stringify({ ...JSON.parse(registry.f.text!), acc8: { user: 'u8', token_file: '~/.kaggle/access_token_acc8' } }))
   await $.command.run({ command: 'kaggle-monitor', args: 'accounts', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await ui.input({ key: 'alias-0', text: 'acc7' })
   await ui.input({ key: 'token-0', text: '~/.kaggle/access_token_acc7' })
   await ui.unmount()
-  await until('the registry saved', () => registry.includes('acc7'))
+  await until('the registry saved', () => !!registry.f.text?.includes('acc7'))
+  expect(Object.keys(JSON.parse(registry.f.text!))).toEqual(['main', 'acc6', 'acc8', 'acc7'])
   fire()
   await until('acc7 read', () => reads.includes('u7'))
   await until('acc7 held', () => !!(held.get('quotas') as { value: Record<string, { value?: unknown }> }).value.acc7?.value)
