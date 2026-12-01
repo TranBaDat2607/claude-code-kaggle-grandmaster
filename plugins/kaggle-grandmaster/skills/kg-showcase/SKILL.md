@@ -50,8 +50,8 @@ visibility. Never rewrite history, force-push or change visibility without their
 ## 1. Facts, from commands only
 - `kgkit final`: rank, number of teams, top %, the medal zone (computed from Kaggle's table, say so),
   the winning score, the finals (or the pool Kaggle picked from when none was selected) and their private scores.
-- `kgkit ledger sync-lb`, then `kgkit ledger predictiveness --plot docs/figures`: every score on
-  record, the figures, and what predicted private. If `reports/postmortem.md` does not exist, also do
+- `kgkit ledger sync-lb`, then `kgkit ledger predictiveness --plot reports/figures`: every score on
+  record, the figures (the folder `/kg-postmortem` plots into: one copy, refreshed), and what predicted private. If `reports/postmortem.md` does not exist, also do
   `/kg-postmortem`'s steps 4–5 for "what the winners did".
 - Own work vs public work. Sources:
   - The ledger (`kgkit ledger list -n 500`): records tagged `lb-only` or `lb-blend`, or imported with
@@ -145,7 +145,7 @@ were read.
 - Competition data is never ours to license or publish (step 11 checks the repo).
 
 ## 8. Figures
-`ledger predictiveness --plot docs/figures` writes `public_vs_private.png`, `private_over_time.png`,
+`ledger predictiveness --plot reports/figures` (step 1) writes `public_vs_private.png`, `private_over_time.png`,
 `cv_vs_private.png` and, with decisions on record, `cv_gain_vs_private_gain.png` (it needs matplotlib, and says so if
 it is missing). Put one in the README and the score over
 time in `journey/README.md`, with alt text that states what it shows ("private 0.015 below public for every
