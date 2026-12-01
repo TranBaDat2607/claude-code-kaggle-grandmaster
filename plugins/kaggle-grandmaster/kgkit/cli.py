@@ -1894,6 +1894,7 @@ def _ledger_compare(led, a, hint: bool = True, backlog: int | None = None) -> di
         boot = _add_seed_noise(led, boot, a.args[0], base_ref)
     tries = getattr(a, "tries", None) or _tries(led, refs)
     v = _bias_verdict(led, new_id, verdict(folds_res, boot, tries=tries), getattr(a, "member", False))
+    v = _member_verdict(led, new_id, v, (boot if boot is not None else folds_res)["se"], getattr(a, "member", False))
     print(format_comparison(new_id, base_id, v))
     lb = None
     if boot is None and (a.public_n or (st.public_lb_n if st else None)):
@@ -1910,7 +1911,8 @@ def _ledger_compare(led, a, hint: bool = True, backlog: int | None = None) -> di
             lb = estimate(y, pa, pb, m.name, method=_method(a), n_boot=a.boot, groups=groups, mask=ok, size=public_n)
             print(f"  public LB (n={public_n}): {describe(lb)}: LB gaps between these two under "
                   f"~{fmt_se(2 * lb['se'])} are noise (assumes the public rows look like the evaluation rows)")
-    _log_comparison(led, new_id, base_id, folds_res, boot, lb, v["decision"], v["flags"], v["tries"], v["strength"])
+    _log_comparison(led, new_id, base_id, folds_res, boot, lb, v["decision"], v["flags"], v["tries"], v["strength"],
+                    extra=_member_fields(v))
     src = boot if boot is not None else folds_res
     res = {**v, "new": new_id, "base": base_id, "se": src["se"],
            "k": folds_res["k"] if folds_res is not None else None,
@@ -1993,6 +1995,7 @@ def _ledger_compare_units(led, a, ra: dict, rb: dict, hint: bool = True, backlog
     folds_res = compare_folds(*folds, ua.gib) if folds else None
     tries = getattr(a, "tries", None) or _tries(led, (ra["id"], rb["id"]))
     v = _bias_verdict(led, ra["id"], verdict(folds_res, boot, tries=tries), getattr(a, "member", False))
+    v = _member_verdict(led, ra["id"], v, boot["se"], getattr(a, "member", False))
     print(format_comparison(ra["id"], rb["id"], v))
     print(f"  {describe(boot)}; aggregate {ua.agg}" + "".join(f" {k}={x}" for k, x in ua.params.items()))
     for c in boot["caveats"]:
@@ -2000,7 +2003,7 @@ def _ledger_compare_units(led, a, ra: dict, rb: dict, hint: bool = True, backlog
     if a.public_n:
         print("  public LB noise not projected: a unit table holds no rows to project to the public LB's size")
     _log_comparison(led, ra["id"], rb["id"], folds_res, boot, None, v["decision"], v["flags"], v["tries"],
-                    v["strength"])
+                    v["strength"], extra=_member_fields(v))
     res = {**v, "new": ra["id"], "base": rb["id"], "se": boot["se"],
            "k": folds_res["k"] if folds_res is not None else None,
            "folds_improved": folds_res["folds_improved"] if folds_res is not None else None}
@@ -2024,6 +2027,39 @@ def _bias_verdict(led, new_ref: str, v: dict, member: bool = False) -> dict:
     return {**v, "decision": "BLOCKED", "blocked": B.labels(found),
             "reasons": [*v["reasons"], f"would be {v['decision']} by size, but bias comes first:",
                         *(f"  {f['code']} on {f['member']}: {f['why']}" for f in found)]}
+
+
+def _member_verdict(led, new_ref: str, v: dict, se: float, member: bool = False) -> dict:
+    """For a member or a final (a stack, or `--member`): the resolution line, then the member/final verdict
+    (``compare.member_verdict``), which keeps by expected gain where small gains count. A direction is returned as
+    it is."""
+    import math
+
+    from . import bias as B
+    from . import evalset as E
+    from . import resolution as RS
+    from . import state as S
+    from .compare import member_verdict, prior_tau2
+
+    try:
+        rec = led.get(new_ref)
+    except KeyError:
+        rec = None
+    if not ((rec is not None and B.is_stack(rec)) or member) or not (isinstance(se, float) and math.isfinite(se)):
+        return v
+    st = S.load(led.root)
+    res = RS.check(led.root, st, led.records()) if st is not None else {"mode": "threshold", "reason": "no workspace",
+                                                                        "untrusted": []}
+    print(RS.line(res))
+    key = (led.eval_record_key(rec) if rec is not None else None) or led.eval_key()
+    rows = [c for c in E.comparisons(led.root) if c.get("question") == "paired" and c.get("eval") == key]
+    return member_verdict(v, v["gain"], se, prior_tau2(rows), res, RS.calibration_floor())
+
+
+def _member_fields(v: dict) -> dict:
+    """What comparisons.jsonl keeps of a member/final verdict, for `exp finish` and the calibration (part 5)."""
+    return {k: v[k] for k in ("kind", "mode", "p_gain", "p_star", "tau2", "blocked", "direction")
+            if v.get(k) is not None}
 
 
 def _tries(led, refs) -> int:
@@ -2358,7 +2394,7 @@ def _ledger_seed_noise(led, a) -> None:
 
 def _log_comparison(led, new_id: str, base_id: str, folds_res: dict | None, boot: dict | None, lb: dict | None,
                     decision: str, flags: list[str] | None = None, tries: int = 1,
-                    strength: float | None = None) -> None:
+                    strength: float | None = None, extra: dict | None = None) -> None:
     """Append the measured paired noise to .kaggle-gm/comparisons.jsonl: `status` and the session hook read it
     there instead of re-running a bootstrap (or guessing from the size of the evaluation set), and `exp finish`
     reads the verdict back (``k``, ``folds_improved``, ``flags``) instead of comparing the pair again."""
@@ -2392,6 +2428,7 @@ def _log_comparison(led, new_id: str, base_id: str, folds_res: dict | None, boot
         entry["strength"] = strength
     if lb is not None:
         entry.update(public_n=lb["size"], se_public=lb["se"])
+    entry.update(extra or {})
     EV.log_comparison(led.root, entry)
 
 
@@ -2864,6 +2901,8 @@ def _exp_finish(led, a) -> None:
         if a.method != "auto":
             opts["method"] = a.method
         logged = None if opts else _logged_comparison(led, rec["id"], base["id"])
+        if logged is not None and a.member and logged.get("kind") != "member":
+            logged = None  # compared as a direction: judge it again as a member
         if logged is not None:
             from .compare import rejudge
 
@@ -2877,7 +2916,7 @@ def _exp_finish(led, a) -> None:
             for f in res["flags"]:
                 print(f"  WARNING: {f}")
         else:
-            res = exp_compare(led, rec["id"], base["id"], {**opts, "tries": a.tries}, hint=False)
+            res = exp_compare(led, rec["id"], base["id"], {**opts, "tries": a.tries, "member": a.member}, hint=False)
     suggested = res["decision"].lower() if res is not None else None
     if decision is None:
         if suggested:
@@ -3762,7 +3801,7 @@ _LEDGER_ACTIONS = {
     "compare": ("paired comparison of two experiments (or artifacts/<name> folders of per-fold OOFs)",
                 [("new", None, "ledger id/name or artifacts folder"),
                  ("baseline", "?", "default: its nearest kept ancestor, else its track's accepted baseline")],
-                _PAIRED + " --ref --tries"),
+                _PAIRED + " --ref --tries --member"),
     "noise": ("noise of one absolute score: bounds its CV-LB gap, not a difference between two models",
               [_EXP], "--truth --groups --boot --method --public-n --metric"),
     "decide": ("record the decision on a compared experiment (or on several: a sweep decided at once)",

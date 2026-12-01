@@ -87,7 +87,9 @@ verdict, the bookkeeping is two kgkit calls: mark the idea running, then `kgkit 
 6. Decide with numbers, from the verdict the run printed: KEEP / DISCARD / INCONCLUSIVE. INCONCLUSIVE → second
    seed, logged with the same `--variant` so its spread counts as seed noise (or keep only if it adds no
    complexity/runtime). BLOCKED (a stack or a member with bias flags): fix the flagged member; `--accept-bias
-   "<why>"` keeps it only when the user accepts that. A `best of N` line means
+   "<why>"` keeps it only when the user accepts that. A stack or a `--member` run also gets a `member/final:` line:
+   where the `Resolution:` line says small gains count, it keeps by P(gain>0) against a bar measured for this
+   competition. Decide members and finals on that line, directions on the 2-SE one. A `best of N` line means
    the run was one of N tries against that baseline (a sweep, or ideas tried in turn): KEEP then needs more than
    2 SE, because the luckiest of N noise runs gets that far; `exp finish` counts the tries as they are when it
    records. Never lower `--tries` to pass a run. `seed noise not included` under the verdict: `kgkit ledger

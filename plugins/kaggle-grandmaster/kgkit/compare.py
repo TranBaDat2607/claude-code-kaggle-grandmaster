@@ -419,6 +419,16 @@ def rejudge(logged: dict, tries: int, z: float = Z_KEEP) -> dict:
         se = logged.get("se")
         strength = logged["gain"] / se if isinstance(se, (int, float)) and se > 0 else float("nan")
     if logged.get("decision") == "KEEP" and not strength >= need:
+        member = logged.get("kind") == "member" and logged.get("mode") == "ev"
+        if member and all(isinstance(logged.get(k), (int, float)) for k in ("tau2", "p_star", "se")):
+            post = posterior(float(logged["gain"]), float(logged["se"]), float(logged["tau2"]), tries)
+            out["p_gain"] = post["p_gain"]
+            if post["p_gain"] >= logged["p_star"]:
+                out["reasons"].append(f"member/final: KEEP (P(gain>0) {post['p_gain']:.2f} >= p* "
+                                      f"{logged['p_star']:.2f} as the best of {tries})")
+                return out
+            out["reasons"].append(f"member/final: P(gain>0) {post['p_gain']:.2f} < p* {logged['p_star']:.2f} as the "
+                                  f"best of {tries}")
         out["decision"] = "INCONCLUSIVE"
         out["reasons"].append(_short_of_best(z, tries))
     return out
@@ -480,6 +490,76 @@ def verdict(folds: dict | None, boot: dict | None = None, z: float = Z_KEEP, tri
                            "accepting, or keep only if it is free (no extra complexity / runtime)")
     return {"decision": decision, "gain": gain, "reasons": reasons, "flags": flags, "tries": tries,
             "z_needed": need, "strength": strength}
+
+
+# ----------------------------------------------------------------------------- member/final verdict (#165)
+PRIOR_MIN = 8          # comparisons on the evaluation set before a prior on true gains is measured
+P_2SE = 0.977          # P(gain > 0) of a 2-SE gain: the bar where small gains cannot be resolved
+
+
+def prior_tau2(rows: Sequence[dict]) -> float | None:
+    """How much true gains spread on this evaluation set, beyond their measurement noise: the variance of the logged
+    paired gains minus their mean squared SE (empirical Bayes; 0 when the gains look like noise). None with fewer than
+    ``PRIOR_MIN`` comparisons."""
+    pts = [(float(r["gain"]), float(r["se"])) for r in rows if isinstance(r.get("gain"), (int, float))
+           and isinstance(r.get("se"), (int, float)) and r["se"] > 0 and math.isfinite(r["gain"])]
+    if len(pts) < PRIOR_MIN:
+        return None
+    gains = np.array([g for g, _ in pts])
+    return max(0.0, float(np.var(gains, ddof=1)) - float(np.mean([s * s for _, s in pts])))
+
+
+def posterior(gain: float, se: float, tau2: float, tries: int = 1) -> dict:
+    """The gain shrunk toward 0 by the prior ``tau2`` (normal prior, normal noise), then by what the best of ``tries``
+    noise runs reaches: ``{"mean", "se", "p_gain"}``, ``p_gain`` = P(true gain > 0)."""
+    shrink = tau2 / (tau2 + se * se) if tau2 > 0 and se > 0 else 0.0
+    se_post = math.sqrt(shrink) * se
+    if se_post <= 0:
+        return {"mean": 0.0, "se": 0.0, "p_gain": 0.5, "shrink": 0.0}
+    mean = shrink * gain - expected_max(tries) * se_post
+    return {"mean": mean, "se": se_post, "p_gain": _phi(mean / se_post), "shrink": shrink}
+
+
+def p_star(r: float, floor: float) -> float:
+    """The P(gain > 0) a member or final needs: the 2-SE bar where one SE moves no rank near the target (``r`` = 0),
+    down toward ``floor`` (the user's own calibration) as one SE moves more ranks."""
+    floor = min(P_2SE, max(0.5, float(floor)))
+    return floor + (P_2SE - floor) / (1 + max(0.0, float(r or 0.0)))
+
+
+def member_verdict(v: dict, gain: float, se: float, tau2: float | None, resolution: dict, floor: float) -> dict:
+    """The verdict on a member or a final: the 2-SE verdict ``v`` (already BLOCKED when bias flags were found), and
+    where the competition resolves small gains (``resolution["mode"] == "ev"``) a KEEP by expected gain too. Never
+    stricter than ``v``."""
+    out = {**v, "kind": "member", "mode": resolution.get("mode", "threshold"), "direction": v["decision"],
+           "tau2": tau2, "reasons": list(v["reasons"])}
+    tries = int(v.get("tries") or 1)
+    if v["decision"] in ("BLOCKED", "KEEP", "DISCARD") or gain <= 0:
+        why = {"BLOCKED": "bias flags", "KEEP": "it passes the 2-SE bar", "DISCARD": "no gain"}.get(v["decision"],
+                                                                                               "no gain")
+        out["reasons"].append(f"member/final: {v['decision']} ({why})")
+        return out
+    if out["mode"] != "ev":
+        out["reasons"].append(f"member/final: {v['decision']} (threshold mode: the 2-SE bar)")
+        return out
+    if tau2 is None:
+        out["reasons"].append(f"member/final: {v['decision']} (fewer than {PRIOR_MIN} comparisons on this evaluation "
+                              "set to measure a prior: the 2-SE bar)")
+        return out
+    post = posterior(gain, se, tau2, tries)
+    bar = p_star(resolution.get("r") or 0.0, floor)
+    out.update(p_gain=post["p_gain"], p_star=bar)
+    keep = post["p_gain"] >= bar
+    if keep:
+        out["decision"] = "KEEP"
+    out["reasons"].append(
+        f"member/final: {out['decision']} (P(gain>0) {post['p_gain']:.2f} {'>=' if keep else '<'} p* {bar:.2f}; gain "
+        f"shrunk x{post['shrink']:.2f} by the spread of true gains here (tau {fmt_se(math.sqrt(tau2))})"
+        + (f" and by the best of {tries}" if tries > 1 else "") + f"; r {resolution.get('r') or 0:.1f} rank(s) per "
+        f"SE near the target, floor {floor:.2f})")
+    out["reasons"].append(f"direction: {v['decision']} (t {v['strength']:.2f} vs {v.get('z_needed', Z_KEEP):.2f}: "
+                          "spend more compute on this line only past the 2-SE bar)")
+    return out
 
 
 def format_comparison(new_id: str, base_id: str, res: dict) -> str:

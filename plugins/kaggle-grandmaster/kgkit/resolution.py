@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from . import evalset as E
 
+FLOOR = 0.6            # the lowest P(gain > 0) bar for a member or final, until the user's calibration sets it
 R_MIN = 1.0            # ranks one SE must move near the target for small gains to count
 BAND_SE = 2.0          # the band around the target's score, in paired SE
 ADV_AUC_MAX = 0.7      # train/test shift beyond which CV does not resolve small gains
@@ -141,6 +142,12 @@ def check(root, st, recs: list[dict]) -> dict:
     except Exception as e:  # the check informs a decision; it must never break one
         res["reason"] = f"not checked ({type(e).__name__})"
     return res
+
+
+def calibration_floor() -> float:
+    """The lowest P(gain > 0) bar a member or a final can get (``compare.p_star``): ``FLOOR`` until the user's own
+    record of sub-2-SE keeps on private boards says otherwise (part 5)."""
+    return FLOOR
 
 
 def line(res: dict) -> str:

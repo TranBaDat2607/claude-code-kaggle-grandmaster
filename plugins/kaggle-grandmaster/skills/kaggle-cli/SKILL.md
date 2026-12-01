@@ -8,7 +8,7 @@ description: "The official Kaggle CLI and API: auth, data download, submissions 
 ## Authentication
 
 - Kaggle CLI 2.x accepts an API token (`KAGGLE_API_TOKEN`, else `~/.kaggle/access_token`, the "Generate New
-  Token" file), an OAuth login (`kaggle auth login`, stored in `~/.kaggle/credentials.json`), or the legacy
+    Token" file), an OAuth login (`kaggle auth login`, stored in `~/.kaggle/credentials.json`), or the legacy
   `~/.kaggle/kaggle.json` (`{"username": ..., "key": ...}`) / `KAGGLE_USERNAME` + `KAGGLE_KEY`. On Windows the
   folder is `C:\Users\<user>\.kaggle\`.
 - **Never print, commit, or paste a credential.** Do not read those files, do not run

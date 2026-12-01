@@ -73,7 +73,8 @@ backlog top idea → hypothesis → smallest change that tests it → run on fro
   both when they log a run with `--parent`; `kgkit ledger compare <new> --truth data/train.csv:<target> --folds
   data/folds.csv:fold` compares any two records (add `--groups` when rows are clustered, e.g. images per patient;
   `exp finish` takes the same options). Positive but within ~2 paired
-  standard errors = INCONCLUSIVE: run a second seed, or keep it only if it costs nothing. The same holds
+  SE = INCONCLUSIVE for a direction: run a second seed, or keep it only if it costs nothing. A stack or member is
+  kept by expected gain where `kgkit status` says small gains count (its `member/final:` line). The same holds
   on a fixed holdout and on the public LB: two models scored on the same rows differ far less by chance
   than one score varies, so never judge a gap by the SE of one score (or a binomial formula of n).
   A gain several times the fold std is a leak suspect: run `validation-auditor` first.
