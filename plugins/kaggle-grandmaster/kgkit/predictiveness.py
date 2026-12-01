@@ -23,7 +23,6 @@ Inputs: the ledger (CV, public and private after ``kgkit ledger sync-lb``) and K
 from __future__ import annotations
 
 import datetime as dt
-import json
 from pathlib import Path
 
 import numpy as np
@@ -46,15 +45,8 @@ def _num(v) -> float | None:
 
 
 def saved_list(root) -> dict:
-    """``{"scored": [...], "selected": [...], "read_at": ..., "saved": bool}`` as ``sync-lb`` saved them; empty
-    lists when it has not run."""
-    try:
-        d = json.loads(S.kaggle_list(root).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        d = {}
-    d = d if isinstance(d, dict) else {}
-    out: dict = {k: [r for r in d.get(k) or [] if isinstance(r, dict)] for k in ("scored", "selected")}
-    return {**out, "read_at": str(d.get("read_at") or ""), "saved": bool(d)}
+    """Kaggle's list as ``sync-lb`` saved it (``finals.saved_list``)."""
+    return FN.saved_list(root)
 
 
 def gather(recs: list[dict], rows: list[dict], holdout: bool) -> dict:
@@ -237,36 +229,6 @@ def _span(r: tuple[float, float] | None, digits: int = 5) -> str:
     return f"{lo:.{digits}f}" if lo == hi else f"{lo:.{digits}f} to {hi:.{digits}f}, depending on a tie at the cut"
 
 
-SYNC_BY = "kgkit ledger sync-lb"
-_NEVER = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
-
-
-def selection_reads(root, st: S.CompetitionState, recs: list[dict], saved: dict) -> list[dict]:
-    """Every read of Kaggle's selection on record, oldest first (a read of unknown time before the dated ones):
-    ``{"at", "by", "ids", "private"}``. The reads are Kaggle's list ``sync-lb`` saved, the standing ``kgkit final`` or
-    ``kgkit standing`` cached, and the picks ``kgkit final`` confirmed. Intended picks (``kgkit config
-    final_picks=``) and the set ``kgkit final pick`` recommended are not reads: neither is Kaggle's selection."""
-    index = FN._index([r for r in recs if isinstance(r, dict) and isinstance(r.get("id"), str)])
-    out = []
-    if saved.get("saved"):
-        views = [FN._view(index, r) for r in saved["selected"]]
-        out.append({"at": FN._utc_time(saved.get("read_at")), "by": SYNC_BY, "ids": [FN._short(v) for v in views],
-                    "private": [v["private"] for v in views]})
-    c = FN.load_standing(root, st.slug)
-    if c is not None:
-        by = c.get("by") if c.get("by") in ("final", "standing") else "final"
-        out.append({"at": FN._utc_time(c.get("at")), "by": f"kgkit {by}",
-                    "ids": [str(x) for x in c.get("selected") or ()], "private": None})
-    if st.final_picks and st.final_picks_confirmed:
-        out.append({"at": FN._utc_time(st.final_picks_confirmed), "by": "kgkit final",
-                    "ids": [str(p) for p in st.final_picks], "private": None})
-    return sorted(out, key=lambda r: r["at"] or _NEVER)
-
-
-def _read_text(r: dict) -> str:
-    return f"{FN._hm(r['at'])} by `{r['by']}`" if r["at"] else f"by `{r['by']}`, time unknown"
-
-
 def _private_of(names: list[str], recs: list[dict], saved: dict) -> list[float | None]:
     """The private score of each final named as ``kgkit final`` names it: its ledger record's, else that of the one
     submission in Kaggle's saved list with that name."""
@@ -288,7 +250,7 @@ def finals_private(root, st: S.CompetitionState, recs: list[dict], saved: dict) 
     from them (the best among them), where and when they were read (``src``), an earlier read that listed others
     (``older``), and ``stale`` when a submission made after that read and before the deadline may have changed them."""
     best = max if st.greater_is_better else min
-    reads = selection_reads(root, st, recs, saved)
+    reads = FN.selection_reads(root, st, recs, saved)
     if not reads:
         return {"known": False, "n": 0, "private": None, "ids": [], "src": "", "stale": "", "older": ""}
     last = reads[-1]
@@ -297,8 +259,8 @@ def finals_private(root, st: S.CompetitionState, recs: list[dict], saved: dict) 
     privs = last["private"] if last["private"] is not None else _private_of(last["ids"], recs, saved)
     got = [p for p in privs if p is not None]
     return {"known": True, "n": len(last["ids"]), "ids": last["ids"], "private": best(got) if got else None,
-            "src": _read_text(last), "stale": f"a submission at {FN._hm(later)}" if later else "",
-            "older": (f"an earlier read of the selection ({_read_text(older)}) listed "
+            "src": FN.read_text(last), "stale": f"a submission at {FN._hm(later)}" if later else "",
+            "older": (f"an earlier read of the selection ({FN.read_text(older)}) listed "
                       f"{', '.join(older['ids']) or 'none'}: the later one is scored") if older else ""}
 
 

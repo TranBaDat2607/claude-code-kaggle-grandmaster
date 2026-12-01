@@ -736,6 +736,43 @@ def test_the_ended_brief_calls_finals_stale_after_a_later_submission(tmp_path):
         "submission at 2026-11-30 08:00 UTC: run `python -m kgkit final` for the finals Kaggle has.")
 
 
+def _saved_list(ws, read_at, selected):
+    """Kaggle's list as `kgkit ledger sync-lb` saves it, with ``selected`` as the descriptions of the finals."""
+    rows = [{"ref": i + 1, "description": d, "file": "submission.csv", "public_score": "0.958",
+             "private_score": "0.943"} for i, d in enumerate(selected)]
+    S.kaggle_list(ws).write_text(json.dumps({"competition": "demo", "read_at": read_at, "selected": rows,
+                                             "scored": rows}), encoding="utf-8")
+
+
+def test_the_ended_brief_calls_finals_stale_after_a_later_sync_lb_read(tmp_path):
+    """`kgkit ledger sync-lb` reads Kaggle's selection too: a later read of other finals makes the cached standing
+    stale, as a later `kgkit final` does. A later read of the same finals does not."""
+    S.CompetitionState(slug="demo", metric="auc", deadline="2026-11-30").save(tmp_path)
+    _cached_standing(tmp_path, ["0153_hedge", "0152_stack"])
+    _saved_list(tmp_path, "2026-11-30T07:30:00Z", ["0152_stack | lm5", "0153_hedge | widelm"])
+    assert "selected on Kaggle (read 2026-11-30 05:10 UTC by `kgkit standing`)" in _finals_line(tmp_path)
+    _saved_list(tmp_path, "2026-11-30T07:30:00Z", ["0217_blend | final", "0152_stack | lm5"])
+    assert _finals_line(tmp_path) == (
+        "  - Finals: stale: the cached standing (read 2026-11-30 05:10 UTC by `kgkit standing`) predates Kaggle's "
+        "selection as `kgkit ledger sync-lb` read it at 2026-11-30 07:30 UTC: run `python -m kgkit final` for the "
+        "finals Kaggle has.")
+
+
+def test_the_ended_brief_reads_the_finals_from_sync_lb_without_a_standing(tmp_path):
+    """No standing cached: the latest of `kgkit final`'s confirmation and `sync-lb`'s list says what was selected."""
+    S.CompetitionState(slug="demo", metric="auc", deadline="2026-11-30", final_picks=["0153_hedge", "0152_stack"],
+                       final_picks_confirmed="2026-11-29 10:00 UTC").save(tmp_path)
+    _saved_list(tmp_path, "2026-12-01T02:00:00Z", ["0217_blend | final", "0152_stack | lm5"])
+    assert _finals_line(tmp_path) == ("  - Finals: 0217_blend, 0152_stack selected on Kaggle (read 2026-12-01 02:00 "
+                                      "UTC by `kgkit ledger sync-lb`): `python -m kgkit final` reports how they did.")
+    _saved_list(tmp_path, "2026-12-01T02:00:00Z", [])
+    assert _finals_line(tmp_path) == ("  - Finals: none were selected (read 2026-12-01 02:00 UTC by `kgkit ledger "
+                                      "sync-lb`): `python -m kgkit final` says what Kaggle auto-selected.")
+    _saved_list(tmp_path, "2026-11-28T02:00:00Z", ["0217_blend | final"])  # older than the confirmation
+    assert "0153_hedge, 0152_stack selected on Kaggle (read 2026-11-29 10:00 UTC by `kgkit final`)" in _finals_line(
+        tmp_path)
+
+
 def test_the_ended_brief_never_shows_a_recommendation_as_kaggles_selection(tmp_path):
     """`kgkit final pick` recommends a set (final_pick.json) and `kgkit config final_picks=` records an intention:
     neither is what Kaggle has selected, so the brief never lists them as such."""
