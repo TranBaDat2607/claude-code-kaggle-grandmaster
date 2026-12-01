@@ -1414,6 +1414,7 @@ def cmd_ledger(a):
         P.main(led, a)
     elif a.action == "add":
         extra = {"variant": a.variant} if a.variant else {}
+        extra.update(_from_arg(a))
         if _change_arg(a):
             extra["change"] = _change_arg(a)
         extra.update(_vault_pred_arg(a))
@@ -1533,13 +1534,28 @@ def cmd_ledger(a):
         def arr(spec):
             return np.load(spec) if spec.endswith(".npy") else _col(spec).to_numpy()
 
+        prov = _from_arg(a, a.source)
+        if prov and a.source == "external":  # --from dataset:<ref> tags the record with its kind
+            a.source = prov["provenance"]["kind"]
         y = _truth(a.truth) if a.truth else None
         folds = _col(a.folds).to_numpy() if a.folds else None
         r = led.import_preds(a.args[0], arr(a.args[1]), arr(a.test) if a.test else None, y_true=y, folds=folds,
                              cv=a.cv, notes=a.notes or "", source=a.source, tags=a.tag or (),
-                             **({"track": a.track} if a.track else {}))
+                             **({"track": a.track} if a.track else {}), **prov)
         print(f"logged {r['id']}: CV {r['cv']:.5f}" + (f" +/- {E.fmt_se(r['cv_std'])}" if r.get("cv_std") else "")
               + f" [{a.source}]")
+
+
+def _from_arg(a, default_kind: str | None = None) -> dict:
+    """``--from [KIND:]REF`` as the record's ``provenance`` field (``kgkit.provenance``), or nothing."""
+    if not getattr(a, "from_", None):
+        return {}
+    from . import provenance as P
+
+    try:
+        return {"provenance": P.parse(a.from_, default_kind)}
+    except ValueError as e:
+        raise SystemExit(f"--from {a.from_!r}: {e}") from None
 
 
 def _ledger_members(led, a) -> None:
@@ -3757,7 +3773,11 @@ _LEDGER_OPTIONS = [
     ("--metric", dict(help="kgkit metric name or alias (default: competition.json)")),
     ("--test", dict(help="test predictions (.npy or FILE:COLUMN)")),
     ("--cv", dict(type=float, help="reported CV when no --truth is given")),
-    ("--source", dict(default="external", help="teammate | notebook | external")),
+    ("--source", dict(default="external", help="teammate | notebook | dataset | model | external")),
+    ("--from", dict(dest="from_", metavar="[KIND:]REF",
+                    help="whose work it is, for `ledger members` and the showcase's credits: KIND:owner/slug "
+                         "(notebook:alice/x, dataset:alice/oof-bank, model:alice/m/pytorch/v/1, teammate:<name>); "
+                         "import: a bare REF is of the source kind the import names")),
     ("--notes", dict(help="free text (add: appended to the notes words)")),
     ("--tag", dict(action="append", help="tag the record; repeatable. lb-blend: blended with public files (K-fold: "
                                          "its CV is borrowed, kept out of best CV and the CV-LB correlation; "
@@ -3836,7 +3856,7 @@ _LEDGER_ACTIONS = {
                                                "with public files)"),
                                   ("notes", "*", "free text")],
             "--parent --track --tag --variant --notes --pred --vault-pred --units --units-agg --units-param --sub "
-            "--change --change-kind " + _PAIRED),
+            "--change --change-kind --from " + _PAIRED),
     "change": ("set what a logged run changed: its summary (the words) and --change-kind; left out, each keeps its "
                "value", [_EXP, ("summary", "*", "the change, in words")], "--change-kind"),
     "tag": ("add tags to a record, or remove them (--remove): mark a logged file public-lb-fitted or public-tuned",
@@ -3875,7 +3895,7 @@ _LEDGER_ACTIONS = {
                 "the inputs the project mounts; what is unknown is listed to confirm", [_EXP], "--set --json"),
     "import": ("import predictions made elsewhere (teammate, public notebook)",
                [("name", None, "experiment name"), ("oof", None, "OOF predictions: .npy or FILE:COLUMN")],
-               "--test --truth --folds --cv --notes --source --track --tag"),
+               "--test --truth --folds --cv --notes --source --from --track --tag"),
 }
 
 _EXP_OPTIONS = [*_LEDGER_OPTIONS,

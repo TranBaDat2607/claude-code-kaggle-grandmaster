@@ -119,3 +119,72 @@ def test_the_command_has_a_json_form(led, capsys):
     assert data["id"] == stack["id"]
     assert {leaf["name"]: leaf["kind"] for leaf in data["leaves"]} == {own["id"]: "own", "bank_ebm": "dataset"}
     assert data["summary"]["owners"] == ["alice"]
+
+
+# ----------------------------------------------------------------------------- recording the answers
+def test_set_answers_a_stack_column_by_glob(led, capsys):
+    """S6E11: 108 public columns named only by the stack's weights keys; one --set per bank records them."""
+    own = led.log("own", 0.8)
+    stack = led.log("stack", 0.9, model="stack_logreg",
+                    params={"weights": {own["id"]: 0.5, "bank_ebm": 0.2, "bank_gb": 0.2, "ser:wide": 0.1}})
+    cli.main(["ledger", "members", stack["id"], "--set", "bank_*=dataset:alice/oof-bank",
+              "--set", "ser:*=notebook:bob/wide-stack"])
+    out = capsys.readouterr().out
+    assert "unknown 0" in out and "to confirm" not in out
+    leaves = _leaves(led, stack)
+    assert {n: (leaf["kind"], leaf["owner"]) for n, leaf in leaves.items()} == {
+        own["id"]: ("own", None), "bank_ebm": ("dataset", "alice"), "bank_gb": ("dataset", "alice"),
+        "ser:wide": ("notebook", "bob")}
+    assert led.get(stack["id"])["member_provenance"]["bank_gb"]["ref"] == "alice/oof-bank"
+
+
+def test_set_on_a_member_record_writes_that_records_provenance(led):
+    nb = led.log("nb", 0.8, tags=["notebook"])
+    stack = _stack(led, "stack", [nb["id"]])
+    cli.main(["ledger", "members", stack["id"], "--set", f"{nb['id']}=notebook:megayak/realmlp-member"])
+    assert led.get(nb["id"])["provenance"] == {"kind": "notebook", "ref": "megayak/realmlp-member",
+                                               "owner": "megayak"}
+    assert "member_provenance" not in led.get(stack["id"]) or not led.get(stack["id"])["member_provenance"]
+    other = _stack(led, "other", [nb["id"]])  # the record's answer holds in every stack it is in
+    assert _leaves(led, other)[nb["id"]]["owner"] == "megayak"
+
+
+def test_set_on_a_plain_record_and_bad_answers(led):
+    fork = led.log("fork", None)
+    cli.main(["ledger", "members", fork["id"], "--set", f"{fork['id']}=own"])
+    assert _leaves(led, fork)[fork["id"]]["kind"] == "own"
+    stack = _stack(led, "stack", [fork["id"], "bank_gb"])
+    with pytest.raises(SystemExit, match="matches no member"):
+        cli.main(["ledger", "members", stack["id"], "--set", "nothing*=own"])
+    with pytest.raises(SystemExit, match="unknown source kind"):
+        cli.main(["ledger", "members", stack["id"], "--set", "bank_gb=forum:alice/x"])
+    with pytest.raises(SystemExit, match="needs its ref"):
+        cli.main(["ledger", "members", stack["id"], "--set", "bank_gb=dataset"])
+
+
+@pytest.fixture
+def ws(tmp_path, monkeypatch, binary_df):
+    monkeypatch.chdir(tmp_path)
+    cli.main(["init", "demo", "--metric", "auc", "--target", "target", "--id-col", "id"])
+    binary_df.to_csv(tmp_path / "data" / "train.csv", index=False)
+    cli.main(["folds", "data/train.csv", "--target", "target", "--id-col", "id", "--out", "data/folds.csv"])
+    return tmp_path
+
+
+def test_import_and_add_record_where_the_work_came_from(ws, binary_df, capsys):
+    import numpy as np
+
+    np.save(ws / "oof.npy", binary_df["x1"].to_numpy())
+    spec = ["--truth", "data/train.csv:target", "--folds", "data/folds.csv:fold"]
+    cli.main(["ledger", "import", "pub", "oof.npy", *spec, "--source", "notebook", "--from", "megayak/realmlp"])
+    cli.main(["ledger", "import", "bank", "oof.npy", *spec, "--from", "dataset:alice/oof-bank"])
+    cli.main(["ledger", "import", "mate", "oof.npy", *spec, "--source", "teammate", "--from", "dan"])
+    cli.main(["ledger", "add", "fork", "lb-only", "--from", "notebook:bob/fork-me"])
+    led = Ledger(ws)
+    prov = {r["name"]: r.get("provenance") for r in led.records()}
+    assert prov == {"pub": {"kind": "notebook", "ref": "megayak/realmlp", "owner": "megayak"},
+                    "bank": {"kind": "dataset", "ref": "alice/oof-bank", "owner": "alice"},
+                    "mate": {"kind": "teammate", "ref": "dan", "owner": "dan"},
+                    "fork": {"kind": "notebook", "ref": "bob/fork-me", "owner": "bob"}}
+    with pytest.raises(SystemExit, match="KIND"):
+        cli.main(["ledger", "add", "fork2", "lb-only", "--from", "bob/fork-me"])  # add has no --source to default to
