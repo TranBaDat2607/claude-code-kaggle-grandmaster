@@ -6,7 +6,7 @@ import { describe, lastLine } from './describe'
 import { type Paths, accountsBrief, editRegistry, parseKgmon, parseQuota, status, utc } from './kaggle'
 import { HISTORY_MAX, LiveTracker, parseProgress, spark } from './live'
 import { etime, parseGpus } from './probe'
-import { age, clockOf, endNotes, limitText, runOf } from './session'
+import { age, clockOf, endNotes, limitText, runOf, toastKey } from './session'
 
 // The test kit's runtime has timers; its type library does not name them.
 const sleep = (ms: number) =>
@@ -132,6 +132,14 @@ test('the first registry save creates the file with the default account, only wh
   })
   expect(late.f.tries).toEqual([0, 1])
   expect(JSON.parse(late.f.text!)).toEqual({ acc8: { user: 'u8' }, acc7: { user: 'u7' } })
+})
+
+test("a kernel's toast key: one per kernel, in the characters a key takes, at most 64", async () => {
+  const ok = /^[A-Za-z0-9_-]{1,64}$/
+  for (const ref of ['u/train', 'a-very-long-user-name/' + 'x'.repeat(50), 'a/b_c', 'a_b/c']) expect(toastKey(ref)).toMatch(ok)
+  expect(toastKey('u/train')).toBe(toastKey('u/train'))
+  expect(toastKey('a/b_c')).not.toBe(toastKey('a_b/c'))
+  expect(toastKey('u/' + 'x'.repeat(60) + '1')).not.toBe(toastKey('u/' + 'x'.repeat(60) + '2'))
 })
 
 test('a command line reads as what it does', async () => {
@@ -833,6 +841,7 @@ test("a run's cap from the run log: toasts as it nears and passes it, its script
   let now = Date.UTC(2026, 10, 9, 11, 20)
   const held = new Map<string, unknown>()
   const toasts: string[] = []
+  const placed: { place?: string; key?: string }[] = []
   const t0 = Date.UTC(2026, 10, 9, 11, 0) / 1000 // the kernel's clock started at its push
   let log = `[kgmon] {"v":1,"t":1200,"t0":${t0},"cores":4,"gpus":[[0,90,9000,15360,"Tesla T4"]]}\n{"step": 60, "of": 1314}\n`
   let status = 'RUNNING'
@@ -882,7 +891,8 @@ test("a run's cap from the run log: toasts as it nears and passes it, its script
   on('ui.panes', () => ({ value: [{ id: 'kaggle-monitor', title: 'Kaggle', isShown: true, isFocused: false, isPlaced: true }] }))
   on('ui.log', () => ({ value: undefined }))
   on('ui.toast', (_, e) => {
-    toasts.push(e.text)
+    toasts.push(e.text ?? '')
+    placed.push({ place: e.place, key: e.key })
     return { value: undefined }
   })
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
@@ -986,6 +996,9 @@ test("a run's cap from the run log: toasts as it nears and passes it, its script
   status = 'CANCELLED'
   await tick(60_000)
   expect(toasts[4]).toBe('Kaggle kernel u/train (main): CANCELLED; 2 output files were readable')
+  // a run's news is one line on the bar, each replacing the last; its end stands out as a toast of its own
+  expect(placed.slice(0, 4)).toEqual(Array(4).fill({ place: 'bar', key: toastKey('u/train') }))
+  expect(placed[4]).toEqual({ place: undefined, key: undefined })
   await $.session.end({ reason: 'other', sessionId: 's1', resume: { id: 's1' } })
 })
 

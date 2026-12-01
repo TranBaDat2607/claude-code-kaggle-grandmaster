@@ -47,7 +47,7 @@ import {
 import { lastLine } from './describe'
 import { LiveTracker, spark } from './live'
 import { type Platform, type Prev, machine as machineOf, nextPrev, platformOf, readGpus, readRaw, readTails, rows } from './probe'
-import { LOOK, RUNNING_BLUE, age, clockOf, endNotes, limitText, phaseToast, runOf } from './session'
+import { LOOK, RUNNING_BLUE, age, clockOf, endNotes, limitText, phaseToast, runOf, toastKey } from './session'
 import { UPDATE_COMMAND, kgUpdate } from './update'
 
 const PANE = 'kaggle-monitor'
@@ -452,6 +452,12 @@ function stopAll() {
 }
 
 /** Toasts `kind` of a kernel once. */
+/**
+ * A running kernel's news (a phase of its session clock, its outputs readable): one line per kernel on the
+ * notification bar, each replacing the last. Its end (the status Kaggle reports) stays a toast of its own.
+ */
+const RUN_NEWS = { timeoutMs: 10000, place: 'bar' } as const
+
 function once(ref: string, kind: string): boolean {
   const s = told.get(ref) ?? new Set<string>()
   told.set(ref, s)
@@ -473,7 +479,8 @@ async function checkOutputs($: EngineInterface, a: Account, ref: string) {
   const n = outputs.files?.length ?? 0
   if (n && !before.outputs?.files?.length && once(ref, 'outputs')) {
     $.ui.toast(`Kaggle kernel ${ref} (${a.alias}): ${n}${outputs.isMore ? '+' : ''} output file${n === 1 ? '' : 's'} readable (kaggle kernels output)`, {
-      timeoutMs: 10000,
+      ...RUN_NEWS,
+      key: toastKey(ref),
     })
   }
 }
@@ -487,7 +494,7 @@ function watchSession($: EngineInterface, a: Account, k: Kernel, L: KernelLive |
   if (was !== undefined && was !== c.phase) {
     const text = phaseToast(c, L, k.ref, a.alias)
     // past the limit, then the log closed: one end, one toast
-    if (text && once(k.ref, c.phase === 'over' || c.phase === 'closed' ? 'end' : c.phase)) $.ui.toast(text, { timeoutMs: 10000 })
+    if (text && once(k.ref, c.phase === 'over' || c.phase === 'closed' ? 'end' : c.phase)) $.ui.toast(text, { ...RUN_NEWS, key: toastKey(k.ref) })
   }
   const key = `outputs:${k.ref}`
   if ((c.isScriptDone || c.isOver || c.isClosed) && due(key, L?.outputs?.files?.length ? OUTPUTS_FOUND_MS : OUTPUTS_MS, now)) {

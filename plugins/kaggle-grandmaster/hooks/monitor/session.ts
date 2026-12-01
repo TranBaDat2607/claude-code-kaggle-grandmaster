@@ -228,6 +228,16 @@ export function outputsNote(o: Outputs | undefined, ref: string, now: number): N
   return { text: `Outputs: ${n} file${files.length === 1 && !o.isMore ? '' : 's'} readable now (${names}): kaggle kernels output ${ref} -p <dir>.`, tone: 'success' }
 }
 
+/**
+ * The bar line a kernel's news shares (`$.ui.toast`'s `key`: 1 to 64 letters, digits, `_` and `-`): its ref with
+ * every other character made `_`, cut to fit, and a hash of the whole ref so two refs never share one.
+ */
+export function toastKey(ref: string): string {
+  let h = 0x811c9dc5 // FNV-1a, 32 bits
+  for (let i = 0; i < ref.length; i++) h = Math.imul(h ^ ref.charCodeAt(i), 0x01000193) >>> 0
+  return `k-${ref.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 52)}-${h.toString(36)}`
+}
+
 /** A toast for a phase the clock has just reached, or none. */
 export function phaseToast(c: Clock, L: KernelLive | undefined, ref: string, alias: string): string | undefined {
   const who = `Kaggle kernel ${ref} (${alias})`
