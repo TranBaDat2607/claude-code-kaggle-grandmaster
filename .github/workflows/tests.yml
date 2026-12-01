@@ -13,8 +13,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The suite is split over 3 jobs per OS and Python (tests/conftest.py --shard, balanced by tests/durations.json;
-  # refresh that file with `python -m pytest tests -n auto --store-durations` when tests get much slower or faster).
+  # The suite is split over jobs per OS and Python (tests/conftest.py --shard, balanced by tests/durations.json;
+  # refresh that file with `python -m pytest tests -n auto --store-durations` when tests get much slower or faster):
+  # 3 on Linux, 4 on Windows, where starting a process is slower. 14 jobs + 5 others stay under GitHub's 20 at once.
   # One BLAS/OpenMP thread per xdist worker: 4 workers x 4 threads on a 4-core runner only fight over the cores.
   # worksteal: a worker that is done takes tests queued on a busy one, so no slow test waits at the end of a queue.
   pytest:
@@ -23,8 +24,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.12"]
-        shard: [1, 2, 3]
-    name: pytest (${{ matrix.os }}, ${{ matrix.python }}, ${{ matrix.shard }}/3)
+        shard: [1, 2, 3, 4]
+        exclude:
+          - os: ubuntu-latest
+            shard: 4
+    name: pytest (${{ matrix.os }}, ${{ matrix.python }}, ${{ matrix.shard }}/${{ matrix.os == 'windows-latest' && 4 || 3 }})
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -44,13 +48,15 @@ jobs:
       - name: Install
         run: |
           uv venv "$RUNNER_TEMP/venv" --python "${{ matrix.python }}"
-          if [ "$RUNNER_OS" = Windows ]; then echo "$RUNNER_TEMP\\venv\\Scripts"; else echo "$RUNNER_TEMP/venv/bin"; fi >> "$GITHUB_PATH"
+          bin="$RUNNER_TEMP/venv/bin"
+          if [ "$RUNNER_OS" = Windows ]; then bin="$RUNNER_TEMP\\venv\\Scripts"; fi
+          echo "$bin" >> "$GITHUB_PATH"
           echo "VIRTUAL_ENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
           VIRTUAL_ENV="$RUNNER_TEMP/venv" uv pip install -r requirements-dev.txt lightgbm
       - name: Python
         run: python -c "import sys; print(sys.version, sys.executable)"
       - name: Test
-        run: python -m pytest tests -q -n auto --dist worksteal --shard ${{ matrix.shard }}/3
+        run: python -m pytest tests -q -n auto --dist worksteal --shard ${{ matrix.shard }}/${{ matrix.os == 'windows-latest' && 4 || 3 }}
 
   # ruff.toml: rules that find bugs (undefined and unused names, syntax, invisible characters in source, mutable
   # defaults), not style. Its own job, so a PR shows lint by name and fails in seconds. Pinned like requirements-dev.txt:
