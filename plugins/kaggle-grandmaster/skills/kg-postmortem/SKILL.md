@@ -42,7 +42,9 @@ workspace docs: the endgame often left them wrong.
 3. `kgkit ledger predictiveness --plot reports/figures`: which signal predicted private, over every
    submission and among the strongest, each with n and a 95% interval. Also the private score and private rank
    each way of picking the finals would have given (best CV, best public, best public with fitted files, ours,
-   best possible), the public-to-private drop, and a row for the public-LB-fitted files: how far they fell, and the
+   best possible; "your finals" names the read of Kaggle's selection it scores and when, and says stale when a
+   later submission may have changed it: run `kgkit ledger sync-lb` again), the public-to-private drop, and a row
+   for the public-LB-fitted files: how far they fell, and the
    rank the best of them by public would have got as a final. If the team fitted the public LB, that rank is the
    cost of fitting: report it. Read a correlation together with its interval: a
    gap between two signals is a finding only when it is large next to the intervals. Over the whole competition

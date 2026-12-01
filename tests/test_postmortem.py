@@ -375,6 +375,80 @@ def test_predictiveness_reports_public_tuned_submissions_apart(tmp_path, monkeyp
     assert rows["of those, public-tuned"][3] == "3" and rows["of those, not public-tuned"][4] == "5"
 
 
+def _finals_row(capsys):
+    cli.main(["ledger", "predictiveness", "--top", "3"])
+    out = capsys.readouterr().out
+    return out, " ".join(next(l for l in out.splitlines() if l.strip().startswith("your finals:")).split())
+
+
+def _saved_read_at(ws, at):
+    """Kaggle's list as `sync-lb` saved it, read at ``at`` instead."""
+    p = S.kaggle_list(ws)
+    p.write_text(json.dumps({**json.loads(p.read_text(encoding="utf-8")), "read_at": at}), encoding="utf-8")
+
+
+def test_predictiveness_says_when_and_by_what_the_finals_were_read(tmp_path, monkeypatch, capsys, fake_kaggle):
+    """#162 in the post-mortem table: the finals row says which read of Kaggle's selection it scores, and when."""
+    _ended_ws(tmp_path)
+    fake_kaggle(selected=[4, 7])
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    capsys.readouterr()
+    read = dt.datetime.strptime(json.loads(S.kaggle_list(tmp_path).read_text())["read_at"], "%Y-%m-%dT%H:%M:%SZ")
+    _, row = _finals_row(capsys)
+    assert row == (f"your finals: private 0.94200 (2 selected: 0004_a16, blend v3 by hand (ref 7); read "
+                   f"{read:%Y-%m-%d %H:%M} UTC by `kgkit ledger sync-lb`)")
+
+
+def test_predictiveness_scores_the_latest_read_of_the_finals(tmp_path, monkeypatch, capsys, fake_kaggle):
+    """#162's repro: Kaggle's list was saved before the selection changed, and `kgkit final` read the new pair later.
+    The table scored the older pair; it scores the latest read and names the older one."""
+    day = _utc_in(-2)
+    _ended_ws(tmp_path, final_picks=["0005_a17", "0004_a16"], final_picks_confirmed=f"{day} 07:02 UTC")
+    fake_kaggle(selected=[4, 7])
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    _saved_read_at(tmp_path, f"{day}T05:10:00Z")
+    capsys.readouterr()
+    out, row = _finals_row(capsys)
+    assert row == f"your finals: private 0.94300 (2 selected: 0005_a17, 0004_a16; read {day} 07:02 UTC by `kgkit final`)"
+    assert (f"note: an earlier read of the selection ({day} 05:10 UTC by `kgkit ledger sync-lb`) listed 0004_a16, "
+            "blend v3 by hand (ref 7): the later one is scored") in out
+
+
+def test_predictiveness_calls_the_finals_stale_after_a_later_submission(tmp_path, monkeypatch, capsys, fake_kaggle):
+    """A submission made after the latest read and before the deadline may have been selected: no private score is
+    claimed for a pair that may not be the finals. A late submission (after the deadline) cannot be a final."""
+    day = _utc_in(-2)
+    _ended_ws(tmp_path)
+    fake_kaggle(selected=[4, 7])
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    _saved_read_at(tmp_path, f"{day}T05:10:00Z")
+    log = S.submissions_log(tmp_path)
+    log.write_text(json.dumps({"time_utc": f"{_utc_in(-1)}T01:00:00Z", "competition": "demo", "file": "late.csv",
+                               "status": "complete"}) + "\n")
+    capsys.readouterr()
+    assert "private 0.94200 (2 selected" in _finals_row(capsys)[1]
+    with log.open("a") as f:
+        f.write(json.dumps({"time_utc": f"{day}T08:00:00Z", "competition": "demo", "file": "b.csv",
+                            "status": "complete"}) + "\n")
+    assert _finals_row(capsys)[1] == (
+        f"your finals: stale: the latest read of the selection ({day} 05:10 UTC by `kgkit ledger sync-lb`) predates "
+        f"a submission at {day} 08:00 UTC: `python -m kgkit ledger sync-lb` reads it again")
+
+
+def test_predictiveness_never_scores_intended_picks_as_finals(tmp_path, monkeypatch, capsys, fake_kaggle):
+    """Picks recorded with `kgkit config final_picks=` and never read back from Kaggle are an intention."""
+    _ended_ws(tmp_path, final_picks=["0001_base", "0002_m2"])
+    fake_kaggle()
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    capsys.readouterr()
+    row = _finals_row(capsys)[1]
+    assert row.startswith("your finals: none selected on Kaggle (read ") and "0001_base" not in row
+
+
 def test_predictiveness_figures_or_why_not(tmp_path, monkeypatch, capsys, fake_kaggle):
     _ended_ws(tmp_path, validation="holdout+lb")
     fake_kaggle()

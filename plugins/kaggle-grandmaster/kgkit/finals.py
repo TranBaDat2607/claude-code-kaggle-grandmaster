@@ -1032,11 +1032,23 @@ def _stale_finals(root, st: S.CompetitionState, c: dict, read: dt.datetime) -> s
     confirmed = _utc_time(st.final_picks_confirmed) if picks else None
     if confirmed and confirmed > read and set(picks) != shown:
         return f"Kaggle's selection as `kgkit final` read it at {_hm(confirmed)}"
+    later = submitted_after(root, st, read)
+    return f"a submission at {_hm(later)}" if later else ""
+
+
+def deadline_end(st: S.CompetitionState) -> dt.datetime | None:
+    """The end of the deadline's day (UTC): no selection changes after it. None when the deadline is unknown."""
     day = S.deadline_date(st)
-    end = (dt.datetime.combine(day, dt.time(), tzinfo=dt.timezone.utc) + dt.timedelta(days=1)) if day else None
+    return (dt.datetime.combine(day, dt.time(), tzinfo=dt.timezone.utc) + dt.timedelta(days=1)) if day else None
+
+
+def submitted_after(root, st: S.CompetitionState, read: dt.datetime) -> dt.datetime | None:
+    """The last submission (failed ones left out) made after ``read`` and before the deadline, which may have been
+    selected or changed Kaggle's auto-selection pool since that read of the finals; a late one cannot be a final."""
+    end = deadline_end(st)
     later = [t for r in S.submission_records(root) if isinstance(r, dict) and r.get("status") != "failed"
              and (t := _utc_time(r.get("time_utc"))) and t > read and (end is None or t < end)]
-    return f"a submission at {_hm(max(later))}" if later else ""
+    return max(later) if later else None
 
 
 def _finals_line(root, st: S.CompetitionState, c: dict | None) -> str:

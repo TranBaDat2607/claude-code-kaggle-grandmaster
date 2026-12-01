@@ -41,13 +41,15 @@ def _num(v) -> float | None:
 
 
 def saved_list(root) -> dict:
-    """``{"scored": [...], "selected": [...]}`` as ``sync-lb`` saved them; empty lists when it has not run."""
+    """``{"scored": [...], "selected": [...], "read_at": ..., "saved": bool}`` as ``sync-lb`` saved them; empty
+    lists when it has not run."""
     try:
         d = json.loads(S.kaggle_list(root).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         d = {}
     d = d if isinstance(d, dict) else {}
-    return {k: [r for r in d.get(k) or [] if isinstance(r, dict)] for k in ("scored", "selected")}
+    out: dict = {k: [r for r in d.get(k) or [] if isinstance(r, dict)] for k in ("scored", "selected")}
+    return {**out, "read_at": str(d.get("read_at") or ""), "saved": bool(d)}
 
 
 def gather(recs: list[dict], rows: list[dict], holdout: bool) -> dict:
@@ -146,18 +148,69 @@ def _span(r: tuple[float, float] | None, digits: int = 5) -> str:
     return f"{lo:.{digits}f}" if lo == hi else f"{lo:.{digits}f} to {hi:.{digits}f}, depending on a tie at the cut"
 
 
-def finals_private(st: S.CompetitionState, recs: list[dict], saved: dict) -> dict:
-    """How many finals were selected on Kaggle and the team's private score from them (the best among them).
-    Kaggle's list saved by ``sync-lb`` is the truth; without it, a selection ``kgkit final`` confirmed."""
-    best = max if st.greater_is_better else min
-    if saved["scored"]:
-        got = [p for p in (_num(r.get("private_score")) for r in saved["selected"]) if p is not None]
-        return {"known": True, "n": len(saved["selected"]), "private": best(got) if got else None}
+SYNC_BY = "kgkit ledger sync-lb"
+_NEVER = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
+
+
+def selection_reads(root, st: S.CompetitionState, recs: list[dict], saved: dict) -> list[dict]:
+    """Every read of Kaggle's selection on record, oldest first (a read of unknown time before the dated ones):
+    ``{"at", "by", "ids", "private"}``. The reads are Kaggle's list ``sync-lb`` saved, the standing ``kgkit final`` or
+    ``kgkit standing`` cached, and the picks ``kgkit final`` confirmed. Intended picks (``kgkit config
+    final_picks=``) and the set ``kgkit final pick`` recommended are not reads: neither is Kaggle's selection."""
+    index = FN._index([r for r in recs if isinstance(r, dict) and isinstance(r.get("id"), str)])
+    out = []
+    if saved.get("saved"):
+        views = [FN._view(index, r) for r in saved["selected"]]
+        out.append({"at": FN._utc_time(saved.get("read_at")), "by": SYNC_BY, "ids": [FN._short(v) for v in views],
+                    "private": [v["private"] for v in views]})
+    c = FN.load_standing(root, st.slug)
+    if c is not None:
+        by = c.get("by") if c.get("by") in ("final", "standing") else "final"
+        out.append({"at": FN._utc_time(c.get("at")), "by": f"kgkit {by}",
+                    "ids": [str(x) for x in c.get("selected") or ()], "private": None})
     if st.final_picks and st.final_picks_confirmed:
-        by_id = {r.get("id"): r for r in recs if isinstance(r, dict)}
-        got = [p for p in (_num((by_id.get(i) or {}).get("lb_private")) for i in st.final_picks) if p is not None]
-        return {"known": True, "n": len(st.final_picks), "private": best(got) if got else None}
-    return {"known": False, "n": 0, "private": None}
+        out.append({"at": FN._utc_time(st.final_picks_confirmed), "by": "kgkit final",
+                    "ids": [str(p) for p in st.final_picks], "private": None})
+    return sorted(out, key=lambda r: r["at"] or _NEVER)
+
+
+def _read_text(r: dict) -> str:
+    return f"{FN._hm(r['at'])} by `{r['by']}`" if r["at"] else f"by `{r['by']}`, time unknown"
+
+
+def _private_of(names: list[str], recs: list[dict], saved: dict) -> list[float | None]:
+    """The private score of each final named as ``kgkit final`` names it: its ledger record's, else that of the one
+    submission in Kaggle's saved list with that name."""
+    index = FN._index([r for r in recs if isinstance(r, dict) and isinstance(r.get("id"), str)])
+    by_id = {r["id"]: r for r in recs if isinstance(r, dict) and isinstance(r.get("id"), str)}
+    rows: dict[str, list] = {}
+    for row in saved["scored"]:
+        v = FN._view(index, row)
+        rows.setdefault(FN._short(v), []).append(v["private"])
+    out = []
+    for name in names:
+        p = _num((by_id.get(name) or {}).get("lb_private"))
+        out.append(p if p is not None else (rows[name][0] if len(rows.get(name) or ()) == 1 else None))
+    return out
+
+
+def finals_private(root, st: S.CompetitionState, recs: list[dict], saved: dict) -> dict:
+    """The finals as the latest read of Kaggle's selection lists them (``selection_reads``), the team's private score
+    from them (the best among them), where and when they were read (``src``), an earlier read that listed others
+    (``older``), and ``stale`` when a submission made after that read and before the deadline may have changed them."""
+    best = max if st.greater_is_better else min
+    reads = selection_reads(root, st, recs, saved)
+    if not reads:
+        return {"known": False, "n": 0, "private": None, "ids": [], "src": "", "stale": "", "older": ""}
+    last = reads[-1]
+    later = FN.submitted_after(root, st, last["at"]) if last["at"] else None
+    older = next((r for r in reversed(reads[:-1]) if set(r["ids"]) != set(last["ids"])), None)
+    privs = last["private"] if last["private"] is not None else _private_of(last["ids"], recs, saved)
+    got = [p for p in privs if p is not None]
+    return {"known": True, "n": len(last["ids"]), "ids": last["ids"], "private": best(got) if got else None,
+            "src": _read_text(last), "stale": f"a submission at {FN._hm(later)}" if later else "",
+            "older": (f"an earlier read of the selection ({_read_text(older)}) listed "
+                      f"{', '.join(older['ids']) or 'none'}: the later one is scored") if older else ""}
 
 
 def _picked(span: tuple[float, float] | None, board: dict | None, greater: bool) -> str:
@@ -209,7 +262,8 @@ def report(st: S.CompetitionState, g: dict, finals: dict, top: int, board: dict 
     if g["own"]:
         by_cv = FN.best_of_n([(p["cv"], p["private"]) for p in g["own"]], n, greater)
         out.append(f"  best {val + ':':24s} {_picked(by_cv, board, greater)}")
-    none = finals["known"] and not finals["n"]
+    stale = finals.get("stale")
+    none = finals["known"] and not stale and not finals["n"]
     fitted = g.get("fitted_pts") or []
     if g["subs"]:
         out.append(f"  {'best public score:':29s} "
@@ -220,15 +274,21 @@ def report(st: S.CompetitionState, g: dict, finals: dict, top: int, board: dict 
         out.append(f"  {'best public, fitted included:':29s} "
                    f"{_picked(FN.best_of_n([(p['public'], p['private']) for p in both], n, greater), board, greater)}"
                    + ("; Kaggle's rule when nothing is selected" if none else ""))
+    src = finals.get("src") or "time unknown"
+    picked = f"{finals['n']} selected: {', '.join(finals.get('ids') or ())}; read {src}"
     if not finals["known"]:
         out.append(f"  {'your finals:':29s} unknown (`python -m kgkit ledger sync-lb` saves Kaggle's selection)")
+    elif stale:
+        out.append(f"  {'your finals:':29s} stale: the latest read of the selection ({src}) predates {stale}: "
+                   f"`python -m kgkit ledger sync-lb` reads it again")
     elif none:
-        out.append(f"  {'your finals:':29s} none selected on Kaggle: the public-score rule above applied")
+        out.append(f"  {'your finals:':29s} none selected on Kaggle (read {src}): the public-score rule above applied")
     elif finals["private"] is None:
-        out.append(f"  {'your finals:':29s} {finals['n']} selected, no private score on record")
+        out.append(f"  {'your finals:':29s} no private score on record ({picked})")
     else:
-        out.append(f"  {'your finals:':29s} {_picked((finals['private'],) * 2, board, greater)} "
-                   f"({finals['n']} selected)")
+        out.append(f"  {'your finals:':29s} {_picked((finals['private'],) * 2, board, greater)} ({picked})")
+    if finals.get("older"):
+        out.append(f"  note: {finals['older']}")
     every = g["subs"] or g["own"]
     if every:
         top_p = best(p["private"] for p in every)
@@ -345,7 +405,7 @@ def main(led, a) -> None:
         print("note: Kaggle's list is not saved (`python -m kgkit ledger sync-lb` saves it): every scored submission "
               "below is a ledger record, and submissions no record names are missing")
     top = max(2, int(a.top or 10))
-    finals = finals_private(st, led.records(), saved)
+    finals = finals_private(led.root, st, led.records(), saved)
     board = FN.load_board(led.root, st.slug)
     board = board if board and board.get("private") else None
     probes = FN.tuned_lines(st, led.records(), probes=True)  # untagged public-tuned blends blur the rows above
