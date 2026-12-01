@@ -449,6 +449,97 @@ def test_predictiveness_never_scores_intended_picks_as_finals(tmp_path, monkeypa
     assert row.startswith("your finals: none selected on Kaggle (read ") and "0001_base" not in row
 
 
+def _lineage_ws(root):
+    """`_ended_ws` with the decisions taken on it: base -> m2 -> m3 -> a16, then a17 kept and a20 discarded against
+    a16, and one run compared with a17 that was never submitted."""
+    led = _ended_ws(root)
+    for rid, parent, decision in [("0002", "0001", "keep"), ("0003", "0002", "keep"), ("0004", "0003", "keep"),
+                                  ("0005", "0004", "keep"), ("0006", "0004", "discard")]:
+        led.decide(rid, decision, parent=parent)
+    led.log("never_sent", 0.95, parent="0005_a17")
+    return led
+
+
+def test_predictiveness_measures_the_comparisons_the_decisions_were_taken_on(tmp_path, monkeypatch, capsys,
+                                                                            fake_kaggle):
+    """Each keep or discard compared a run with its parent. The level correlations say whether a signal ranked the
+    runs; this says whether a CV gain over the parent came with a private gain, and what the decisions on those
+    gains were worth, by the audit verdict of the run."""
+    from kgkit import dag as D
+
+    _lineage_ws(tmp_path)
+    D.append_audit(tmp_path, "0005", "CLEAN", "full", by="validation-auditor")
+    D.append_audit(tmp_path, "0006", "SUSPICIOUS", "full", by="validation-auditor")
+    fake_kaggle()
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    capsys.readouterr()
+    cli.main(["ledger", "predictiveness", "--top", "3"])
+    out = capsys.readouterr().out
+    assert ("Which comparisons predicted the private leaderboard: each run against the run it was compared with, "
+            "over the 5 of 6 comparisons with both runs scored privately (a gain is positive when better):") in out
+    rows = {l.split()[0] + " " + l.split()[1]: " ".join(l.split()) for l in out.splitlines()
+            if l.startswith("  CV gain") or l.startswith("  public gain")}
+    assert rows["CV gain"].startswith("CV gain 5 4 of 5 (80%) [")
+    assert rows["public gain"].startswith("public gain 5 3 of 5 (60%) [")
+    assert "  kept on the CV: private improved in 4 of 4" in out
+    assert ("  discarded on the CV: private improved in 1 of 1 (changes turned down that would have helped "
+            "privately)") in out
+    assert ("  by the run's audit verdict, CV and private gain in the same direction: CLEAN 1 of 1; SUSPICIOUS 0 of 1; "
+            "not audited 3 of 3") in out
+    assert out.index("Which comparisons") < out.index("Picking 2 final(s)")
+
+
+def test_predictiveness_has_no_comparison_table_without_decisions(tmp_path, monkeypatch, capsys, fake_kaggle):
+    _ended_ws(tmp_path)
+    fake_kaggle()
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    capsys.readouterr()
+    cli.main(["ledger", "predictiveness"])
+    assert "Which comparisons" not in capsys.readouterr().out
+
+
+def _rec(rid, cv, pub, prv, parent=None, **kw):
+    return {"id": rid, "cv": cv, "lb_public": pub, "lb_private": prv, "parent": parent, **kw}
+
+
+def test_comparison_points_skip_what_is_not_a_comparison_of_scores():
+    """A screen, a fitted file, a control or seed re-run, and a run on other folds are no CV comparison; a run with
+    no private score counts toward the total only. Gains are signed so that positive is better (lower-is-better
+    metrics too)."""
+    from kgkit import dag as D
+
+    recs = [_rec("0001_a", 0.50, 0.50, 0.50, folds_hash="f1"),
+            _rec("0002_b", 0.40, 0.45, 0.48, "0001_a", folds_hash="f1", decision="keep"),
+            _rec("0003_c", 0.45, None, None, "0001_a", folds_hash="f1"),
+            _rec("0004_screen", 0.30, 0.4, 0.4, "0001_a", fidelity={"rows": 0.1}),
+            _rec("0005_fit", 0.30, 0.4, 0.4, "0001_a", tags=["public-lb-fitted"]),
+            _rec("0006_ctrl", 0.50, 0.5, 0.5, "0001_a", control_of="0001_a"),
+            _rec("0007_other", 0.30, 0.4, 0.4, "0001_a", folds_hash="f2")]
+    pts, total = P.comparison_points(recs, D.Graph(recs, []), holdout=False, greater=False)
+    assert total == 2
+    assert [p["child"] for p in pts] == ["0002_b"]
+    assert pts[0]["cv"] == pytest.approx(0.10) and pts[0]["public"] == pytest.approx(0.05)
+    assert pts[0]["private"] == pytest.approx(0.02) and pts[0]["decision"] == "keep" and pts[0]["verdict"] is None
+
+
+def test_comparison_lines_leave_private_ties_out_of_the_shares():
+    pts = [{"cv": 0.01, "public": 0.01, "private": 0.0, "decision": "keep", "verdict": None},
+           {"cv": 0.01, "public": -0.01, "private": 0.02, "decision": "keep", "verdict": None}]
+    out = "\n".join(P.comparison_lines(pts, 2, "CV"))
+    assert " ".join(next(l for l in out.splitlines() if l.startswith("  CV gain")).split()).startswith(
+        "CV gain 1 1 of 1 (100%) [")
+    assert "  kept on the CV: private improved in 1 of 2 (1 no change)" in out
+    assert ("  note: 1 comparison(s) with no private change (Kaggle rounds private scores) left out of the shares"
+            in out)
+    assert "neighbouring" not in out and "audit verdict" not in out
+    assert P.comparison_lines([], 0, "CV") == []
+    assert P.comparison_lines([], 4, "CV") == [
+        "", "Comparisons: none of the 4 comparisons has both runs scored privately (only a submitted run has a private "
+            "score)."]
+
+
 def test_predictiveness_figures_or_why_not(tmp_path, monkeypatch, capsys, fake_kaggle):
     _ended_ws(tmp_path, validation="holdout+lb")
     fake_kaggle()

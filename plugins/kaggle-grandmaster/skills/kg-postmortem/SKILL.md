@@ -40,7 +40,9 @@ workspace docs: the endgame often left them wrong.
    private board for step 3. Was our final pick our best private? If not, by how much? When a crowd of teams sits
    within a unit or two of us and a cut-off falls inside it, say that the medal there was a coin flip.
 3. `kgkit ledger predictiveness --plot reports/figures`: which signal predicted private, over every
-   submission and among the strongest, each with n and a 95% interval. Also the private score and private rank
+   submission and among the strongest, each with n and a 95% interval; then the comparisons the decisions were
+   taken on (each run against its parent): how often a CV gain came with a private gain, what the keeps and
+   discards were worth privately, and the same by audit verdict. Also the private score and private rank
    each way of picking the finals would have given (best CV, best public, best public with fitted files, ours,
    best possible; "your finals" names the read of Kaggle's selection it scores and when, and says stale when a
    later submission may have changed it: run `kgkit ledger sync-lb` again), the public-to-private drop, and a row
