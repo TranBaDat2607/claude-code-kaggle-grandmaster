@@ -22,11 +22,11 @@ import {
   type Cli,
   type Paths,
   type Reading,
-  type Registry,
   accountEnv,
   accountsBrief,
   accountsOf,
   copyToken,
+  editRegistry,
   entryFor,
   failure,
   findCli,
@@ -37,7 +37,6 @@ import {
   quota as fetchQuota,
   readTokenInput,
   removeFile,
-  saveRegistry,
   sessionOutputs,
   submissions as fetchSubmissions,
   tilde,
@@ -48,7 +47,7 @@ import {
 import { lastLine } from './describe'
 import { LiveTracker, spark } from './live'
 import { type Platform, type Prev, machine as machineOf, nextPrev, platformOf, readGpus, readRaw, readTails, rows } from './probe'
-import { LOOK, RUNNING_BLUE, age, clockOf, endNotes, limitText, phaseToast, runOf } from './session'
+import { LOOK, RUNNING_BLUE, age, clockOf, endNotes, limitText, phaseToast, runOf, toastKey } from './session'
 import { UPDATE_COMMAND, kgUpdate } from './update'
 
 const PANE = 'kaggle-monitor'
@@ -153,7 +152,6 @@ const statusColor = (s: string) =>
 let platform: Platform = 'other'
 let P: Paths | undefined
 let cli: Cli | undefined
-let reg: Registry = { entries: {}, exists: false }
 let accounts: Account[] = []
 let active: string | undefined
 let isSwitched = false
@@ -220,10 +218,14 @@ async function say($: EngineInterface, text: string, isError = false) {
   await update($, noteA, () => ({ text, isError }))
 }
 
+/** Whether the CLI's own token file exists: the `main` account when no registry lists accounts. */
+async function hasDefaultToken($: EngineInterface, paths_: Paths): Promise<boolean> {
+  return $.fs.exists(paths_.defaultToken).catch(() => false)
+}
+
 async function reloadAccounts($: EngineInterface) {
   if (!P) return
-  reg = await loadRegistry($, P)
-  accounts = accountsOf(reg, P, await $.fs.exists(P.defaultToken).catch(() => false))
+  accounts = accountsOf(await loadRegistry($, P), P, await hasDefaultToken($, P))
   if (active && !activeAccount()) active = undefined
   await publishAccounts($)
 }
@@ -450,6 +452,12 @@ function stopAll() {
 }
 
 /** Toasts `kind` of a kernel once. */
+/**
+ * A running kernel's news (a phase of its session clock, its outputs readable): one line per kernel on the
+ * notification bar, each replacing the last. Its end (the status Kaggle reports) stays a toast of its own.
+ */
+const RUN_NEWS = { timeoutMs: 10000, place: 'bar' } as const
+
 function once(ref: string, kind: string): boolean {
   const s = told.get(ref) ?? new Set<string>()
   told.set(ref, s)
@@ -471,7 +479,8 @@ async function checkOutputs($: EngineInterface, a: Account, ref: string) {
   const n = outputs.files?.length ?? 0
   if (n && !before.outputs?.files?.length && once(ref, 'outputs')) {
     $.ui.toast(`Kaggle kernel ${ref} (${a.alias}): ${n}${outputs.isMore ? '+' : ''} output file${n === 1 ? '' : 's'} readable (kaggle kernels output)`, {
-      timeoutMs: 10000,
+      ...RUN_NEWS,
+      key: toastKey(ref),
     })
   }
 }
@@ -485,7 +494,7 @@ function watchSession($: EngineInterface, a: Account, k: Kernel, L: KernelLive |
   if (was !== undefined && was !== c.phase) {
     const text = phaseToast(c, L, k.ref, a.alias)
     // past the limit, then the log closed: one end, one toast
-    if (text && once(k.ref, c.phase === 'over' || c.phase === 'closed' ? 'end' : c.phase)) $.ui.toast(text, { timeoutMs: 10000 })
+    if (text && once(k.ref, c.phase === 'over' || c.phase === 'closed' ? 'end' : c.phase)) $.ui.toast(text, { ...RUN_NEWS, key: toastKey(k.ref) })
   }
   const key = `outputs:${k.ref}`
   if ((c.isScriptDone || c.isOver || c.isClosed) && due(key, L?.outputs?.files?.length ? OUTPUTS_FOUND_MS : OUTPUTS_MS, now)) {
@@ -723,12 +732,13 @@ async function addAccount($: EngineInterface) {
     check = dst
   }
   const account: Account = { alias, user, tokenPath: check }
-  if (!reg.exists) {
-    for (const a of accounts) reg.entries[a.alias] = entryFor(a, paths_)
-    reg.exists = true
+  const saved = await editRegistry($, paths_, await hasDefaultToken($, paths_), entries => {
+    entries[alias] = entryFor(account, paths_, entries[alias])
+  })
+  if (typeof saved === 'string') {
+    await say($, `${alias} was not saved: ${saved} Its token is in ${tilde(check, paths_)}.`, true)
+    return
   }
-  reg.entries[alias] = entryFor(account, paths_, reg.entries[alias])
-  await saveRegistry($, paths_, reg)
   await reloadAccounts($)
   formAlias = ''
   formGen++
@@ -748,12 +758,13 @@ async function removeAccount($: EngineInterface, alias: string) {
   }
   await update($, confirmA, () => '')
   const a = accounts.find(x => x.alias === alias)
-  if (!reg.exists) {
-    for (const x of accounts) reg.entries[x.alias] = entryFor(x, P)
-    reg.exists = true
+  const saved = await editRegistry($, P, await hasDefaultToken($, P), entries => {
+    delete entries[alias]
+  })
+  if (typeof saved === 'string') {
+    await say($, `${alias} was not removed: ${saved}`, true)
+    return
   }
-  delete reg.entries[alias]
-  await saveRegistry($, P, reg)
   await reloadAccounts($)
   await update($, quotasA, q => Object.fromEntries(Object.entries(q).filter(([k]) => k !== alias)))
   await update($, kernelsA, k => Object.fromEntries(Object.entries(k).filter(([x]) => x !== alias)))
