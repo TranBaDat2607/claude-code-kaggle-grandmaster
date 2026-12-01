@@ -118,9 +118,8 @@ Ask everything the budget needs in one message, before the first experiment: whe
 7. Every ~3 kept improvements: refresh the ensemble (`ensemble-architect`) and prepare a candidate
    submission file with its honest CV.
 8. When `status` warns about many decisions on the same folds, or every ~20 decisions: run
-   `kgkit recheck --seed <new> --run "<old pipeline>" --run "<current pipeline>" --exp <root_id>
-   <baseline_id> --truth data/train.csv:<target>` (root from `kgkit ledger lineage`). If the gain
-   shrank or did not survive, reverse-ablate the marginal KEEPs before adding new ideas
+   `kgkit recheck --chain <baseline_id> --seed <new>` (the plan), then with `--execute` (each kept step
+   re-run on fresh folds). If a step SHRANK or was LOST, reverse-ablate it before adding new ideas
    (`grandmaster-playbook`, "Guarding against overfitting the CV itself"). If `kgkit backlog fidelity` or
    `kgkit sweep fidelity` shows screens disagree with full runs, raise screen fidelity before promoting more ideas.
 9. Repeat until the budget is exhausted, then `kgkit grind stop --session ${CLAUDE_SESSION_ID} --reason "<budget spent | why it stopped>"`.

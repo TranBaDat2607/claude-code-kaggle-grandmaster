@@ -46,7 +46,7 @@ code.
    (`kgkit status` warns at 20), and how much of the baseline's lineage (`kgkit ledger lineage`) rests on
    marginal KEEPs? Large automated searches (feature search, Optuna, big stacks) count heavily. Without a
    fresh-seed recheck (`reports/recheck_s*.md` from `kgkit recheck`) or a holdout, report the CV as
-   optimistic and give the exact `kgkit recheck` command to run.
+   optimistic and give the exact `kgkit recheck --chain <id> --seed 7` command to run.
 
 ## Output format
 End with the two lines the dossier gives, as the last lines, with one verdict. They are how the verdict is

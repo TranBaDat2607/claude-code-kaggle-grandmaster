@@ -997,7 +997,9 @@ def cmd_status(a):
                   "marginal KEEPs as provisional (`kgkit ledger lineage`).")
         elif not st.holdout and n_dec >= 20:
             print(f"{n_dec} keep/discard decisions taken on the current folds: the CV is getting optimistic. "
-                  "Re-check on a fresh fold seed: `kgkit recheck --seed 7 --run <old> --run <current> --exp <root> <baseline>`")
+                  f"Re-check the accepted chain on a fresh fold seed: `kgkit recheck --chain "
+                  f"{(led.baseline(fallback=False) or {}).get('id', '<baseline>')} --seed 7` (the plan; --execute "
+                  "re-runs each kept step and says which held)")
         bl, fitted = FN.public_headline(recs, st)
         if bl is not None or fitted is not None:
             head = (f"best public LB: {bl['lb_public']:.5f} ({bl['id']}, CV {fmt_cv(bl)}"
@@ -4268,6 +4270,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--run", action="append", default=[],
                    help="shell command training one pipeline (old first, current last); runs with KG_FOLDS_FILE set")
     s.add_argument("--existing", nargs=2, metavar=("OLD", "NEW"), help="use already-run recheck records instead of --run")
+    s.add_argument("--chain", metavar="ID", help="recheck every kept step of the lineage behind ID: each re-run from "
+                                                 "the command its record kept, and which steps held, shrank or were "
+                                                 "lost (without --execute: the plan)")
+    s.add_argument("--execute", action="store_true", help="--chain: run the commands (each trains a pipeline)")
     s.add_argument("--exp", nargs=2, metavar=("OLD", "NEW"), help="the same pipelines' records on the frozen split")
     s.add_argument("--truth", help="FILE:COLUMN: add a paired OOF bootstrap")
     s.add_argument("--metric")
