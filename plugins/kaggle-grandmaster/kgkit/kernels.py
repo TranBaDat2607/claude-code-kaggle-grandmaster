@@ -883,6 +883,7 @@ def download_inputs(items: list[dict], root: Path, ref_dir: Path, max_bytes: int
     Kaggle did not give are only known afterwards). A notebook output holding only a .py (and its log) is a utility
     script: it is copied into ``ref_dir`` so the local script's ``import`` finds it. Returns what happened."""
     from . import datasets as DS
+    from . import provenance as P
 
     said, spent = [], 0
     for it in items:
@@ -911,6 +912,7 @@ def download_inputs(items: list[dict], root: Path, ref_dir: Path, max_bytes: int
             said.append(f"{it['ref']}: FAILED ({why}); {human(got)} in {it['local']}")
             continue
         said.append(f"{it['ref']}: {human(got)} -> {it['local']}")
+        P.remember_input(dest, it["kind"], it["ref"], root)
         files = [p for p in dest.rglob("*") if p.is_file()]
         py = [p for p in files if p.suffix == ".py"]
         if it["kind"] == "notebook" and len(py) == 1 and all(p.suffix in (".py", ".log") for p in files):

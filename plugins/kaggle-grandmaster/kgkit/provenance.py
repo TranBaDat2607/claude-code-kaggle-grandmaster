@@ -162,6 +162,18 @@ def record_input(root: str | Path, local: str | Path, kind: str, ref: str) -> No
     tmp.replace(path)
 
 
+def remember_input(local: str | Path, kind: str, ref: str, root: str | Path | None = None) -> None:
+    """:func:`record_input` in the project around ``local`` (default: the one the current folder is in); outside a
+    project, or when the file cannot be written, nothing: a download never fails on it."""
+    root = root or S.find_root(".")
+    if root is None:
+        return
+    try:
+        record_input(root, local, kind, ref)
+    except OSError:
+        pass
+
+
 def of_path(path: str, reg: list[dict]) -> dict | None:
     p = str(path).replace("\\", "/")
     m = KAGGLE_INPUT.search(p)

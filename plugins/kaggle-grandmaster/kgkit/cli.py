@@ -3470,6 +3470,10 @@ def cmd_datasets(a):
     from . import datasets as DS
 
     res = DS.pull(a.dataset, a.dest, files=a.files, per_file=a.per_file, force=a.force, unzip=not a.no_unzip)
+    if res["mode"] == "whole" or res["files"]:
+        from . import provenance as P
+
+        P.remember_input(a.dest, "dataset", a.dataset)
     if res["mode"] == "whole":
         print(f"downloaded {a.dataset} -> {res['dest']}")
         return

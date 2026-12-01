@@ -5,6 +5,7 @@ never guessed, and `--set` records the answer."""
 
 import datetime as dt
 import json
+from pathlib import Path
 
 import pytest
 
@@ -188,3 +189,67 @@ def test_import_and_add_record_where_the_work_came_from(ws, binary_df, capsys):
                     "fork": {"kind": "notebook", "ref": "bob/fork-me", "owner": "bob"}}
     with pytest.raises(SystemExit, match="KIND"):
         cli.main(["ledger", "add", "fork2", "lb-only", "--from", "bob/fork-me"])  # add has no --source to default to
+
+
+# ----------------------------------------------------------------------------- paths: the inputs the project mounts
+def test_a_kaggle_input_path_names_its_dataset_or_competition(led):
+    stack = _stack(led, "stack", ["/kaggle/input/datasets/alice/oof-bank/oof_gb.npy",
+                                  {"name": "orig", "path": "/kaggle/input/competitions/demo/train.csv"}])
+    leaves = _leaves(led, stack)
+    assert (leaves["/kaggle/input/datasets/alice/oof-bank/oof_gb.npy"]["kind"],
+            leaves["/kaggle/input/datasets/alice/oof-bank/oof_gb.npy"]["owner"]) == ("dataset", "alice")
+    assert (leaves["orig"]["kind"], leaves["orig"]["ref"]) == ("competition", "demo")
+
+
+def test_a_mounted_input_resolves_through_the_projects_kernel_metadata(led):
+    """Any competition type: OOF columns from a dataset, a notebook's output, a model's weights. Kaggle mounts each
+    under /kaggle/input/<name>; the local copy sits in data/ext/<name>."""
+    k = led.root / "kernels" / "final"
+    k.mkdir(parents=True)
+    (k / "kernel-metadata.json").write_text(json.dumps({
+        "id": "me/final", "dataset_sources": ["alice/oof-bank"], "kernel_sources": ["bob/compact-lm"],
+        "model_sources": ["carol/gemma/PyTorch/2b/1"], "competition_sources": ["demo"]}))
+    stack = _stack(led, "stack", [
+        "/kaggle/input/oof-bank/oof_gb.npy",
+        {"name": "lm7", "path": "data/ext/compact-lm/lm7_oof.npy"},
+        {"name": "gemma", "path": "/kaggle/input/gemma/pytorch/2b/1/model.safetensors"},
+    ])
+    leaves = _leaves(led, stack)
+    assert (leaves["/kaggle/input/oof-bank/oof_gb.npy"]["kind"],
+            leaves["/kaggle/input/oof-bank/oof_gb.npy"]["ref"]) == ("dataset", "alice/oof-bank")
+    assert (leaves["lm7"]["kind"], leaves["lm7"]["owner"]) == ("notebook", "bob")
+    assert (leaves["gemma"]["kind"], leaves["gemma"]["owner"]) == ("model", "carol")
+
+
+def test_datasets_pull_remembers_where_it_put_a_dataset(led, monkeypatch):
+    from kgkit import datasets as DS
+
+    monkeypatch.setattr(DS, "pull", lambda ds, dest, **kw: {"mode": "whole", "dest": str(dest), "files": None,
+                                                            "failed": []})
+    cli.main(["datasets", "pull", "dariush/golem-oof-library", "data/ext/golem"])
+    stack = _stack(led, "stack", [{"name": "golem_a", "path": "data/ext/golem/oofs/oof_a.npy"}])
+    leaf = _leaves(led, stack)["golem_a"]
+    assert (leaf["kind"], leaf["ref"], leaf["owner"]) == ("dataset", "dariush/golem-oof-library", "dariush")
+
+
+def test_kernels_inputs_download_remembers_each_input_it_fetched(led, monkeypatch):
+    from kgkit import datasets as DS
+    from kgkit import kernels as K
+
+    def fake_pull(ds, dest, **kw):
+        (dest / "oof.npy").write_bytes(b"x")
+        return {"mode": "whole", "dest": str(dest), "files": None, "failed": []}
+
+    def fake_kaggle(args, timeout=None):
+        (Path(args[args.index("-p") + 1]) / "out.npy").write_bytes(b"x")
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(DS, "pull", fake_pull)
+    monkeypatch.setattr(K, "_kaggle", fake_kaggle)
+    items = [{"kind": "dataset", "ref": "alice/oof-bank", "local": "data/ext/oof-bank"},
+             {"kind": "notebook", "ref": "bob/compact-lm", "local": "data/ext/compact-lm"},
+             {"kind": "dataset", "ref": "eve/failed", "local": "data/ext/failed", "present": True}]
+    (led.root / "ref").mkdir()
+    K.download_inputs(items, led.root, led.root / "ref", 10 ** 9)
+    reg = {e["local"]: e["ref"] for e in P.registry(led.root) if e.get("local")}
+    assert reg == {"data/ext/oof-bank": "alice/oof-bank", "data/ext/compact-lm": "bob/compact-lm"}
