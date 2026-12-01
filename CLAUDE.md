@@ -43,8 +43,8 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
   cannot cover, a download of a public notebook's inputs (`kgkit kernels inputs --download`: ask, naming its
   --max-gb), a read of the sealed vault's labels (`~/.kaggle-gm/vault/`, `kgkit.vault.names_vault`: a
   command naming it, `hooks/pre_file.py` for the file tools), or a `git add`/`commit`/`push` that would send
-  credentials or competition data (deny) or other never-public files (ask; `kgkit/repoguard.py`, whose lists the
-  git hooks share). `hooks/audit_stop.py` holds a turn (Stop / SubagentStop `decision: block`) only once per run for a
+  credentials or competition data (deny) or other never-public files, or one that names a helper Kaggle account of the registry, the home folder or a Claude session folder
+  (ask; `kgkit/repoguard.py`, whose lists the git hooks share; the git hooks only warn). `hooks/audit_stop.py` holds a turn (Stop / SubagentStop `decision: block`) only once per run for a
   run that owes its audit, and sends validation-auditor's report back once when it lacks its AUDITED/VERDICT lines;
   the verdict it records is the only one written `by: validation-auditor` (agent_type in the payload).
   `hooks/challenge_stop.py` records data-detective's challenge verdict (CHALLENGED/VERDICT/PROB/KILL lines) on the

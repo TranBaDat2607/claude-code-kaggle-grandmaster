@@ -36,7 +36,9 @@ Re-check the regime whenever an account is added, the quota resets, or the deadl
   run `gpu quota` again before committing hours on a cached figure). With several accounts registered in the Kaggle
   pane (`~/.kaggle/kg_accounts.json`), `kgkit gpu quota --all` reads each one's hours (as that account, never
   printing a token) and the session brief lists them; a `gpu build` run goes to the account whose hours fit it best
-  ([references/plan-and-diagnose.md](references/plan-and-diagnose.md#several-accounts)).
+  ([references/plan-and-diagnose.md](references/plan-and-diagnose.md#several-accounts)). In notes, code and
+  READMEs git tracks, call a helper account by its alias (`acc2`), not its username: the commit guard asks when a
+  file names one, since a public repository would tie the accounts to you.
 - Per-session limit 12 h (GPU/CPU), 9 h (TPU). The push timeout `-t` (`--hours`) caps a run below that, and a
   capped run never burns more than its cap. A push without `-t` reserves the full session limit until the run is
   seen finished.

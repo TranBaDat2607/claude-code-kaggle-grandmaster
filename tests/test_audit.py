@@ -27,6 +27,12 @@ def git(root, *args):
                           text=True).stdout
 
 
+@pytest.fixture(autouse=True)
+def _no_global_gitconfig(tmp_path_factory, monkeypatch):
+    """The machine's own git identity (a real user.email) must not reach the report."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path_factory.mktemp("git") / "no-global-gitconfig"))
+
+
 def commit(root, msg="change"):
     git(root, "add", "-A")
     git(root, "commit", "-qm", msg)
@@ -421,3 +427,37 @@ def test_an_exact_copy_says_whether_it_copies_a_competition_file(comp):
     assert other["severity"] == "check" and "not one of the competition's files" in other["why"][0]
     assert comp_copy["severity"] == "leak"
     assert comp_copy["why"][0] == "an exact copy of data/sample_submission.csv, a competition file"
+
+
+def test_private_details_and_commit_emails(tmp_path, monkeypatch, capsys):
+    """A helper account named in a file deleted later is still in history; the authors' real addresses are listed
+    masked, GitHub's noreply ones are not."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    reg = tmp_path / "kg_accounts.json"
+    reg.write_text(json.dumps({"main": {"user": "mainacct"}, "acc2": {"user": "helperone", "token_file": "t2"}}))
+    monkeypatch.setenv("KGKIT_ACCOUNTS_FILE", str(reg))
+    git(root, "init", "-q")
+    (root / "notes.md").write_text("ran on helperone\n")
+    (root / "kernel-metadata.json").write_text('{"id": "helperone/k"}\n')
+    git(root, "add", "-A")
+    subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=alice.smith@gmail.com", "-c", "commit.gpgsign=false",
+                    "commit", "-qm", "one"], cwd=root, check=True)
+    (root / "kernel-metadata.json").unlink()
+    (root / "notes.md").write_text("ran on acc2\nmainacct submits\nhelperone again\n")
+    git(root, "add", "-A")
+    subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=1+a@users.noreply.github.com", "-c",
+                    "commit.gpgsign=false", "commit", "-qm", "two"], cwd=root, check=True)
+    git(root, "config", "user.email", "alice.smith@gmail.com")
+    res = AU.run(root, online=False, save=False)
+    priv = {x["path"]: x for x in res["private"]}
+    assert set(priv) == {"notes.md", "kernel-metadata.json"}
+    assert priv["notes.md"]["in_head"] and priv["notes.md"]["what"] == [
+        "your Kaggle account helperone (acc2 in the Kaggle pane) (line 3)"]
+    assert not priv["kernel-metadata.json"]["in_head"] and not priv["kernel-metadata.json"]["in_tree"]
+    assert res["emails"] == [{"email": "al...@gmail.com", "commits": 1}]
+    assert res["user_email"] == "al...@gmail.com"
+    assert res["leaks"] == []  # not competition data: the exit status stays 0
+    text = "\n".join(AU.report(res))
+    assert "PRIVATE: files that name you (2)" in text and "alice.smith" not in text
+    assert "kgkit repo-guard local" in text and "users.noreply.github.com" in text and "git filter-repo" in text
