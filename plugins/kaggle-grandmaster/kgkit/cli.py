@@ -1525,6 +1525,8 @@ def cmd_ledger(a):
         if len(chain) > 2:
             print("\nreverse ablation: re-test removing each marginal KEEP above from the current baseline; "
                   "small gains decided on the same folds can be noise that compounded.")
+    elif a.action == "members":
+        _ledger_members(led, a)
     elif a.action == "import":
         import numpy as np
 
@@ -1538,6 +1540,24 @@ def cmd_ledger(a):
                              **({"track": a.track} if a.track else {}))
         print(f"logged {r['id']}: CV {r['cv']:.5f}" + (f" +/- {E.fmt_se(r['cv_std'])}" if r.get("cv_std") else "")
               + f" [{a.source}]")
+
+
+def _ledger_members(led, a) -> None:
+    """`ledger members <id> [--set NAME=KIND[:REF] ...] [--json]`: the leaves of a blend or a stack with whose work
+    each is (kgkit.provenance); --set records the answers first."""
+    from . import provenance as P
+
+    rec = led.get(a.args[0])
+    if a.set:
+        try:
+            done = P.set_answers(led, rec["id"], a.set)
+        except ValueError as e:
+            raise SystemExit(str(e)) from None
+        if not a.json:
+            print("recorded: " + "; ".join(done) + "\n")
+        rec = led.get(rec["id"])
+    rep = P.report(rec, led.records(), led.root)
+    print(json.dumps(rep, indent=1) if a.json else P.format_report(rep))
 
 
 def _ledger_phase(led, a) -> None:
@@ -3787,6 +3807,11 @@ _LEDGER_OPTIONS = [
     ("--plot", dict(metavar="DIR", help="predictiveness: also write public_vs_private.png, private_over_time.png, "
                                         "cv_vs_private.png and cv_gain_vs_private_gain.png to DIR (needs matplotlib)")),
     ("--mermaid", dict(action="store_true", help="dag: print a Mermaid flowchart instead of the tree")),
+    ("--json", dict(action="store_true", help="members: print the tree, the leaves and the summary as JSON")),
+    ("--set", dict(action="append", metavar="NAME=KIND[:REF]",
+                   help="members: record whose work a member is (a name or a glob of the stack's members; KIND one of "
+                        "own, notebook, dataset, model, teammate, competition, external, unknown; REF owner/slug, a "
+                        "teammate's name); repeatable")),
     ("--change", dict(help="the one change this run tests, in words (e.g. 'OOF target encoding of city')")),
     ("--change-kind", dict(choices=list(_dag.KINDS),
                            help="what kind of change it is: " + ", ".join(_dag.LEAK_PRONE) + " are leak-prone and "
@@ -3845,6 +3870,9 @@ _LEDGER_ACTIONS = {
     "dag": ("the experiment graph: each record under the run it was compared with, blends with their members, and "
             "each node's audit (kgkit.dag); with a record: its path to the root, its siblings and its children",
             [("exp_id", "?", "a record (default: the whole ledger)")], "--mermaid"),
+    "members": ("a blend or a stack resolved, recursively, to its leaves: for each, whose work it is (own record, "
+                "notebook, dataset, model, teammate) and its owner, from the ledger, the stack's member entries and "
+                "the inputs the project mounts; what is unknown is listed to confirm", [_EXP], "--set --json"),
     "import": ("import predictions made elsewhere (teammate, public notebook)",
                [("name", None, "experiment name"), ("oof", None, "OOF predictions: .npy or FILE:COLUMN")],
                "--test --truth --folds --cv --notes --source --track --tag"),
