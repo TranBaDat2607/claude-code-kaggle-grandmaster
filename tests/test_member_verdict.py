@@ -23,6 +23,14 @@ from kgkit.experiment import Ledger
 U = 1e-5  # one unit: 1e-5 of AUC
 
 
+@pytest.fixture(autouse=True)
+def _no_calibration_record(tmp_path_factory, monkeypatch):
+    """The floor of the bar reads ~/.kaggle-gm/calibration.jsonl: none here."""
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+
+
 def _rows(gains, se):
     return [{"question": "paired", "gain": g, "se": se} for g in gains]
 

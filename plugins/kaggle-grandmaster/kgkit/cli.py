@@ -1470,6 +1470,10 @@ def cmd_ledger(a):
         _member_note(led, [r for r in done if r.get("member")])
     elif a.action == "phase":
         _ledger_phase(led, a)
+    elif a.action == "calibration":
+        from . import calibration as CA
+
+        CA.main(led, a)
     elif a.action == "journey":
         from . import journey as J
 
@@ -3763,6 +3767,7 @@ _LEDGER_OPTIONS = [
     ("--dry-run", dict(action="store_true", help="sync-lb: show what would change and write nothing")),
     ("--top", dict(type=int, default=10, help="predictiveness: k for the k strongest records by public score and "
                                               "by CV (default 10)")),
+    ("--save", dict(action="store_true", help="calibration: keep the record for the next competitions")),
     ("--records", dict(help="phase: put these existing records in the phase: an id, a list 3,7,9 or a range 12..20")),
     ("--out", dict(default="journey/experiments.md", help="journey: the file to write (default "
                                                           "journey/experiments.md)")),
@@ -3810,6 +3815,9 @@ _LEDGER_ACTIONS = {
                [("exp_id", None, "ledger id or name, a list 3,7,9 or a range 12..20"),
                 ("baseline|keep|discard|inconclusive", None, "the decision"), ("note", "*", "why")],
                "--parent --member --track --unaudited --accept-bias"),
+    "calibration": ("after the deadline: did the keeps below 2 paired SE hold on private? With --save, kept in "
+                    "~/.kaggle-gm/calibration.jsonl, where the next competition's member/final bar reads its floor",
+                    [], "--save"),
     "phase": ("name the phase new records belong to (no name: list the phases), or put past records in one",
               [("name", "*", "the phase, e.g. stacking public OOFs")], "--records"),
     "journey": ("write journey/experiments.md: every record by phase, its parent, change, scores, decision and a "

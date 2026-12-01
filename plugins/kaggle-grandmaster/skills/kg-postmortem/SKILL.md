@@ -53,7 +53,8 @@ workspace docs: the endgame often left them wrong.
    gap between two signals is a finding only when it is large next to the intervals. Over the whole competition
    any signal looks good, because early gains are large; the top-k rows are the ones that matter. Then: which
    risky components helped or hurt, and how big was the shake-up for us and at the top of the LB
-   (`kaggle competitions leaderboard <slug> --show`)?
+   (`kaggle competitions leaderboard <slug> --show`)? Then `kgkit ledger calibration --save`: how many keeps
+   below 2 paired SE held on private, kept across competitions to set the next one's member/final bar.
 4. `kgkit discussions sync` (live, so write-ups posted today are included), then
    `kgkit discussions solutions` (write-ups ranked by the private leaderboard; read one with
    `kgkit discussions writeup <rank> --save`). Launch `solution-researcher` with those ranks and thread ids to

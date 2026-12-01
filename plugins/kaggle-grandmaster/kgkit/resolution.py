@@ -20,9 +20,15 @@ Standard library only: the session brief may read it.
 
 from __future__ import annotations
 
+import json
+import math
+from pathlib import Path
+
 from . import evalset as E
 
 FLOOR = 0.6            # the lowest P(gain > 0) bar for a member or final, until the user's calibration sets it
+FLOOR_MIN_N = 10       # sub-SE keeps on record (pooled over competitions) before the record sets the floor
+FLOOR_RANGE = (0.55, 0.977)
 R_MIN = 1.0            # ranks one SE must move near the target for small gains to count
 BAND_SE = 2.0          # the band around the target's score, in paired SE
 ADV_AUC_MAX = 0.7      # train/test shift beyond which CV does not resolve small gains
@@ -144,10 +150,44 @@ def check(root, st, recs: list[dict]) -> dict:
     return res
 
 
-def calibration_floor() -> float:
-    """The lowest P(gain > 0) bar a member or a final can get (``compare.p_star``): ``FLOOR`` until the user's own
-    record of sub-2-SE keeps on private boards says otherwise (part 5)."""
-    return FLOOR
+def calibration_path() -> Path:
+    return Path.home() / ".kaggle-gm" / "calibration.jsonl"
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson interval of a share ``k`` of ``n``."""
+    p, d = k / n, 1 + z * z / n
+    mid, half = (p + z * z / (2 * n)) / d, z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return max(0.0, mid - half), min(1.0, mid + half)
+
+
+def calibration_floor(extra: dict | None = None) -> float:
+    """The lowest P(gain > 0) bar a member or a final can get (``compare.p_star``), from the user's own record
+    (``kgkit.calibration``): with ``FLOOR_MIN_N`` or more keeps below 2 SE pooled over competitions, 1 minus the lower
+    bound of the share that held on private (a record of holding lowers the bar, one of failing raises it to the
+    2-SE rule), else ``FLOOR``. ``extra``: a record not saved yet. Never raises."""
+    n = held = 0
+    try:
+        p = calibration_path()
+        lines = p.read_text(encoding="utf-8").splitlines() if p.is_file() else []
+        recs = []
+        for line in lines:
+            try:
+                recs.append(json.loads(line))
+            except ValueError:
+                continue
+        if extra:
+            recs = [r for r in recs if isinstance(r, dict) and r.get("slug") != extra.get("slug")] + [extra]
+        for r in recs:
+            b = (r.get("sub_se") or {}) if isinstance(r, dict) else {}
+            if isinstance(b.get("n"), int) and isinstance(b.get("held"), int) and 0 <= b["held"] <= b["n"]:
+                n, held = n + b["n"], held + b["held"]
+    except Exception:
+        return FLOOR
+    if n < FLOOR_MIN_N:
+        return FLOOR
+    lo, _ = wilson(held, n)
+    return min(FLOOR_RANGE[1], max(FLOOR_RANGE[0], 1 - lo))
 
 
 def line(res: dict) -> str:
