@@ -54,6 +54,10 @@ class CompetitionState:
     eval_groups: str = ""
     public_lb_n: int | None = None    # rows in the public LB split: projects noise to the LB's sample size
     rope: float | None = None         # gains within +/- rope are "practically equivalent"
+    # The rank whose neighbourhood decides whether gains below 2 paired SE matter (kgkit.resolution); None: the next
+    # medal cut-off above the best honest public score. adv_auc: the last `kgkit adv` (train/test shift).
+    target_rank: int | None = None
+    adv_auc: float | None = None
     # What the work is about now ("stacking public OOFs", "final week"): every new ledger record carries it, and the
     # journey of the finished competition is told phase by phase (`kgkit ledger phase`, `kgkit ledger journey`).
     phase: str = ""

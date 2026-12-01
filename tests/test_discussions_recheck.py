@@ -344,3 +344,51 @@ def test_pages_and_kernels_hints_name_another_competition(live_ws, monkeypatch, 
     monkeypatch.setattr(K, "format_top", lambda rows, scores=True: "(none)")
     cli.main(["kernels", "top", "--competition", "other-comp", "--no-score"])
     assert "next: python -m kgkit kernels pull <ref> --competition other-comp" in capsys.readouterr().out
+
+
+# ----------------------------------------------------------------------------- #165 the accepted chain
+CHAIN_SCRIPT = '''import os, sys
+from kgkit.experiment import Ledger
+name = sys.argv[1]
+fresh = bool(os.environ.get("KG_RECHECK"))
+# frozen split: root .800, a +.010, b +.005; fresh split: a still +.009, b -.003 (it was selection noise)
+mean = {"root": .800, "a": .810, "b": .815}[name] if not fresh else {"root": .800, "a": .809, "b": .806}[name]
+wiggle = [0.001, -0.001, 0.0005, -0.0005, 0.0]
+led = Ledger()
+rec = led.log(name, mean, fold_scores=[mean + w * (1 + len(name)) for w in wiggle])
+'''
+
+
+def test_recheck_chain_reruns_each_kept_step_and_says_which_held(tmp_path, plugin_root, binary_df):
+    ws = tmp_path
+    run(["init", "demo", "--metric", "auc", "--target", "target", "--id-col", "id"], ws, plugin_root)
+    binary_df.to_csv(ws / "data" / "train.csv", index=False)
+    run(["folds", "data/train.csv", "--target", "target", "--id-col", "id", "--out", "data/folds.csv"], ws, plugin_root)
+    (ws / "src").mkdir(exist_ok=True)
+    (ws / "src" / "run.py").write_text(CHAIN_SCRIPT, encoding="utf-8")
+    env = dict(os.environ, PYTHONPATH=str(plugin_root), KGKIT_HOME=str(plugin_root))
+    for name in ("root", "a", "b"):
+        subprocess.run([sys.executable, "src/run.py", name], cwd=ws, env=env, check=True, capture_output=True)
+    led = Ledger(ws)
+    led.decide("0001", "baseline")
+    led.decide("0002", "keep", parent="0001")
+    led.decide("0003", "keep", parent="0002")
+    c = led.update(led.log("c", 0.817, parent="0003")["id"], cmd=None)  # by hand (here pytest's argv): no command
+    led.decide(c["id"], "keep", parent="0003")
+    assert led.get("0001")["cmd"] == "python src/run.py root"
+
+    plan = run(["recheck", "--chain", c["id"], "--seed", "11"], ws, plugin_root)
+    assert "src/run.py root" in plan.stdout and "not re-runnable" in plan.stdout and "--execute" in plan.stdout
+    assert not [r for r in Ledger(ws).records() if r.get("recheck")]  # nothing runs without --execute
+
+    out = run(["recheck", "--chain", c["id"], "--seed", "11", "--execute"], ws, plugin_root).stdout
+    rc = [r for r in Ledger(ws).records() if r.get("recheck")]
+    assert [(r["name"], r["recheck_of"]) for r in rc] == [("root", "0001_root"), ("a", "0002_a"), ("b", "0003_b")]
+    assert "0001_root -> 0002_a" in out and "HELD" in out.split("0001_root -> 0002_a")[1].splitlines()[0]
+    assert "LOST" in out.split("0002_a -> 0003_b")[1].splitlines()[0]
+    assert "not re-runnable" in out.split("0003_b -> 0004_c")[1].splitlines()[0]
+    assert "1 of 2 re-run step(s) held" in out
+    assert (ws / "reports" / "recheck_chain_s11.md").is_file()
+    again = run(["recheck", "--chain", c["id"], "--seed", "11", "--execute"], ws, plugin_root).stdout
+    assert len([r for r in Ledger(ws).records() if r.get("recheck")]) == 3  # resumed: nothing re-run twice
+    assert "1 of 2 re-run step(s) held" in again

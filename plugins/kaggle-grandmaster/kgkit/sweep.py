@@ -560,7 +560,7 @@ def run(root, name: str, parallel: int = 1, one: bool = False, dry_run: bool = F
 def decide(root, name: str) -> dict:
     """Record what became of each screen of a sweep: pruned at its rung (discard) or promoted (inconclusive). The
     finalists, full runs, are left to `exp finish`. Records decided already are left as they are."""
-    from .cli import _finish_command
+    from .cli import _finish_command, _record_hint
     from .experiment import Ledger
 
     st, led = load(root, name), Ledger(root)
@@ -599,8 +599,9 @@ def decide(root, name: str) -> dict:
             print(f"  finalist {v}: {rec['id']} lost to {best}: "
                   f"kgkit exp finish {rec['id']} discard \"lost to {best} in sweep {name}\"")
         else:
-            print(f"  finalist {v}: {rec['id']} {dec.upper()} against {st['base']}: "
-                  f"{_finish_command(led, rec['id'], st['base'], dec)}")
+            how = (_record_hint(led, rec["id"], st["base"], dec) if dec == "blocked"
+                   else _finish_command(led, rec["id"], st["base"], dec))
+            print(f"  finalist {v}: {rec['id']} {dec.upper()} against {st['base']}: {how}")
     blend = _blend_line(led, st, name, [rec for _, _, rec in finalists])
     if blend:
         print(blend)

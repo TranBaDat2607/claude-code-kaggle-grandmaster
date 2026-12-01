@@ -73,7 +73,8 @@ backlog top idea → hypothesis → smallest change that tests it → run on fro
   both when they log a run with `--parent`; `kgkit ledger compare <new> --truth data/train.csv:<target> --folds
   data/folds.csv:fold` compares any two records (add `--groups` when rows are clustered, e.g. images per patient;
   `exp finish` takes the same options). Positive but within ~2 paired
-  standard errors = INCONCLUSIVE: run a second seed, or keep it only if it costs nothing. The same holds
+  SE = INCONCLUSIVE for a direction: run a second seed, or keep it only if it costs nothing. A stack or member is
+  kept by expected gain where `kgkit status` says small gains count (its `member/final:` line). The same holds
   on a fixed holdout and on the public LB: two models scored on the same rows differ far less by chance
   than one score varies, so never judge a gap by the SE of one score (or a binomial formula of n).
   A gain several times the fold std is a leak suspect: run `validation-auditor` first.
@@ -91,15 +92,12 @@ backlog top idea → hypothesis → smallest change that tests it → run on fro
 Every keep/discard decision on the same folds spends a little of their power to give an unbiased
 estimate; after dozens of decisions the accepted baseline's CV is optimistic, and some KEEPs were
 noise that happened to land positive. `kgkit status` warns after 20 decisions on one split.
-- **Re-check on a fresh split** every ~20 decisions:
-  `kgkit recheck --seed 7 --run "<train the old pipeline>" --run "<train the current one>"
-  --exp <old_id> <current_id> --truth data/train.csv:<target>` re-draws the folds with the frozen
-  split's recipe (recorded by `kgkit folds`) and a new seed, runs both commands on it
-  (`KG_FOLDS_FILE` is set and the templates honour it), and reports how much of the original gain
-  survived: holds / shrank by more than half / did not survive. Recheck records are tagged and never
-  become a baseline. "Old pipeline" is usually the root of `kgkit ledger lineage` (check out its commit
-  in a git worktree, or toggle its flags off). `kgkit features search --recheck-seed` does the same
-  for feature search.
+- **Re-check on a fresh split** every ~20 decisions: `kgkit recheck --chain <baseline> --seed 7` re-draws
+  the folds with the frozen split's recipe (recorded by `kgkit folds`) and a new seed, and with `--execute`
+  re-runs each kept step of the lineage from its recorded command (`KG_FOLDS_FILE` is set and the templates
+  honour it): each step HELD, SHRANK or was LOST. Old vs current only: `--run "<old>" --run "<current>" --exp
+  <old_id> <current_id>`. Recheck records are tagged and never become a baseline. `kgkit features search
+  --recheck-seed` does the same for feature search.
 - **Reverse ablation**: `kgkit ledger lineage` lists the chain of KEEPs behind the baseline; remove
   the marginal ones one at a time from the current pipeline. Changes that no longer help get dropped,
   which also simplifies the pipeline.

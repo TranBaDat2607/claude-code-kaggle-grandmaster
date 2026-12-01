@@ -17,6 +17,11 @@ becomes a baseline or "best CV". The first run is the reference (old pipeline), 
 current one. ``--exp OLD NEW`` gives the original-split records for the before/after report.
 
 The split recipe comes from ``.kaggle-gm/folds_spec.json``, which ``kgkit folds`` writes.
+
+``--chain <id>`` rechecks every kept step of the lineage behind ``<id>`` (#165): many decisions on the same folds
+make CV optimistic, and raising the bar would throw away real small gains, so each step is re-run on the fresh split
+from the command its record kept, and the report says which steps held, shrank or were lost. Without ``--execute``
+it prints the plan; records already re-run on that seed (``recheck_of``) are reused, so a run can be resumed.
 """
 
 from __future__ import annotations
@@ -29,8 +34,9 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import evalset as E
 from . import state as S
-from .compare import compare_folds, format_comparison, paired_bootstrap, verdict
+from .compare import _phi, compare_folds, format_comparison, paired_bootstrap, verdict
 from .evalset import fmt_gain
 from .experiment import Ledger
 
@@ -131,6 +137,99 @@ def report(old_rc: dict, new_rc: dict, gib: bool, orig: tuple[dict, dict] | None
     return "\n".join(lines)
 
 
+# ---------------------------------------------------------------------------- the accepted chain (#165)
+def chain(led: Ledger, exp_id: str) -> list[dict]:
+    """The kept records of the lineage behind ``exp_id`` (itself included), oldest first."""
+    return [r for r in led.lineage(exp_id) if r.get("decision") in E.ACCEPTED and not r.get("recheck")]
+
+
+def rerun_of(led: Ledger, orig_id: str, seed: int) -> dict | None:
+    hits = [r for r in led.records() if r.get("recheck_of") == orig_id and str(r.get("recheck")) == str(seed)]
+    return hits[-1] if hits else None
+
+
+def rerun_command(rec: dict) -> tuple[str | None, str]:
+    """The command that re-runs a record on the fresh split, or (None, why not). ``python`` becomes this interpreter,
+    so the command runs the same environment on every OS."""
+    if rec.get("model") == "blend" or (rec.get("params") or {}).get("members"):
+        return None, "a blend: re-blend its members once they are re-run"
+    cmd = rec.get("cmd")
+    if not cmd:
+        return None, "no command recorded (logged by hand or imported)"
+    if cmd.startswith("python "):
+        cmd = f'"{sys.executable}" ' + cmd[len("python "):]
+    return cmd, ""
+
+
+def _step(parent: dict, child: dict, fresh: dict, gib: bool) -> tuple[str, str | None]:
+    sign = 1 if gib else -1
+    head = f"{parent['id']} -> {child['id']}"
+    orig = (child["cv"] - parent["cv"]) * sign if all(isinstance(r.get("cv"), (int, float)) for r in (parent, child))         else None
+    fp, fc = fresh.get(parent["id"]), fresh.get(child["id"])
+    if fp is None or fc is None:
+        missing = [r["id"] for r in (parent, child) if fresh.get(r["id"]) is None]
+        return f"{head}: not re-runnable here ({', '.join(missing)} not re-run on the fresh split)", None
+    folds = (compare_folds(fc["fold_scores"], fp["fold_scores"], gib) if fp.get("fold_scores") and fc.get("fold_scores")
+             and len(fp["fold_scores"]) == len(fc["fold_scores"]) else None)
+    gain = folds["gain"] if folds is not None else (fc["cv"] - fp["cv"]) * sign
+    p = (f", P(gain>0) {_phi(folds['t']):.2f}" if folds is not None and folds["t"] == folds["t"] else "")
+    if gain <= 0:
+        status = "LOST"
+    elif orig is not None and orig > 0 and gain < 0.5 * orig:
+        status = "SHRANK"
+    else:
+        status = "HELD"
+    was = f"{fmt_gain(orig)}" if orig is not None else "?"
+    return f"{head}: {status} (frozen split {was}, fresh split {fmt_gain(gain)}{p})", status
+
+
+def main_chain(a, root: Path, st, path: Path) -> None:
+    led = Ledger(root)
+    try:
+        steps = chain(led, a.chain)
+    except KeyError as e:
+        raise SystemExit(str(e.args[0]) if e.args else str(e))
+    if len(steps) < 2:
+        raise SystemExit(f"nothing to recheck: {a.chain} has no kept ancestor (`kgkit ledger lineage {a.chain}`)")
+    fresh, todo = {}, []
+    print(f"[recheck] the accepted chain behind {steps[-1]['id']}: {len(steps)} kept record(s)")
+    for r in steps:
+        got = rerun_of(led, r["id"], a.seed)
+        cmd, why = rerun_command(r)
+        if got is not None:
+            fresh[r["id"]] = got
+            print(f"  {r['id']}: re-run already ({got['id']})")
+        elif cmd is None:
+            print(f"  {r['id']}: not re-runnable ({why})")
+        else:
+            todo.append((r, cmd))
+            print(f"  {r['id']}: {cmd}")
+    if todo and not a.execute:
+        print(f"nothing run: `kgkit recheck --chain {a.chain} --seed {a.seed} --execute` runs the {len(todo)} "
+              f"command(s) above on {path.relative_to(root).as_posix()} (KG_FOLDS_FILE), each logged as a recheck "
+              "record that never becomes a baseline")
+        return
+    for r, cmd in todo:
+        rec = run_pipelines(root, [cmd], path, a.seed)[0]
+        fresh[r["id"]] = led.update(rec["id"], recheck_of=r["id"])
+    gib = st.greater_is_better if st else True
+    lines = [f"# Recheck of the accepted chain behind {steps[-1]['id']} on a fresh fold split (seed {a.seed})", ""]
+    results = [_step(p, c, fresh, gib) for p, c in zip(steps, steps[1:])]
+    lines += [f"- {text}" for text, _ in results]
+    ran = [s for _, s in results if s is not None]
+    held = sum(1 for s in ran if s == "HELD")
+    lines += ["", f"{held} of {len(ran)} re-run step(s) held on the fresh split."]
+    if any(s in ("LOST", "SHRANK") for s in ran):
+        lines.append("A LOST or SHRANK step was largely selection noise on the frozen folds: reverse-ablate it "
+                     "(`kgkit ledger lineage`), and treat what was built on it as provisional.")
+    text = "\n".join(lines)
+    print(text)
+    out = root / "reports" / f"recheck_chain_s{a.seed}.md"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(text + "\n", encoding="utf-8")
+    print(f"\nwrote {out.relative_to(root).as_posix()}", file=sys.stderr)
+
+
 def main_recheck(a) -> None:
     root = S.find_root()
     if root is None:
@@ -147,6 +246,9 @@ def main_recheck(a) -> None:
             spec[k] = getattr(a, k)
     path = redraw(root, spec, a.seed)
     print(f"[recheck] re-drawn split: {path.relative_to(root)} (strategy {spec.get('strategy')}, seed {a.seed})")
+    if getattr(a, "chain", None):
+        main_chain(a, root, st, path)
+        return
     if not a.run and not a.existing:
         print("no --run commands: train the old and the current pipeline with KG_FOLDS_FILE pointing at this file, "
               "then rerun with --existing <old_id> <new_id>")

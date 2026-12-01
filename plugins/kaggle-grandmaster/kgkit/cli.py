@@ -963,6 +963,9 @@ def cmd_status(a):
     if vault_line:
         print(vault_line)
     print(f"experiments logged: {len(recs)}")
+    from . import resolution as RS
+
+    print(RS.line(RS.check(root, st, recs)))
     if recs:
         best = led.best(1)
         borrowed = led.borrowed_scores()
@@ -994,7 +997,9 @@ def cmd_status(a):
                   "marginal KEEPs as provisional (`kgkit ledger lineage`).")
         elif not st.holdout and n_dec >= 20:
             print(f"{n_dec} keep/discard decisions taken on the current folds: the CV is getting optimistic. "
-                  "Re-check on a fresh fold seed: `kgkit recheck --seed 7 --run <old> --run <current> --exp <root> <baseline>`")
+                  f"Re-check the accepted chain on a fresh fold seed: `kgkit recheck --chain "
+                  f"{(led.baseline(fallback=False) or {}).get('id', '<baseline>')} --seed 7` (the plan; --execute "
+                  "re-runs each kept step and says which held)")
         bl, fitted = FN.public_headline(recs, st)
         if bl is not None or fitted is not None:
             head = (f"best public LB: {bl['lb_public']:.5f} ({bl['id']}, CV {fmt_cv(bl)}"
@@ -1234,6 +1239,12 @@ def cmd_adv(a):
     feats = [c for c in tr.columns if c in te.columns and c not in drop]
     res = adversarial_validation(tr, te, feats, n_splits=a.n_splits)
     print(f"adversarial AUC: {res['auc']:.4f}  (folds: {', '.join(f'{x:.3f}' for x in res['fold_aucs'])})")
+    from . import state as S
+
+    st = S.load()
+    if st is not None:  # the resolution check reads it: a strong shift means CV does not resolve small gains
+        st.adv_auc = round(float(res["auc"]), 4)
+        st.save(S.find_root())
     verdict = ("no meaningful shift" if res["auc"] < 0.6 else "moderate shift — inspect top features" if res["auc"] < 0.8
                else "STRONG shift — CV may not track LB; investigate before modelling")
     print(f"verdict: {verdict}\n\ntop drifting features (AUC drop when permuted):")
@@ -1288,6 +1299,25 @@ def _fitted_note(r: dict) -> str:
         return ""
     return (" (public-LB fitted: display only, never a final pick. Kept out of best CV, the baseline and the CV-LB "
             "correlation; `kgkit status` warns while Kaggle's auto-selection would take it)")
+
+
+def _bias_gate(led, ids: list[str], decision: str, a) -> None:
+    """keep, baseline and --member of a stack or a member with bias flags (``kgkit.bias``) need --accept-bias: refuse
+    the whole list, before anything is recorded (and before the audit gate, which would ask for an audit first)."""
+    from . import bias as B
+    from . import evalset as E
+
+    if decision.lower() not in E.ACCEPTED or (getattr(a, "accept_bias", None) or "").strip():
+        return
+    recs = led.records()
+    out = []
+    for i in ids:
+        rec = led.get(i)
+        found = B.flags(rec, recs) if B.gated(rec, bool(getattr(a, "member", False))) else []
+        if found:
+            out.append(B.refusal(rec["id"], found, decision.lower()))
+    if out:
+        raise SystemExit("\n".join(out))
 
 
 def _audit_gate(led, ids: list[str], decision: str, a) -> None:
@@ -1423,10 +1453,11 @@ def cmd_ledger(a):
     elif a.action == "decide":
         try:
             ids = led.ids(a.args[0])
+            _bias_gate(led, ids, a.args[1], a)
             _audit_gate(led, ids, a.args[1], a)
             before = led.heads()
-            done = [led.decide(i, a.args[1], " ".join(a.args[2:]), parent=a.parent, member=a.member, track=a.track)
-                    for i in ids]
+            done = [led.decide(i, a.args[1], " ".join(a.args[2:]), parent=a.parent, member=a.member, track=a.track,
+                               accept_bias=a.accept_bias) for i in ids]
             _mark_unaudited(led, ids, a)
         except KeyError as e:
             raise SystemExit(str(e.args[0]) if e.args else str(e))
@@ -1439,6 +1470,10 @@ def cmd_ledger(a):
         _member_note(led, [r for r in done if r.get("member")])
     elif a.action == "phase":
         _ledger_phase(led, a)
+    elif a.action == "calibration":
+        from . import calibration as CA
+
+        CA.main(led, a)
     elif a.action == "journey":
         from . import journey as J
 
@@ -1499,7 +1534,8 @@ def cmd_ledger(a):
         y = _truth(a.truth) if a.truth else None
         folds = _col(a.folds).to_numpy() if a.folds else None
         r = led.import_preds(a.args[0], arr(a.args[1]), arr(a.test) if a.test else None, y_true=y, folds=folds,
-                             cv=a.cv, notes=a.notes or "", source=a.source, **({"track": a.track} if a.track else {}))
+                             cv=a.cv, notes=a.notes or "", source=a.source, tags=a.tag or (),
+                             **({"track": a.track} if a.track else {}))
         print(f"logged {r['id']}: CV {r['cv']:.5f}" + (f" +/- {E.fmt_se(r['cv_std'])}" if r.get("cv_std") else "")
               + f" [{a.source}]")
 
@@ -1874,7 +1910,8 @@ def _ledger_compare(led, a, hint: bool = True, backlog: int | None = None) -> di
         boot = estimate(y, pa, pb, m.name, method=_method(a), n_boot=a.boot, groups=groups, mask=ok, rope=rope)
         boot = _add_seed_noise(led, boot, a.args[0], base_ref)
     tries = getattr(a, "tries", None) or _tries(led, refs)
-    v = verdict(folds_res, boot, tries=tries)
+    v = _bias_verdict(led, new_id, verdict(folds_res, boot, tries=tries), getattr(a, "member", False))
+    v = _member_verdict(led, new_id, v, (boot if boot is not None else folds_res)["se"], getattr(a, "member", False))
     print(format_comparison(new_id, base_id, v))
     lb = None
     if boot is None and (a.public_n or (st.public_lb_n if st else None)):
@@ -1891,7 +1928,8 @@ def _ledger_compare(led, a, hint: bool = True, backlog: int | None = None) -> di
             lb = estimate(y, pa, pb, m.name, method=_method(a), n_boot=a.boot, groups=groups, mask=ok, size=public_n)
             print(f"  public LB (n={public_n}): {describe(lb)}: LB gaps between these two under "
                   f"~{fmt_se(2 * lb['se'])} are noise (assumes the public rows look like the evaluation rows)")
-    _log_comparison(led, new_id, base_id, folds_res, boot, lb, v["decision"], v["flags"], v["tries"], v["strength"])
+    _log_comparison(led, new_id, base_id, folds_res, boot, lb, v["decision"], v["flags"], v["tries"], v["strength"],
+                    extra=_member_fields(v))
     src = boot if boot is not None else folds_res
     res = {**v, "new": new_id, "base": base_id, "se": src["se"],
            "k": folds_res["k"] if folds_res is not None else None,
@@ -1929,6 +1967,10 @@ def _record_hint(led, new_id: str, base_id: str, decision: str, backlog: int | N
         screen = E.partial(led.get(new_id))
     except KeyError:
         screen = False
+    if decision == "blocked":
+        return (f"blocked by bias flags: fix the flagged member (re-run it on the shared folds, early-stop on an inner "
+                f"slice, drop it) and blend again, or keep it with the reason: "
+                f"`kgkit exp finish {new_id} keep --accept-bias \"<why>\"`")
     if screen:
         return (f"screen {decision.upper()} against its control: a screen is never kept. Promote one that passed (run "
                 "it at the next fidelity, up to the full run that is decided as usual: `kgkit sweep` does it); "
@@ -1969,7 +2011,8 @@ def _ledger_compare_units(led, a, ra: dict, rb: dict, hint: bool = True, backlog
     boot = _add_seed_noise(led, boot, ra["id"], rb["id"])
     folds_res = compare_folds(*folds, ua.gib) if folds else None
     tries = getattr(a, "tries", None) or _tries(led, (ra["id"], rb["id"]))
-    v = verdict(folds_res, boot, tries=tries)
+    v = _bias_verdict(led, ra["id"], verdict(folds_res, boot, tries=tries), getattr(a, "member", False))
+    v = _member_verdict(led, ra["id"], v, boot["se"], getattr(a, "member", False))
     print(format_comparison(ra["id"], rb["id"], v))
     print(f"  {describe(boot)}; aggregate {ua.agg}" + "".join(f" {k}={x}" for k, x in ua.params.items()))
     for c in boot["caveats"]:
@@ -1977,13 +2020,63 @@ def _ledger_compare_units(led, a, ra: dict, rb: dict, hint: bool = True, backlog
     if a.public_n:
         print("  public LB noise not projected: a unit table holds no rows to project to the public LB's size")
     _log_comparison(led, ra["id"], rb["id"], folds_res, boot, None, v["decision"], v["flags"], v["tries"],
-                    v["strength"])
+                    v["strength"], extra=_member_fields(v))
     res = {**v, "new": ra["id"], "base": rb["id"], "se": boot["se"],
            "k": folds_res["k"] if folds_res is not None else None,
            "folds_improved": folds_res["folds_improved"] if folds_res is not None else None}
     if hint:
         print(f"\n{_record_hint(led, ra['id'], rb['id'], res['decision'].lower(), backlog)}")
     return res
+
+
+def _bias_verdict(led, new_ref: str, v: dict, member: bool = False) -> dict:
+    """The verdict BLOCKED, whatever the gain, when the new record is a stack or a member and carries bias flags
+    (``kgkit.bias``): bias is checked before size (#165)."""
+    from . import bias as B
+
+    try:
+        rec = led.get(new_ref)
+    except KeyError:  # an artefact folder or a file: no record to check
+        return v
+    found = B.flags(rec, led.records()) if B.gated(rec, member) else []
+    if not found:
+        return v
+    return {**v, "decision": "BLOCKED", "blocked": B.labels(found),
+            "reasons": [*v["reasons"], f"would be {v['decision']} by size, but bias comes first:",
+                        *(f"  {f['code']} on {f['member']}: {f['why']}" for f in found)]}
+
+
+def _member_verdict(led, new_ref: str, v: dict, se: float, member: bool = False) -> dict:
+    """For a member or a final (a stack, or `--member`): the resolution line, then the member/final verdict
+    (``compare.member_verdict``), which keeps by expected gain where small gains count. A direction is returned as
+    it is."""
+    import math
+
+    from . import bias as B
+    from . import evalset as E
+    from . import resolution as RS
+    from . import state as S
+    from .compare import member_verdict, prior_tau2
+
+    try:
+        rec = led.get(new_ref)
+    except KeyError:
+        rec = None
+    if not ((rec is not None and B.is_stack(rec)) or member) or not (isinstance(se, float) and math.isfinite(se)):
+        return v
+    st = S.load(led.root)
+    res = RS.check(led.root, st, led.records()) if st is not None else {"mode": "threshold", "reason": "no workspace",
+                                                                        "untrusted": []}
+    print(RS.line(res))
+    key = (led.eval_record_key(rec) if rec is not None else None) or led.eval_key()
+    rows = [c for c in E.comparisons(led.root) if c.get("question") == "paired" and c.get("eval") == key]
+    return member_verdict(v, v["gain"], se, prior_tau2(rows), res, RS.calibration_floor())
+
+
+def _member_fields(v: dict) -> dict:
+    """What comparisons.jsonl keeps of a member/final verdict, for `exp finish` and the calibration (part 5)."""
+    return {k: v[k] for k in ("kind", "mode", "p_gain", "p_star", "tau2", "blocked", "direction")
+            if v.get(k) is not None}
 
 
 def _tries(led, refs) -> int:
@@ -2318,7 +2411,7 @@ def _ledger_seed_noise(led, a) -> None:
 
 def _log_comparison(led, new_id: str, base_id: str, folds_res: dict | None, boot: dict | None, lb: dict | None,
                     decision: str, flags: list[str] | None = None, tries: int = 1,
-                    strength: float | None = None) -> None:
+                    strength: float | None = None, extra: dict | None = None) -> None:
     """Append the measured paired noise to .kaggle-gm/comparisons.jsonl: `status` and the session hook read it
     there instead of re-running a bootstrap (or guessing from the size of the evaluation set), and `exp finish`
     reads the verdict back (``k``, ``folds_improved``, ``flags``) instead of comparing the pair again."""
@@ -2352,6 +2445,7 @@ def _log_comparison(led, new_id: str, base_id: str, folds_res: dict | None, boot
         entry["strength"] = strength
     if lb is not None:
         entry.update(public_n=lb["size"], se_public=lb["se"])
+    entry.update(extra or {})
     EV.log_comparison(led.root, entry)
 
 
@@ -2489,6 +2583,11 @@ def cmd_blend(a):
                   notes=f"blend of {', '.join(a.exp)}", metric=metric, parent=parent, vault_pred=vault_pred)
     print(f"logged {rec['id']}" + (" (its CV and OOF are the nested blend's; the test prediction uses the weights "
                                    "fit on every fold)" if nested else ""))
+    from . import bias as B
+
+    found = B.flags(rec, led.records())
+    if found:
+        print(B.blocked(rec["id"], found))
     _write_blend_sub(led, rec, blended_test, a)
     _blend_compare(led, rec, a, in_sample=fitted and not nested)
 
@@ -2745,7 +2844,7 @@ def _logged_comparison(led, new_id: str, base_id: str) -> dict | None:
 
     for c in reversed(E.comparisons(led.root)):
         if c.get("new") == new_id and c.get("base") == base_id and c.get("question") == "paired" \
-                and c.get("decision") in ("KEEP", "DISCARD", "INCONCLUSIVE") and "gain" in c:
+                and c.get("decision") in ("KEEP", "DISCARD", "INCONCLUSIVE", "BLOCKED") and "gain" in c:
             return c
     return None
 
@@ -2819,6 +2918,8 @@ def _exp_finish(led, a) -> None:
         if a.method != "auto":
             opts["method"] = a.method
         logged = None if opts else _logged_comparison(led, rec["id"], base["id"])
+        if logged is not None and a.member and logged.get("kind") != "member":
+            logged = None  # compared as a direction: judge it again as a member
         if logged is not None:
             from .compare import rejudge
 
@@ -2832,7 +2933,7 @@ def _exp_finish(led, a) -> None:
             for f in res["flags"]:
                 print(f"  WARNING: {f}")
         else:
-            res = exp_compare(led, rec["id"], base["id"], {**opts, "tries": a.tries}, hint=False)
+            res = exp_compare(led, rec["id"], base["id"], {**opts, "tries": a.tries, "member": a.member}, hint=False)
     suggested = res["decision"].lower() if res is not None else None
     if decision is None:
         if suggested:
@@ -2846,10 +2947,12 @@ def _exp_finish(led, a) -> None:
     note = why
     if not note and res is not None:  # the numbers the decision rests on (and the verdict, when it went against it)
         note = _verdict_summary(res) + ("" if decision == suggested else f" (comparison: {res['decision']})")
+    _bias_gate(led, [rec["id"]], decision, a)
     _audit_gate(led, [rec["id"]], decision, a)
     before = led.heads()
     try:
-        r = led.decide(rec["id"], decision, note, parent=base["id"] if base is not None else None, member=a.member)
+        r = led.decide(rec["id"], decision, note, parent=base["id"] if base is not None else None, member=a.member,
+                       accept_bias=a.accept_bias)
     except ValueError as e:
         raise SystemExit(str(e))
     _mark_unaudited(led, [rec["id"]], a)
@@ -3644,6 +3747,10 @@ _LEDGER_OPTIONS = [
     ("--remove", dict(action="store_true", help="tag: remove the tags instead of adding them")),
     ("--member", dict(action="store_true", help="decide keep: keep it as an ensemble member without making it the "
                                                 "accepted baseline (its worth is tested by blending it: `kgkit blend`)")),
+    ("--accept-bias", dict(metavar="WHY", help="decide keep/baseline/--member of a stack or a member that carries "
+                                               "bias flags (another split, early stopping on the scored fold, fitted "
+                                               "to the public LB, an oof-teacher, in-sample stack weights): the "
+                                               "reason, written into the decision note")),
     ("--unaudited", dict(metavar="WHY", help="decide keep/baseline/--member without the audit the edge checks ask "
                                              "for (`kgkit audit`), with the reason: written into the record, and "
                                              "/kg-final asks for the audit again")),
@@ -3671,6 +3778,7 @@ _LEDGER_OPTIONS = [
     ("--dry-run", dict(action="store_true", help="sync-lb: show what would change and write nothing")),
     ("--top", dict(type=int, default=10, help="predictiveness: k for the k strongest records by public score and "
                                               "by CV (default 10)")),
+    ("--save", dict(action="store_true", help="calibration: keep the record for the next competitions")),
     ("--records", dict(help="phase: put these existing records in the phase: an id, a list 3,7,9 or a range 12..20")),
     ("--out", dict(default="journey/experiments.md", help="journey: the file to write (default "
                                                           "journey/experiments.md)")),
@@ -3711,13 +3819,16 @@ _LEDGER_ACTIONS = {
     "compare": ("paired comparison of two experiments (or artifacts/<name> folders of per-fold OOFs)",
                 [("new", None, "ledger id/name or artifacts folder"),
                  ("baseline", "?", "default: its nearest kept ancestor, else its track's accepted baseline")],
-                _PAIRED + " --ref --tries"),
+                _PAIRED + " --ref --tries --member"),
     "noise": ("noise of one absolute score: bounds its CV-LB gap, not a difference between two models",
               [_EXP], "--truth --groups --boot --method --public-n --metric"),
     "decide": ("record the decision on a compared experiment (or on several: a sweep decided at once)",
                [("exp_id", None, "ledger id or name, a list 3,7,9 or a range 12..20"),
                 ("baseline|keep|discard|inconclusive", None, "the decision"), ("note", "*", "why")],
-               "--parent --member --track --unaudited"),
+               "--parent --member --track --unaudited --accept-bias"),
+    "calibration": ("after the deadline: did the keeps below 2 paired SE hold on private? With --save, kept in "
+                    "~/.kaggle-gm/calibration.jsonl, where the next competition's member/final bar reads its floor",
+                    [], "--save"),
     "phase": ("name the phase new records belong to (no name: list the phases), or put past records in one",
               [("name", "*", "the phase, e.g. stacking public OOFs")], "--records"),
     "journey": ("write journey/experiments.md: every record by phase, its parent, change, scores, decision and a "
@@ -3736,7 +3847,7 @@ _LEDGER_ACTIONS = {
             [("exp_id", "?", "a record (default: the whole ledger)")], "--mermaid"),
     "import": ("import predictions made elsewhere (teammate, public notebook)",
                [("name", None, "experiment name"), ("oof", None, "OOF predictions: .npy or FILE:COLUMN")],
-               "--test --truth --folds --cv --notes --source --track"),
+               "--test --truth --folds --cv --notes --source --track --tag"),
 }
 
 _EXP_OPTIONS = [*_LEDGER_OPTIONS,
@@ -3749,7 +3860,7 @@ _EXP_ACTIONS = {
                "idea (inconclusive keeps it running). Without a decision it prints the verdict and records nothing",
                [_EXP, ("keep|discard|inconclusive|baseline", "?", "the decision (left out: show the verdict only)"),
                 ("why", "*", "the note (default: the verdict's numbers)")],
-               "--parent --track --backlog --member --unaudited --tries " + _PAIRED),
+               "--parent --track --backlog --member --unaudited --accept-bias --tries " + _PAIRED),
 }
 
 _AUDIT_OPTIONS = [
@@ -4178,6 +4289,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--run", action="append", default=[],
                    help="shell command training one pipeline (old first, current last); runs with KG_FOLDS_FILE set")
     s.add_argument("--existing", nargs=2, metavar=("OLD", "NEW"), help="use already-run recheck records instead of --run")
+    s.add_argument("--chain", metavar="ID", help="recheck every kept step of the lineage behind ID: each re-run from "
+                                                 "the command its record kept, and which steps held, shrank or were "
+                                                 "lost (without --execute: the plan)")
+    s.add_argument("--execute", action="store_true", help="--chain: run the commands (each trains a pipeline)")
     s.add_argument("--exp", nargs=2, metavar=("OLD", "NEW"), help="the same pipelines' records on the frozen split")
     s.add_argument("--truth", help="FILE:COLUMN: add a paired OOF bootstrap")
     s.add_argument("--metric")

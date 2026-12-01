@@ -558,12 +558,15 @@ class Ledger:
 
     @_locked
     def decide(self, exp_id: str, decision: str, note: str = "", parent: str | None = None,
-               member: bool = False, track: str | None = None) -> dict:
+               member: bool = False, track: str | None = None, accept_bias: str | None = None) -> dict:
         """Record the keep/discard decision (and optionally the baseline it was compared against). The accepted
         decision made last sets the baseline, whatever the ledger order. ``member``: kept as an ensemble member,
         without becoming the baseline. A ``public-lb-fitted`` record can be discarded but never accepted: it would
         become the baseline new ideas are compared against. ``track``: put the record in that model line (with
-        ``baseline``: start the line)."""
+        ``baseline``: start the line). A stack, or a keep as a member, that carries bias flags (``kgkit.bias``) is
+        refused unless ``accept_bias`` gives the reason."""
+        from . import bias as B
+
         decision, rec = _check_decision(decision), self.get(exp_id)
         if track:
             E.check_track(track)
@@ -580,8 +583,15 @@ class Ledger:
             raise ValueError(f"{rec['id']} is a screen ({SC.describe(rec['fidelity'])}): its score is no estimate of "
                              f"the full pipeline's, so it is never {decision}. Promote it: run it at the next fidelity "
                              "(the full run), and decide that run; a screen is recorded discard or inconclusive")
+        found = B.flags(rec, self.records()) if decision in ACCEPTED and B.gated(rec, member) else []
+        accept_bias = (accept_bias or "").strip()
+        if found and not accept_bias:
+            raise ValueError(B.refusal(rec["id"], found, decision))
         fields: dict[str, Any] = {"decision": decision, "decided_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
                                   "decision_seq": self._next_decision_seq()}
+        if found:
+            fields["bias_accepted"] = B.labels(found)
+            note = f"{note} (bias accepted: {accept_bias})" if note else f"bias accepted: {accept_bias}"
         if member or rec.get("member"):
             fields["member"] = bool(member)
         if note:
@@ -600,7 +610,7 @@ class Ledger:
     @_locked
     def import_preds(self, name: str, oof: np.ndarray, test_pred: np.ndarray | None, y_true=None,
                      folds: Sequence[int] | None = None, metric: str | None = None, cv: float | None = None,
-                     notes: str = "", source: str = "external", **extra) -> dict:
+                     notes: str = "", source: str = "external", tags: Sequence[str] = (), **extra) -> dict:
         """Log predictions produced elsewhere (a teammate, a reproduced public notebook) so they can be
         compared and blended like any other experiment. With ``y_true`` and ``folds`` the CV and fold
         scores are recomputed here, on *our* folds, instead of trusting a reported number."""
@@ -615,7 +625,7 @@ class Ledger:
         if cv is None:
             raise ValueError("pass cv, or y_true (+ folds) so it can be computed")
         return self.log(name, cv, fold_scores=fold_scores, oof=oof, test_pred=test_pred, notes=notes,
-                        tags=[source], metric=metric, model=source, **extra)
+                        tags=list(dict.fromkeys([source, *tags])), metric=metric, model=source, **extra)
 
     # ------------------------------------------------------------------ read
     def baseline(self, fallback: bool = True, track: str | None = None) -> dict | None:

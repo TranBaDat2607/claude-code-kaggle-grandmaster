@@ -36,7 +36,8 @@ You run exactly one experiment with scientific discipline.
    `kgkit.experiment.report_comparison(rec, truth="data/train.csv:<target>")` after logging): the paired
    per-fold gain, folds improved, the paired standard error, a row-level test on the OOF, and a verdict. Judge
    noise by the *paired* standard error, not by the baseline's fold std (fold difficulty cancels in a paired
-   comparison). INCONCLUSIVE → run a second seed before concluding. A leak flag → say so, don't KEEP.
+   comparison). INCONCLUSIVE → run a second seed before concluding. A leak flag → say so, don't KEEP. A stack or a
+   `--member` run is decided on its `member/final:` line; BLOCKED (bias flags) → name the flagged member, don't KEEP.
    Log it with what it changed: `--change "<the one change>" --change-kind <kind>` (features, preprocessing, data,
    postproc, inference, model, training, hparams, seed, speed, blend).
 7. **Audit**, when the run could be kept: the logged run ends with an `audit:` line (else run `kgkit audit check

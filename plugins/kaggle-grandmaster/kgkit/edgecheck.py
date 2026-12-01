@@ -447,7 +447,8 @@ def _decisions(e: _Edge) -> dict:
     n = e.led.decisions_on_folds(e.rec.get("folds_hash")) if e.rec.get("folds_hash") else 0
     if n >= DECISIONS_RECHECK:
         return _check("decisions-on-folds", "low", f"{n} decisions on these folds: the CV itself may be overfit; "
-                                                   "re-check the lineage on a fresh split (`kgkit recheck`)")
+                                                   "re-check the lineage on a fresh split "
+                                                   f"(`kgkit recheck --chain {e.rec.get('id')} --seed 7`)")
     return _check("decisions-on-folds")
 
 
