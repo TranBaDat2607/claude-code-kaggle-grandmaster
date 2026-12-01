@@ -7,7 +7,11 @@ the same run's 58-study holdout had a Spearman of 0.03 with private, against 0.7
 
 This reports the Spearman rank correlation of each signal with the private score over every scored submission, over
 the ledger records with a validation score of their own, and over the top k of those by public score and by CV, each
-with a 95% bootstrap interval; then what each way of picking the finals would have scored, since Kaggle scores a team
+with a 95% bootstrap interval. Then the comparisons the decisions were taken on (each run against its parent, as the
+edge audit reads it): how often a CV or public gain came with a private gain, what the keeps and discards were worth
+privately, and the same by the run's audit verdict. A gain over the parent cancels most of what neighbouring variants
+share, so it is the cleaner test of the signal a keep was decided on. Then what each way of picking the finals would
+have scored, since Kaggle scores a team
 by the best private score among its finals, and the private rank it would have given on the board ``kgkit final``
 cached; then how far private fell from public. Public-LB-fitted files are left out of those (their public score is
 tilted toward the public labels by construction) and get a row of their own: what fitting cost.
@@ -19,16 +23,16 @@ Inputs: the ledger (CV, public and private after ``kgkit ledger sync-lb``) and K
 from __future__ import annotations
 
 import datetime as dt
-import json
 from pathlib import Path
 
 import numpy as np
 
+from . import dag as D
 from . import evalset as E
 from . import finals as FN
 from . import safety
 from . import state as S
-from .experiment import has_own_cv
+from .experiment import ACCEPTED, KEY_FIELDS, has_own_cv
 
 N_BOOT = 2000
 MIN_N = 3  # fewer points: no correlation
@@ -41,13 +45,8 @@ def _num(v) -> float | None:
 
 
 def saved_list(root) -> dict:
-    """``{"scored": [...], "selected": [...]}`` as ``sync-lb`` saved them; empty lists when it has not run."""
-    try:
-        d = json.loads(S.kaggle_list(root).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        d = {}
-    d = d if isinstance(d, dict) else {}
-    return {k: [r for r in d.get(k) or [] if isinstance(r, dict)] for k in ("scored", "selected")}
+    """Kaggle's list as ``sync-lb`` saved it (``finals.saved_list``)."""
+    return FN.saved_list(root)
 
 
 def gather(recs: list[dict], rows: list[dict], holdout: bool) -> dict:
@@ -108,6 +107,90 @@ def spearman(x, y, n_boot: int = N_BOOT, seed: int = SEED) -> dict:
     return out
 
 
+def comparison_points(recs: list[dict], g: D.Graph, holdout: bool, greater: bool) -> tuple[list[dict], int]:
+    """The comparisons the decisions were taken on: each run against its parent (``kgkit.dag``), when both have a
+    validation score of their own on the same evaluation set and the run is a change (not a control, a seed re-run or
+    a re-check). Returns the points with both runs scored on both leaderboards, each ``{child, parent, cv, public,
+    private, decision, verdict}`` with gains signed so that positive is better, and the number of comparisons."""
+    by_id = {r["id"]: r for r in recs if isinstance(r, dict) and isinstance(r.get("id"), str)}
+    sign = 1 if greater else -1
+    pts, total = [], 0
+    for child, parent, kind in g.edges():
+        a, b = by_id.get(child), by_id.get(parent)
+        if kind != "parent" or a is None or b is None or not g._is_change(a):
+            continue
+        if not (has_own_cv(a, holdout) and has_own_cv(b, holdout)):
+            continue
+        if any(a.get(k) and b.get(k) and a[k] != b[k] for k in KEY_FIELDS):  # scored on other folds or rows
+            continue
+        total += 1
+        scores = [_num(r.get(k)) for r in (a, b) for k in ("lb_public", "lb_private")]
+        if None in scores or a.get("recheck") or b.get("recheck"):
+            continue
+        verdict = g.own_verdict(child)
+        pts.append({"child": child, "parent": parent, "cv": sign * (float(a["cv"]) - float(b["cv"])),
+                    "public": sign * (scores[0] - scores[2]), "private": sign * (scores[1] - scores[3]),
+                    "decision": a.get("decision"), "verdict": (verdict or {}).get("verdict")})
+    return pts, total
+
+
+def _wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson interval of a share ``k`` of ``n``."""
+    p, d = k / n, 1 + z * z / n
+    mid, half = (p + z * z / (2 * n)) / d, z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return max(0.0, mid - half), min(1.0, mid + half)
+
+
+def _agree(pts: list[dict], key: str) -> tuple[int, int]:
+    """(same direction, n) of a signal's gain and the private gain, over the points where neither is zero."""
+    both = [p for p in pts if p[key] != 0 and p["private"] != 0]
+    return sum((p[key] > 0) == (p["private"] > 0) for p in both), len(both)
+
+
+def _share(k: int, n: int) -> str:
+    if not n:
+        return "-"
+    lo, hi = _wilson(k, n)
+    return f"{k} of {n} ({100 * k / n:.0f}%) [{100 * lo:.0f}%, {100 * hi:.0f}%]"
+
+
+def comparison_lines(pts: list[dict], total: int, val: str) -> list[str]:
+    """Which comparisons predicted the private leaderboard: how often a gain over the parent in each signal came
+    with a private gain (Wilson interval), the Spearman correlation of the gains, what the keep and discard
+    decisions were worth privately, and the same split by the run's audit verdict (``validation-auditor``)."""
+    if not pts:
+        return ["", f"Comparisons: none of the {total} comparisons has both runs scored privately (only a submitted "
+                    "run has a private score)."] if total else []
+    out = ["", f"Which comparisons predicted the private leaderboard: each run against the run it was compared with, "
+               f"over the {len(pts)} of {total} comparisons with both runs scored privately (a gain is positive when "
+               "better):",
+           f"  {'signal':14s} {'n':>3s}   {'same direction as the private gain':34s}   Spearman with the private gain"]
+    priv = [p["private"] for p in pts]
+    for key, name in (("cv", f"{val} gain"), ("public", "public gain")):
+        k, n = _agree(pts, key)
+        out.append(f"  {name:14s} {n:3d}   {_share(k, n):34s}   {_fmt_rho(spearman([p[key] for p in pts], priv))}")
+    for name, group, why in (("kept", [p for p in pts if p["decision"] in ACCEPTED], ""),
+                             ("discarded", [p for p in pts if p["decision"] == "discard"],
+                              " (changes turned down that would have helped privately)")):
+        if not group:
+            continue
+        up, flat = sum(p["private"] > 0 for p in group), sum(p["private"] == 0 for p in group)
+        out.append(f"  {name} on the {val}: private improved in {up} of {len(group)}"
+                   + (f" ({flat} no change)" if flat else "") + (why if up and why else ""))
+    if any(p["verdict"] for p in pts):
+        parts = []
+        for v in (*D.VERDICTS, None):
+            k, n = _agree([p for p in pts if p["verdict"] == v], "cv")
+            if n:
+                parts.append(f"{v or 'not audited'} {k} of {n}")
+        out.append(f"  by the run's audit verdict, {val} and private gain in the same direction: " + "; ".join(parts))
+    ties = sum(p["private"] == 0 for p in pts)
+    if ties:
+        out.append(f"  note: {ties} comparison(s) with no private change (Kaggle rounds private scores) left out of "
+                   "the shares")
+    return out
+
+
 def _fmt_rho(r: dict) -> str:
     if r["rho"] is None:
         return "-"
@@ -146,18 +229,39 @@ def _span(r: tuple[float, float] | None, digits: int = 5) -> str:
     return f"{lo:.{digits}f}" if lo == hi else f"{lo:.{digits}f} to {hi:.{digits}f}, depending on a tie at the cut"
 
 
-def finals_private(st: S.CompetitionState, recs: list[dict], saved: dict) -> dict:
-    """How many finals were selected on Kaggle and the team's private score from them (the best among them).
-    Kaggle's list saved by ``sync-lb`` is the truth; without it, a selection ``kgkit final`` confirmed."""
+def _private_of(names: list[str], recs: list[dict], saved: dict) -> list[float | None]:
+    """The private score of each final named as ``kgkit final`` names it: its ledger record's, else that of the one
+    submission in Kaggle's saved list with that name."""
+    index = FN._index([r for r in recs if isinstance(r, dict) and isinstance(r.get("id"), str)])
+    by_id = {r["id"]: r for r in recs if isinstance(r, dict) and isinstance(r.get("id"), str)}
+    rows: dict[str, list] = {}
+    for row in saved["scored"]:
+        v = FN._view(index, row)
+        rows.setdefault(FN._short(v), []).append(v["private"])
+    out = []
+    for name in names:
+        p = _num((by_id.get(name) or {}).get("lb_private"))
+        out.append(p if p is not None else (rows[name][0] if len(rows.get(name) or ()) == 1 else None))
+    return out
+
+
+def finals_private(root, st: S.CompetitionState, recs: list[dict], saved: dict) -> dict:
+    """The finals as the latest read of Kaggle's selection lists them (``selection_reads``), the team's private score
+    from them (the best among them), where and when they were read (``src``), an earlier read that listed others
+    (``older``), and ``stale`` when a submission made after that read and before the deadline may have changed them."""
     best = max if st.greater_is_better else min
-    if saved["scored"]:
-        got = [p for p in (_num(r.get("private_score")) for r in saved["selected"]) if p is not None]
-        return {"known": True, "n": len(saved["selected"]), "private": best(got) if got else None}
-    if st.final_picks and st.final_picks_confirmed:
-        by_id = {r.get("id"): r for r in recs if isinstance(r, dict)}
-        got = [p for p in (_num((by_id.get(i) or {}).get("lb_private")) for i in st.final_picks) if p is not None]
-        return {"known": True, "n": len(st.final_picks), "private": best(got) if got else None}
-    return {"known": False, "n": 0, "private": None}
+    reads = FN.selection_reads(root, st, recs, saved)
+    if not reads:
+        return {"known": False, "n": 0, "private": None, "ids": [], "src": "", "stale": "", "older": ""}
+    last = reads[-1]
+    later = FN.submitted_after(root, st, last["at"]) if last["at"] else None
+    older = next((r for r in reversed(reads[:-1]) if set(r["ids"]) != set(last["ids"])), None)
+    privs = last["private"] if last["private"] is not None else _private_of(last["ids"], recs, saved)
+    got = [p for p in privs if p is not None]
+    return {"known": True, "n": len(last["ids"]), "ids": last["ids"], "private": best(got) if got else None,
+            "src": FN.read_text(last), "stale": f"a submission at {FN._hm(later)}" if later else "",
+            "older": (f"an earlier read of the selection ({FN.read_text(older)}) listed "
+                      f"{', '.join(older['ids']) or 'none'}: the later one is scored") if older else ""}
 
 
 def _picked(span: tuple[float, float] | None, board: dict | None, greater: bool) -> str:
@@ -202,6 +306,7 @@ def report(st: S.CompetitionState, g: dict, finals: dict, top: int, board: dict 
     notes.append("neighbouring submissions are variants of one another, so n overstates the evidence: trust a gap "
                  "between two signals only when it is large next to these intervals")
     out += [f"  note: {x}" for x in notes]
+    out += comparison_lines(g.get("edges") or [], g.get("edge_total") or 0, val)
 
     n = max(1, int(st.final_submissions or 2))
     out += ["", f"Picking {n} final(s) by each signal (Kaggle scores a team by the best private score among its "
@@ -209,7 +314,8 @@ def report(st: S.CompetitionState, g: dict, finals: dict, top: int, board: dict 
     if g["own"]:
         by_cv = FN.best_of_n([(p["cv"], p["private"]) for p in g["own"]], n, greater)
         out.append(f"  best {val + ':':24s} {_picked(by_cv, board, greater)}")
-    none = finals["known"] and not finals["n"]
+    stale = finals.get("stale")
+    none = finals["known"] and not stale and not finals["n"]
     fitted = g.get("fitted_pts") or []
     if g["subs"]:
         out.append(f"  {'best public score:':29s} "
@@ -220,15 +326,21 @@ def report(st: S.CompetitionState, g: dict, finals: dict, top: int, board: dict 
         out.append(f"  {'best public, fitted included:':29s} "
                    f"{_picked(FN.best_of_n([(p['public'], p['private']) for p in both], n, greater), board, greater)}"
                    + ("; Kaggle's rule when nothing is selected" if none else ""))
+    src = finals.get("src") or "time unknown"
+    picked = f"{finals['n']} selected: {', '.join(finals.get('ids') or ())}; read {src}"
     if not finals["known"]:
         out.append(f"  {'your finals:':29s} unknown (`python -m kgkit ledger sync-lb` saves Kaggle's selection)")
+    elif stale:
+        out.append(f"  {'your finals:':29s} stale: the latest read of the selection ({src}) predates {stale}: "
+                   f"`python -m kgkit ledger sync-lb` reads it again")
     elif none:
-        out.append(f"  {'your finals:':29s} none selected on Kaggle: the public-score rule above applied")
+        out.append(f"  {'your finals:':29s} none selected on Kaggle (read {src}): the public-score rule above applied")
     elif finals["private"] is None:
-        out.append(f"  {'your finals:':29s} {finals['n']} selected, no private score on record")
+        out.append(f"  {'your finals:':29s} no private score on record ({picked})")
     else:
-        out.append(f"  {'your finals:':29s} {_picked((finals['private'],) * 2, board, greater)} "
-                   f"({finals['n']} selected)")
+        out.append(f"  {'your finals:':29s} {_picked((finals['private'],) * 2, board, greater)} ({picked})")
+    if finals.get("older"):
+        out.append(f"  note: {finals['older']}")
     every = g["subs"] or g["own"]
     if every:
         top_p = best(p["private"] for p in every)
@@ -276,7 +388,8 @@ def _when(text: str) -> dt.datetime | None:
 
 
 def figures(outdir, g: dict, st: S.CompetitionState) -> tuple[list[Path], str | None]:
-    """public_vs_private.png, private_over_time.png and cv_vs_private.png, or why none was written."""
+    """public_vs_private.png, private_over_time.png, cv_vs_private.png and cv_gain_vs_private_gain.png (with two
+    comparisons or more), or why none was written."""
     try:
         import matplotlib
 
@@ -328,6 +441,20 @@ def figures(outdir, g: dict, st: S.CompetitionState) -> tuple[list[Path], str | 
         ax.scatter([p["cv"] for p in own], [p["private"] for p in own], s=18, alpha=0.7)
         ax.set(xlabel=f"{val} score", ylabel="private score", title=f"{st.slug}: {val} vs private")
         save(fig, "cv_vs_private.png")
+    edges = g.get("edges") or []
+    if len(edges) >= 2:  # the comparisons table: points to the upper right or lower left agreed with private
+        fig, ax = plt.subplots(figsize=(5.5, 5))
+        for name, group in (("kept", [p for p in edges if p["decision"] in ACCEPTED]),
+                            ("discarded", [p for p in edges if p["decision"] == "discard"]),
+                            ("other", [p for p in edges if p["decision"] not in (*ACCEPTED, "discard")])):
+            if group:
+                ax.scatter([p["cv"] for p in group], [p["private"] for p in group], s=22, alpha=0.8, label=name)
+        ax.axhline(0, lw=1, color="grey")
+        ax.axvline(0, lw=1, color="grey")
+        ax.set(xlabel=f"{val} gain over the parent", ylabel="private gain over the parent",
+               title=f"{st.slug}: {val} gain vs private gain (positive: better)")
+        ax.legend(fontsize=8)
+        save(fig, "cv_gain_vs_private_gain.png")
     return written, None
 
 
@@ -338,6 +465,7 @@ def main(led, a) -> None:
         raise SystemExit("not inside a kaggle-grandmaster workspace (no .kaggle-gm/competition.json)")
     saved = saved_list(led.root)
     g = gather(led.records(), saved["scored"], st.holdout)
+    g["edges"], g["edge_total"] = comparison_points(led.records(), D.load(led.root), st.holdout, st.greater_is_better)
     if not g["subs"] and not g["own"]:
         raise SystemExit("no submission has both a public and a private score on record: once the private leaderboard "
                          "is out, run `python -m kgkit ledger sync-lb` first")
@@ -345,7 +473,7 @@ def main(led, a) -> None:
         print("note: Kaggle's list is not saved (`python -m kgkit ledger sync-lb` saves it): every scored submission "
               "below is a ledger record, and submissions no record names are missing")
     top = max(2, int(a.top or 10))
-    finals = finals_private(st, led.records(), saved)
+    finals = finals_private(led.root, st, led.records(), saved)
     board = FN.load_board(led.root, st.slug)
     board = board if board and board.get("private") else None
     probes = FN.tuned_lines(st, led.records(), probes=True)  # untagged public-tuned blends blur the rows above

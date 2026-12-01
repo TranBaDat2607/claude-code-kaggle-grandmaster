@@ -1025,24 +1025,100 @@ def _hm(t: dt.datetime) -> str:
 
 def _stale_finals(root, st: S.CompetitionState, c: dict, read: dt.datetime) -> str:
     """What happened after ``standing.json`` read the finals and may have changed them: a later read of a different
-    selection by ``kgkit final``, or a later submission made before the deadline (it may have been selected, or
-    changed Kaggle's auto-selection pool; a late one cannot be a final). Empty when nothing did."""
-    shown = {str(x) for x in (c.get("selected") or c.get("auto") or ())}
-    picks = [str(p) for p in st.final_picks or ()]
-    confirmed = _utc_time(st.final_picks_confirmed) if picks else None
-    if confirmed and confirmed > read and set(picks) != shown:
-        return f"Kaggle's selection as `kgkit final` read it at {_hm(confirmed)}"
+    selection (``kgkit final``, ``kgkit ledger sync-lb``), or a later submission made before the deadline (it may
+    have been selected, or changed Kaggle's auto-selection pool; a late one cannot be a final). Empty when nothing
+    did."""
+    shown = {str(x) for x in c.get("selected") or ()}
+    other = [r for r in selection_reads(root, st) if r["at"] and r["at"] > read and set(r["ids"]) != shown]
+    if other:
+        return f"Kaggle's selection as `{other[-1]['by']}` read it at {_hm(other[-1]['at'])}"
+    later = submitted_after(root, st, read)
+    return f"a submission at {_hm(later)}" if later else ""
+
+
+SYNC_BY = "kgkit ledger sync-lb"
+_NEVER = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
+
+
+def saved_list(root) -> dict:
+    """Kaggle's list as ``kgkit ledger sync-lb`` saved it (``S.kaggle_list``): ``{"scored": [...], "selected":
+    [...], "read_at": ..., "saved": bool}``, empty lists when it has not run. Never raises."""
+    try:
+        d = json.loads(S.kaggle_list(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    out: dict = {k: [r for r in d.get(k) or [] if isinstance(r, dict)] for k in ("scored", "selected")}
+    return {**out, "read_at": str(d.get("read_at") or ""), "saved": bool(d)}
+
+
+def _ledger_records(root) -> list[dict]:
+    """The ledger's records as stored, one JSON object per line (no numpy: the session hooks call this)."""
+    try:
+        lines = (Path(root) / S.STATE_DIR / "ledger.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict) and isinstance(r.get("id"), str):
+            out.append(r)
+    return out
+
+
+def selection_reads(root, st: S.CompetitionState, recs: list[dict] | None = None,
+                    saved: dict | None = None) -> list[dict]:
+    """Every read of Kaggle's selection on record, oldest first (a read of unknown time before the dated ones):
+    ``{"at", "by", "ids", "private"}``. The reads are Kaggle's list ``sync-lb`` saved, the standing ``kgkit final`` or
+    ``kgkit standing`` cached, and the picks ``kgkit final`` confirmed. Intended picks (``kgkit config
+    final_picks=``) and the set ``kgkit final pick`` recommended are not reads: neither is Kaggle's selection."""
+    recs = _ledger_records(root) if recs is None else recs
+    saved = saved_list(root) if saved is None else saved
+    index = _index([r for r in recs if isinstance(r, dict) and isinstance(r.get("id"), str)])
+    out = []
+    if saved.get("saved"):
+        views = [_view(index, r) for r in saved["selected"]]
+        out.append({"at": _utc_time(saved.get("read_at")), "by": SYNC_BY, "ids": [_short(v) for v in views],
+                    "private": [v["private"] for v in views]})
+    c = load_standing(root, st.slug)
+    if c is not None:
+        by = c.get("by") if c.get("by") in ("final", "standing") else "final"
+        out.append({"at": _utc_time(c.get("at")), "by": f"kgkit {by}",
+                    "ids": [str(x) for x in c.get("selected") or ()], "private": None})
+    if st.final_picks and st.final_picks_confirmed:
+        out.append({"at": _utc_time(st.final_picks_confirmed), "by": "kgkit final",
+                    "ids": [str(p) for p in st.final_picks], "private": None})
+    return sorted(out, key=lambda r: r["at"] or _NEVER)
+
+
+def read_text(r: dict) -> str:
+    """When and by what a read of the selection was made: ``2026-11-30 07:02 UTC by `kgkit final```."""
+    return f"{_hm(r['at'])} by `{r['by']}`" if r["at"] else f"by `{r['by']}`, time unknown"
+
+
+def deadline_end(st: S.CompetitionState) -> dt.datetime | None:
+    """The end of the deadline's day (UTC): no selection changes after it. None when the deadline is unknown."""
     day = S.deadline_date(st)
-    end = (dt.datetime.combine(day, dt.time(), tzinfo=dt.timezone.utc) + dt.timedelta(days=1)) if day else None
+    return (dt.datetime.combine(day, dt.time(), tzinfo=dt.timezone.utc) + dt.timedelta(days=1)) if day else None
+
+
+def submitted_after(root, st: S.CompetitionState, read: dt.datetime) -> dt.datetime | None:
+    """The last submission (failed ones left out) made after ``read`` and before the deadline, which may have been
+    selected or changed Kaggle's auto-selection pool since that read of the finals; a late one cannot be a final."""
+    end = deadline_end(st)
     later = [t for r in S.submission_records(root) if isinstance(r, dict) and r.get("status") != "failed"
              and (t := _utc_time(r.get("time_utc"))) and t > read and (end is None or t < end)]
-    return f"a submission at {_hm(max(later))}" if later else ""
+    return max(later) if later else None
 
 
 def _finals_line(root, st: S.CompetitionState, c: dict | None) -> str:
     """The finals after the deadline, with what read them and when: the cached standing unless something after it
-    may have changed them (then stale), else the selection ``kgkit final`` last confirmed. Never the intended picks
-    or the set ``kgkit final pick`` recommended: neither is Kaggle's selection."""
+    may have changed them (then stale), else the latest other read of the selection (``kgkit final``'s confirmation,
+    ``kgkit ledger sync-lb``'s list). Never the intended picks or the set ``kgkit final pick`` recommended: neither
+    is Kaggle's selection."""
     if c is not None:
         read = _utc_time(c.get("at"))
         by = c.get("by") if c.get("by") in ("final", "standing") else "final"
@@ -1059,10 +1135,14 @@ def _finals_line(root, st: S.CompetitionState, c: dict | None) -> str:
             return f"Finals: none were selected ({src}), and Kaggle listed no public score to auto-select from."
         return (f"Finals: none were selected ({src}), so Kaggle auto-selected from {', '.join(auto)}"
                 + (" (tied at the cut: the API can't tell which it took)." if c.get("tied") else "."))
-    picks = [str(p) for p in st.final_picks or ()]
-    if picks and st.final_picks_confirmed:
-        return (f"Finals: {', '.join(picks)} selected on Kaggle (read {st.final_picks_confirmed} by `kgkit final`): "
-                "`python -m kgkit final` reports how they did.")
+    reads = selection_reads(root, st)  # no standing cached: the latest read of the selection
+    if reads:
+        last = reads[-1]
+        if last["ids"]:
+            return (f"Finals: {', '.join(last['ids'])} selected on Kaggle (read {read_text(last)}): "
+                    "`python -m kgkit final` reports how they did.")
+        return (f"Finals: none were selected (read {read_text(last)}): `python -m kgkit final` says what Kaggle "
+                "auto-selected.")
     return ("Finals: not checked since the deadline: `python -m kgkit final` says what was selected, or what Kaggle "
             "auto-selected.")
 

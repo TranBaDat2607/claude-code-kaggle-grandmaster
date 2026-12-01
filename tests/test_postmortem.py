@@ -375,6 +375,171 @@ def test_predictiveness_reports_public_tuned_submissions_apart(tmp_path, monkeyp
     assert rows["of those, public-tuned"][3] == "3" and rows["of those, not public-tuned"][4] == "5"
 
 
+def _finals_row(capsys):
+    cli.main(["ledger", "predictiveness", "--top", "3"])
+    out = capsys.readouterr().out
+    return out, " ".join(next(l for l in out.splitlines() if l.strip().startswith("your finals:")).split())
+
+
+def _saved_read_at(ws, at):
+    """Kaggle's list as `sync-lb` saved it, read at ``at`` instead."""
+    p = S.kaggle_list(ws)
+    p.write_text(json.dumps({**json.loads(p.read_text(encoding="utf-8")), "read_at": at}), encoding="utf-8")
+
+
+def test_predictiveness_says_when_and_by_what_the_finals_were_read(tmp_path, monkeypatch, capsys, fake_kaggle):
+    """#162 in the post-mortem table: the finals row says which read of Kaggle's selection it scores, and when."""
+    _ended_ws(tmp_path)
+    fake_kaggle(selected=[4, 7])
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    capsys.readouterr()
+    read = dt.datetime.strptime(json.loads(S.kaggle_list(tmp_path).read_text())["read_at"], "%Y-%m-%dT%H:%M:%SZ")
+    _, row = _finals_row(capsys)
+    assert row == (f"your finals: private 0.94200 (2 selected: 0004_a16, blend v3 by hand (ref 7); read "
+                   f"{read:%Y-%m-%d %H:%M} UTC by `kgkit ledger sync-lb`)")
+
+
+def test_predictiveness_scores_the_latest_read_of_the_finals(tmp_path, monkeypatch, capsys, fake_kaggle):
+    """#162's repro: Kaggle's list was saved before the selection changed, and `kgkit final` read the new pair later.
+    The table scored the older pair; it scores the latest read and names the older one."""
+    day = _utc_in(-2)
+    _ended_ws(tmp_path, final_picks=["0005_a17", "0004_a16"], final_picks_confirmed=f"{day} 07:02 UTC")
+    fake_kaggle(selected=[4, 7])
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    _saved_read_at(tmp_path, f"{day}T05:10:00Z")
+    capsys.readouterr()
+    out, row = _finals_row(capsys)
+    assert row == f"your finals: private 0.94300 (2 selected: 0005_a17, 0004_a16; read {day} 07:02 UTC by `kgkit final`)"
+    assert (f"note: an earlier read of the selection ({day} 05:10 UTC by `kgkit ledger sync-lb`) listed 0004_a16, "
+            "blend v3 by hand (ref 7): the later one is scored") in out
+
+
+def test_predictiveness_calls_the_finals_stale_after_a_later_submission(tmp_path, monkeypatch, capsys, fake_kaggle):
+    """A submission made after the latest read and before the deadline may have been selected: no private score is
+    claimed for a pair that may not be the finals. A late submission (after the deadline) cannot be a final."""
+    day = _utc_in(-2)
+    _ended_ws(tmp_path)
+    fake_kaggle(selected=[4, 7])
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    _saved_read_at(tmp_path, f"{day}T05:10:00Z")
+    log = S.submissions_log(tmp_path)
+    log.write_text(json.dumps({"time_utc": f"{_utc_in(-1)}T01:00:00Z", "competition": "demo", "file": "late.csv",
+                               "status": "complete"}) + "\n")
+    capsys.readouterr()
+    assert "private 0.94200 (2 selected" in _finals_row(capsys)[1]
+    with log.open("a") as f:
+        f.write(json.dumps({"time_utc": f"{day}T08:00:00Z", "competition": "demo", "file": "b.csv",
+                            "status": "complete"}) + "\n")
+    assert _finals_row(capsys)[1] == (
+        f"your finals: stale: the latest read of the selection ({day} 05:10 UTC by `kgkit ledger sync-lb`) predates "
+        f"a submission at {day} 08:00 UTC: `python -m kgkit ledger sync-lb` reads it again")
+
+
+def test_predictiveness_never_scores_intended_picks_as_finals(tmp_path, monkeypatch, capsys, fake_kaggle):
+    """Picks recorded with `kgkit config final_picks=` and never read back from Kaggle are an intention."""
+    _ended_ws(tmp_path, final_picks=["0001_base", "0002_m2"])
+    fake_kaggle()
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    capsys.readouterr()
+    row = _finals_row(capsys)[1]
+    assert row.startswith("your finals: none selected on Kaggle (read ") and "0001_base" not in row
+
+
+def _lineage_ws(root):
+    """`_ended_ws` with the decisions taken on it: base -> m2 -> m3 -> a16, then a17 kept and a20 discarded against
+    a16, and one run compared with a17 that was never submitted."""
+    led = _ended_ws(root)
+    for rid, parent, decision in [("0002", "0001", "keep"), ("0003", "0002", "keep"), ("0004", "0003", "keep"),
+                                  ("0005", "0004", "keep"), ("0006", "0004", "discard")]:
+        led.decide(rid, decision, parent=parent)
+    led.log("never_sent", 0.95, parent="0005_a17")
+    return led
+
+
+def test_predictiveness_measures_the_comparisons_the_decisions_were_taken_on(tmp_path, monkeypatch, capsys,
+                                                                            fake_kaggle):
+    """Each keep or discard compared a run with its parent. The level correlations say whether a signal ranked the
+    runs; this says whether a CV gain over the parent came with a private gain, and what the decisions on those
+    gains were worth, by the audit verdict of the run."""
+    from kgkit import dag as D
+
+    _lineage_ws(tmp_path)
+    D.append_audit(tmp_path, "0005", "CLEAN", "full", by="validation-auditor")
+    D.append_audit(tmp_path, "0006", "SUSPICIOUS", "full", by="validation-auditor")
+    fake_kaggle()
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    capsys.readouterr()
+    cli.main(["ledger", "predictiveness", "--top", "3"])
+    out = capsys.readouterr().out
+    assert ("Which comparisons predicted the private leaderboard: each run against the run it was compared with, "
+            "over the 5 of 6 comparisons with both runs scored privately (a gain is positive when better):") in out
+    rows = {l.split()[0] + " " + l.split()[1]: " ".join(l.split()) for l in out.splitlines()
+            if l.startswith("  CV gain") or l.startswith("  public gain")}
+    assert rows["CV gain"].startswith("CV gain 5 4 of 5 (80%) [")
+    assert rows["public gain"].startswith("public gain 5 3 of 5 (60%) [")
+    assert "  kept on the CV: private improved in 4 of 4" in out
+    assert ("  discarded on the CV: private improved in 1 of 1 (changes turned down that would have helped "
+            "privately)") in out
+    assert ("  by the run's audit verdict, CV and private gain in the same direction: CLEAN 1 of 1; SUSPICIOUS 0 of 1; "
+            "not audited 3 of 3") in out
+    assert out.index("Which comparisons") < out.index("Picking 2 final(s)")
+
+
+def test_predictiveness_has_no_comparison_table_without_decisions(tmp_path, monkeypatch, capsys, fake_kaggle):
+    _ended_ws(tmp_path)
+    fake_kaggle()
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    capsys.readouterr()
+    cli.main(["ledger", "predictiveness"])
+    assert "Which comparisons" not in capsys.readouterr().out
+
+
+def _rec(rid, cv, pub, prv, parent=None, **kw):
+    return {"id": rid, "cv": cv, "lb_public": pub, "lb_private": prv, "parent": parent, **kw}
+
+
+def test_comparison_points_skip_what_is_not_a_comparison_of_scores():
+    """A screen, a fitted file, a control or seed re-run, and a run on other folds are no CV comparison; a run with
+    no private score counts toward the total only. Gains are signed so that positive is better (lower-is-better
+    metrics too)."""
+    from kgkit import dag as D
+
+    recs = [_rec("0001_a", 0.50, 0.50, 0.50, folds_hash="f1"),
+            _rec("0002_b", 0.40, 0.45, 0.48, "0001_a", folds_hash="f1", decision="keep"),
+            _rec("0003_c", 0.45, None, None, "0001_a", folds_hash="f1"),
+            _rec("0004_screen", 0.30, 0.4, 0.4, "0001_a", fidelity={"rows": 0.1}),
+            _rec("0005_fit", 0.30, 0.4, 0.4, "0001_a", tags=["public-lb-fitted"]),
+            _rec("0006_ctrl", 0.50, 0.5, 0.5, "0001_a", control_of="0001_a"),
+            _rec("0007_other", 0.30, 0.4, 0.4, "0001_a", folds_hash="f2")]
+    pts, total = P.comparison_points(recs, D.Graph(recs, []), holdout=False, greater=False)
+    assert total == 2
+    assert [p["child"] for p in pts] == ["0002_b"]
+    assert pts[0]["cv"] == pytest.approx(0.10) and pts[0]["public"] == pytest.approx(0.05)
+    assert pts[0]["private"] == pytest.approx(0.02) and pts[0]["decision"] == "keep" and pts[0]["verdict"] is None
+
+
+def test_comparison_lines_leave_private_ties_out_of_the_shares():
+    pts = [{"cv": 0.01, "public": 0.01, "private": 0.0, "decision": "keep", "verdict": None},
+           {"cv": 0.01, "public": -0.01, "private": 0.02, "decision": "keep", "verdict": None}]
+    out = "\n".join(P.comparison_lines(pts, 2, "CV"))
+    assert " ".join(next(l for l in out.splitlines() if l.startswith("  CV gain")).split()).startswith(
+        "CV gain 1 1 of 1 (100%) [")
+    assert "  kept on the CV: private improved in 1 of 2 (1 no change)" in out
+    assert ("  note: 1 comparison(s) with no private change (Kaggle rounds private scores) left out of the shares"
+            in out)
+    assert "neighbouring" not in out and "audit verdict" not in out
+    assert P.comparison_lines([], 0, "CV") == []
+    assert P.comparison_lines([], 4, "CV") == [
+        "", "Comparisons: none of the 4 comparisons has both runs scored privately (only a submitted run has a private "
+            "score)."]
+
+
 def test_predictiveness_figures_or_why_not(tmp_path, monkeypatch, capsys, fake_kaggle):
     _ended_ws(tmp_path, validation="holdout+lb")
     fake_kaggle()
@@ -397,7 +562,20 @@ def test_predictiveness_writes_the_figures(tmp_path, monkeypatch, capsys, fake_k
     cli.main(["ledger", "predictiveness", "--plot", "figs"])
     assert "wrote " in capsys.readouterr().out
     assert {p.name for p in (tmp_path / "figs").iterdir()} == {"public_vs_private.png", "private_over_time.png",
-                                                               "cv_vs_private.png"}
+                                                               "cv_vs_private.png"}  # no decisions: no comparisons
+
+
+def test_predictiveness_plots_the_comparisons(tmp_path, monkeypatch, capsys, fake_kaggle):
+    """The comparisons table as a figure: each run's CV gain over its parent against its private gain, kept and
+    discarded runs marked apart."""
+    pytest.importorskip("matplotlib")
+    _lineage_ws(tmp_path)
+    fake_kaggle()
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    cli.main(["ledger", "predictiveness", "--plot", "figs"])
+    assert "cv_gain_vs_private_gain.png" in capsys.readouterr().out
+    assert (tmp_path / "figs" / "cv_gain_vs_private_gain.png").stat().st_size > 0
 
 
 # ----------------------------------------------------------------------------- #71: the brief and the router after the deadline
@@ -556,6 +734,43 @@ def test_the_ended_brief_calls_finals_stale_after_a_later_submission(tmp_path):
     assert _finals_line(tmp_path) == (
         "  - Finals: stale: the cached standing (read 2026-11-30 05:10 UTC by `kgkit standing`) predates a "
         "submission at 2026-11-30 08:00 UTC: run `python -m kgkit final` for the finals Kaggle has.")
+
+
+def _saved_list(ws, read_at, selected):
+    """Kaggle's list as `kgkit ledger sync-lb` saves it, with ``selected`` as the descriptions of the finals."""
+    rows = [{"ref": i + 1, "description": d, "file": "submission.csv", "public_score": "0.958",
+             "private_score": "0.943"} for i, d in enumerate(selected)]
+    S.kaggle_list(ws).write_text(json.dumps({"competition": "demo", "read_at": read_at, "selected": rows,
+                                             "scored": rows}), encoding="utf-8")
+
+
+def test_the_ended_brief_calls_finals_stale_after_a_later_sync_lb_read(tmp_path):
+    """`kgkit ledger sync-lb` reads Kaggle's selection too: a later read of other finals makes the cached standing
+    stale, as a later `kgkit final` does. A later read of the same finals does not."""
+    S.CompetitionState(slug="demo", metric="auc", deadline="2026-11-30").save(tmp_path)
+    _cached_standing(tmp_path, ["0153_hedge", "0152_stack"])
+    _saved_list(tmp_path, "2026-11-30T07:30:00Z", ["0152_stack | lm5", "0153_hedge | widelm"])
+    assert "selected on Kaggle (read 2026-11-30 05:10 UTC by `kgkit standing`)" in _finals_line(tmp_path)
+    _saved_list(tmp_path, "2026-11-30T07:30:00Z", ["0217_blend | final", "0152_stack | lm5"])
+    assert _finals_line(tmp_path) == (
+        "  - Finals: stale: the cached standing (read 2026-11-30 05:10 UTC by `kgkit standing`) predates Kaggle's "
+        "selection as `kgkit ledger sync-lb` read it at 2026-11-30 07:30 UTC: run `python -m kgkit final` for the "
+        "finals Kaggle has.")
+
+
+def test_the_ended_brief_reads_the_finals_from_sync_lb_without_a_standing(tmp_path):
+    """No standing cached: the latest of `kgkit final`'s confirmation and `sync-lb`'s list says what was selected."""
+    S.CompetitionState(slug="demo", metric="auc", deadline="2026-11-30", final_picks=["0153_hedge", "0152_stack"],
+                       final_picks_confirmed="2026-11-29 10:00 UTC").save(tmp_path)
+    _saved_list(tmp_path, "2026-12-01T02:00:00Z", ["0217_blend | final", "0152_stack | lm5"])
+    assert _finals_line(tmp_path) == ("  - Finals: 0217_blend, 0152_stack selected on Kaggle (read 2026-12-01 02:00 "
+                                      "UTC by `kgkit ledger sync-lb`): `python -m kgkit final` reports how they did.")
+    _saved_list(tmp_path, "2026-12-01T02:00:00Z", [])
+    assert _finals_line(tmp_path) == ("  - Finals: none were selected (read 2026-12-01 02:00 UTC by `kgkit ledger "
+                                      "sync-lb`): `python -m kgkit final` says what Kaggle auto-selected.")
+    _saved_list(tmp_path, "2026-11-28T02:00:00Z", ["0217_blend | final"])  # older than the confirmation
+    assert "0153_hedge, 0152_stack selected on Kaggle (read 2026-11-29 10:00 UTC by `kgkit final`)" in _finals_line(
+        tmp_path)
 
 
 def test_the_ended_brief_never_shows_a_recommendation_as_kaggles_selection(tmp_path):

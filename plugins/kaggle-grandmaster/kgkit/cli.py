@@ -3662,8 +3662,8 @@ _LEDGER_OPTIONS = [
                                                           "journey/experiments.md)")),
     ("--repo-url", dict(help="journey: web address of the repository the code links open (default: the GitHub "
                              "remote, https://github.com/<owner>/<repo>)")),
-    ("--plot", dict(metavar="DIR", help="predictiveness: also write public_vs_private.png, private_over_time.png and "
-                                        "cv_vs_private.png to DIR (needs matplotlib)")),
+    ("--plot", dict(metavar="DIR", help="predictiveness: also write public_vs_private.png, private_over_time.png, "
+                                        "cv_vs_private.png and cv_gain_vs_private_gain.png to DIR (needs matplotlib)")),
     ("--mermaid", dict(action="store_true", help="dag: print a Mermaid flowchart instead of the tree")),
     ("--change", dict(help="the one change this run tests, in words (e.g. 'OOF target encoding of city')")),
     ("--change-kind", dict(choices=list(_dag.KINDS),

@@ -145,8 +145,9 @@ were read.
 - Competition data is never ours to license or publish (step 11 checks the repo).
 
 ## 8. Figures
-`ledger predictiveness --plot docs/figures` writes `public_vs_private.png`, `private_over_time.png` and
-`cv_vs_private.png` (it needs matplotlib, and says so if it is missing). Put one in the README and the score over
+`ledger predictiveness --plot docs/figures` writes `public_vs_private.png`, `private_over_time.png`,
+`cv_vs_private.png` and, with decisions on record, `cv_gain_vs_private_gain.png` (it needs matplotlib, and says so if
+it is missing). Put one in the README and the score over
 time in `journey/README.md`, with alt text that states what it shows ("private 0.015 below public for every
 submission"), not "chart".
 
