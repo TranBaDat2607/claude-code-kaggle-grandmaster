@@ -1290,6 +1290,25 @@ def _fitted_note(r: dict) -> str:
             "correlation; `kgkit status` warns while Kaggle's auto-selection would take it)")
 
 
+def _bias_gate(led, ids: list[str], decision: str, a) -> None:
+    """keep, baseline and --member of a stack or a member with bias flags (``kgkit.bias``) need --accept-bias: refuse
+    the whole list, before anything is recorded (and before the audit gate, which would ask for an audit first)."""
+    from . import bias as B
+    from . import evalset as E
+
+    if decision.lower() not in E.ACCEPTED or (getattr(a, "accept_bias", None) or "").strip():
+        return
+    recs = led.records()
+    out = []
+    for i in ids:
+        rec = led.get(i)
+        found = B.flags(rec, recs) if B.gated(rec, bool(getattr(a, "member", False))) else []
+        if found:
+            out.append(B.refusal(rec["id"], found, decision.lower()))
+    if out:
+        raise SystemExit("\n".join(out))
+
+
 def _audit_gate(led, ids: list[str], decision: str, a) -> None:
     """keep, baseline and --member wait for the audit the edge checks ask for (`kgkit.edgecheck.gate`): refuse the
     whole list, before anything is recorded, when one of them must wait."""
@@ -1423,10 +1442,11 @@ def cmd_ledger(a):
     elif a.action == "decide":
         try:
             ids = led.ids(a.args[0])
+            _bias_gate(led, ids, a.args[1], a)
             _audit_gate(led, ids, a.args[1], a)
             before = led.heads()
-            done = [led.decide(i, a.args[1], " ".join(a.args[2:]), parent=a.parent, member=a.member, track=a.track)
-                    for i in ids]
+            done = [led.decide(i, a.args[1], " ".join(a.args[2:]), parent=a.parent, member=a.member, track=a.track,
+                               accept_bias=a.accept_bias) for i in ids]
             _mark_unaudited(led, ids, a)
         except KeyError as e:
             raise SystemExit(str(e.args[0]) if e.args else str(e))
@@ -1499,7 +1519,8 @@ def cmd_ledger(a):
         y = _truth(a.truth) if a.truth else None
         folds = _col(a.folds).to_numpy() if a.folds else None
         r = led.import_preds(a.args[0], arr(a.args[1]), arr(a.test) if a.test else None, y_true=y, folds=folds,
-                             cv=a.cv, notes=a.notes or "", source=a.source, **({"track": a.track} if a.track else {}))
+                             cv=a.cv, notes=a.notes or "", source=a.source, tags=a.tag or (),
+                             **({"track": a.track} if a.track else {}))
         print(f"logged {r['id']}: CV {r['cv']:.5f}" + (f" +/- {E.fmt_se(r['cv_std'])}" if r.get("cv_std") else "")
               + f" [{a.source}]")
 
@@ -1863,7 +1884,7 @@ def _ledger_compare(led, a, hint: bool = True, backlog: int | None = None) -> di
         boot = estimate(y, pa, pb, m.name, method=_method(a), n_boot=a.boot, groups=groups, mask=ok, rope=rope)
         boot = _add_seed_noise(led, boot, a.args[0], base_ref)
     tries = getattr(a, "tries", None) or _tries(led, refs)
-    v = verdict(folds_res, boot, tries=tries)
+    v = _bias_verdict(led, new_id, verdict(folds_res, boot, tries=tries), getattr(a, "member", False))
     print(format_comparison(new_id, base_id, v))
     lb = None
     if boot is None and (a.public_n or (st.public_lb_n if st else None)):
@@ -1918,6 +1939,10 @@ def _record_hint(led, new_id: str, base_id: str, decision: str, backlog: int | N
         screen = E.partial(led.get(new_id))
     except KeyError:
         screen = False
+    if decision == "blocked":
+        return (f"blocked by bias flags: fix the flagged member (re-run it on the shared folds, early-stop on an inner "
+                f"slice, drop it) and blend again, or keep it with the reason: "
+                f"`kgkit exp finish {new_id} keep --accept-bias \"<why>\"`")
     if screen:
         return (f"screen {decision.upper()} against its control: a screen is never kept. Promote one that passed (run "
                 "it at the next fidelity, up to the full run that is decided as usual: `kgkit sweep` does it); "
@@ -1958,7 +1983,7 @@ def _ledger_compare_units(led, a, ra: dict, rb: dict, hint: bool = True, backlog
     boot = _add_seed_noise(led, boot, ra["id"], rb["id"])
     folds_res = compare_folds(*folds, ua.gib) if folds else None
     tries = getattr(a, "tries", None) or _tries(led, (ra["id"], rb["id"]))
-    v = verdict(folds_res, boot, tries=tries)
+    v = _bias_verdict(led, ra["id"], verdict(folds_res, boot, tries=tries), getattr(a, "member", False))
     print(format_comparison(ra["id"], rb["id"], v))
     print(f"  {describe(boot)}; aggregate {ua.agg}" + "".join(f" {k}={x}" for k, x in ua.params.items()))
     for c in boot["caveats"]:
@@ -1973,6 +1998,23 @@ def _ledger_compare_units(led, a, ra: dict, rb: dict, hint: bool = True, backlog
     if hint:
         print(f"\n{_record_hint(led, ra['id'], rb['id'], res['decision'].lower(), backlog)}")
     return res
+
+
+def _bias_verdict(led, new_ref: str, v: dict, member: bool = False) -> dict:
+    """The verdict BLOCKED, whatever the gain, when the new record is a stack or a member and carries bias flags
+    (``kgkit.bias``): bias is checked before size (#165)."""
+    from . import bias as B
+
+    try:
+        rec = led.get(new_ref)
+    except KeyError:  # an artefact folder or a file: no record to check
+        return v
+    found = B.flags(rec, led.records()) if B.gated(rec, member) else []
+    if not found:
+        return v
+    return {**v, "decision": "BLOCKED", "blocked": B.labels(found),
+            "reasons": [*v["reasons"], f"would be {v['decision']} by size, but bias comes first:",
+                        *(f"  {f['code']} on {f['member']}: {f['why']}" for f in found)]}
 
 
 def _tries(led, refs) -> int:
@@ -2478,6 +2520,11 @@ def cmd_blend(a):
                   notes=f"blend of {', '.join(a.exp)}", metric=metric, parent=parent, vault_pred=vault_pred)
     print(f"logged {rec['id']}" + (" (its CV and OOF are the nested blend's; the test prediction uses the weights "
                                    "fit on every fold)" if nested else ""))
+    from . import bias as B
+
+    found = B.flags(rec, led.records())
+    if found:
+        print(B.blocked(rec["id"], found))
     _write_blend_sub(led, rec, blended_test, a)
     _blend_compare(led, rec, a, in_sample=fitted and not nested)
 
@@ -2734,7 +2781,7 @@ def _logged_comparison(led, new_id: str, base_id: str) -> dict | None:
 
     for c in reversed(E.comparisons(led.root)):
         if c.get("new") == new_id and c.get("base") == base_id and c.get("question") == "paired" \
-                and c.get("decision") in ("KEEP", "DISCARD", "INCONCLUSIVE") and "gain" in c:
+                and c.get("decision") in ("KEEP", "DISCARD", "INCONCLUSIVE", "BLOCKED") and "gain" in c:
             return c
     return None
 
@@ -2835,10 +2882,12 @@ def _exp_finish(led, a) -> None:
     note = why
     if not note and res is not None:  # the numbers the decision rests on (and the verdict, when it went against it)
         note = _verdict_summary(res) + ("" if decision == suggested else f" (comparison: {res['decision']})")
+    _bias_gate(led, [rec["id"]], decision, a)
     _audit_gate(led, [rec["id"]], decision, a)
     before = led.heads()
     try:
-        r = led.decide(rec["id"], decision, note, parent=base["id"] if base is not None else None, member=a.member)
+        r = led.decide(rec["id"], decision, note, parent=base["id"] if base is not None else None, member=a.member,
+                       accept_bias=a.accept_bias)
     except ValueError as e:
         raise SystemExit(str(e))
     _mark_unaudited(led, [rec["id"]], a)
@@ -3633,6 +3682,10 @@ _LEDGER_OPTIONS = [
     ("--remove", dict(action="store_true", help="tag: remove the tags instead of adding them")),
     ("--member", dict(action="store_true", help="decide keep: keep it as an ensemble member without making it the "
                                                 "accepted baseline (its worth is tested by blending it: `kgkit blend`)")),
+    ("--accept-bias", dict(metavar="WHY", help="decide keep/baseline/--member of a stack or a member that carries "
+                                               "bias flags (another split, early stopping on the scored fold, fitted "
+                                               "to the public LB, an oof-teacher, in-sample stack weights): the "
+                                               "reason, written into the decision note")),
     ("--unaudited", dict(metavar="WHY", help="decide keep/baseline/--member without the audit the edge checks ask "
                                              "for (`kgkit audit`), with the reason: written into the record, and "
                                              "/kg-final asks for the audit again")),
@@ -3706,7 +3759,7 @@ _LEDGER_ACTIONS = {
     "decide": ("record the decision on a compared experiment (or on several: a sweep decided at once)",
                [("exp_id", None, "ledger id or name, a list 3,7,9 or a range 12..20"),
                 ("baseline|keep|discard|inconclusive", None, "the decision"), ("note", "*", "why")],
-               "--parent --member --track --unaudited"),
+               "--parent --member --track --unaudited --accept-bias"),
     "phase": ("name the phase new records belong to (no name: list the phases), or put past records in one",
               [("name", "*", "the phase, e.g. stacking public OOFs")], "--records"),
     "journey": ("write journey/experiments.md: every record by phase, its parent, change, scores, decision and a "
@@ -3725,7 +3778,7 @@ _LEDGER_ACTIONS = {
             [("exp_id", "?", "a record (default: the whole ledger)")], "--mermaid"),
     "import": ("import predictions made elsewhere (teammate, public notebook)",
                [("name", None, "experiment name"), ("oof", None, "OOF predictions: .npy or FILE:COLUMN")],
-               "--test --truth --folds --cv --notes --source --track"),
+               "--test --truth --folds --cv --notes --source --track --tag"),
 }
 
 _EXP_OPTIONS = [*_LEDGER_OPTIONS,
@@ -3738,7 +3791,7 @@ _EXP_ACTIONS = {
                "idea (inconclusive keeps it running). Without a decision it prints the verdict and records nothing",
                [_EXP, ("keep|discard|inconclusive|baseline", "?", "the decision (left out: show the verdict only)"),
                 ("why", "*", "the note (default: the verdict's numbers)")],
-               "--parent --track --backlog --member --unaudited --tries " + _PAIRED),
+               "--parent --track --backlog --member --unaudited --accept-bias --tries " + _PAIRED),
 }
 
 _AUDIT_OPTIONS = [

@@ -57,6 +57,10 @@ score, you're overfitting the blend — use fewer models, simpler weights, or pl
   `kgkit.ensemble.stack(..., X_extra=...)`, so the meta-model can learn *where* each model is right).
 - Level-2: Ridge / logistic regression (robust), or shallow GBDT / small MLP; use the
   **same folds** to produce level-2 OOF; never fit level-2 on test-time predictions.
+- **Bias before size.** A stack is BLOCKED, whatever its gain, when a member was trained on another split,
+  early-stopped on the scored fold, fitted to the public LB, or fitted on the stack's own OOF (a teacher, kNN or
+  pseudo-labeller: tag it `oof-teacher` with `kgkit ledger tag` or `ledger import --tag`), or when its weights were
+  fit in-sample. These inflate CV at any data size. Fix the member; keeping it anyway takes `--accept-bias "<why>"`.
 - **Large libraries.** With hundreds of experiments, 100+ models can be stacked in 3–4 levels. Recipe:
   1. `kgkit blend --exp <all> --prune 40` drops near-duplicates (OOF corr > 0.995 with a better
      model). Duplicates only add weight-fitting noise.
