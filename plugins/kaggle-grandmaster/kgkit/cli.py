@@ -569,6 +569,9 @@ def _final_pick(root, st, a) -> None:
         note += f"; {len(preds)} candidate(s) for {k} finals: the set is all of them"
     print("\n".join(FP.lines(sim, ranked, recs, note=note, others=alts, top_n=a.top, excluded=excluded,
                             groups_note=groups_note)))
+    warnings = FP.family_warnings(cands, led.records(), st.holdout, m.greater_is_better)
+    if warnings:
+        print("\n" + "\n".join(warnings))
     path = FP.save(root, st, ranked, sim, size)
     print(f"\nsaved to {path.relative_to(root).as_posix()}: after the deadline `kgkit final` shows how this set "
           "would have ranked")

@@ -149,11 +149,6 @@ def _share(k: int, n: int) -> str:
 NO_FAMILY = "(no family)"
 
 
-def _range(xs: list[float]) -> str:
-    lo, hi = min(xs), max(xs)
-    return f"{lo:+.5f}" if f"{lo:+.5f}" == f"{hi:+.5f}" else f"{lo:+.5f}..{hi:+.5f}"
-
-
 def family_comparison_lines(pts: list[dict], val: str) -> list[str]:
     """The comparisons by family (``lineage.family``), when there are two or more: n, the range of each gain over
     the parent, how many improved privately, and a mark on a family whose validation gains never held on private
@@ -168,8 +163,8 @@ def family_comparison_lines(pts: list[dict], val: str) -> list[str]:
     for name, group in sorted(fams.items(), key=lambda kv: (-len(kv[1]), kv[0])):
         k, n = _agree(group, "cv")
         never = n >= 2 and k == 0
-        out.append(f"    {name:14s} {len(group):3d}   {val} {_range([p['cv'] for p in group])}   public "
-                   f"{_range([p['public'] for p in group])}   private {_range([p['private'] for p in group])}   "
+        out.append(f"    {name:14s} {len(group):3d}   {val} {L.span([p['cv'] for p in group])}   public "
+                   f"{L.span([p['public'] for p in group])}   private {L.span([p['private'] for p in group])}   "
                    f"private improved {sum(p['private'] > 0 for p in group)} of {len(group)}"
                    + (f"  <- the {val} gains never held on private" if never else ""))
     return out

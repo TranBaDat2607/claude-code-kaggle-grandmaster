@@ -51,3 +51,9 @@ def gain(a: dict, b: dict, key: str, greater: bool) -> float | None:
     if not isinstance(x, (int, float)) or not isinstance(y, (int, float)) or isinstance(x, bool) or isinstance(y, bool):
         return None
     return (1 if greater else -1) * (float(x) - float(y))
+
+
+def span(xs: list[float]) -> str:
+    """The range of some gains as printed: ``+0.00004..+0.00011``, one value when they agree to 5 decimals."""
+    lo, hi = f"{min(xs):+.5f}", f"{max(xs):+.5f}"
+    return lo if lo == hi else f"{lo}..{hi}"
