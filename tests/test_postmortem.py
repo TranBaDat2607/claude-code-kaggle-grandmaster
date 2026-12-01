@@ -562,7 +562,20 @@ def test_predictiveness_writes_the_figures(tmp_path, monkeypatch, capsys, fake_k
     cli.main(["ledger", "predictiveness", "--plot", "figs"])
     assert "wrote " in capsys.readouterr().out
     assert {p.name for p in (tmp_path / "figs").iterdir()} == {"public_vs_private.png", "private_over_time.png",
-                                                               "cv_vs_private.png"}
+                                                               "cv_vs_private.png"}  # no decisions: no comparisons
+
+
+def test_predictiveness_plots_the_comparisons(tmp_path, monkeypatch, capsys, fake_kaggle):
+    """The comparisons table as a figure: each run's CV gain over its parent against its private gain, kept and
+    discarded runs marked apart."""
+    pytest.importorskip("matplotlib")
+    _lineage_ws(tmp_path)
+    fake_kaggle()
+    monkeypatch.chdir(tmp_path)
+    cli.main(["ledger", "sync-lb"])
+    cli.main(["ledger", "predictiveness", "--plot", "figs"])
+    assert "cv_gain_vs_private_gain.png" in capsys.readouterr().out
+    assert (tmp_path / "figs" / "cv_gain_vs_private_gain.png").stat().st_size > 0
 
 
 # ----------------------------------------------------------------------------- #71: the brief and the router after the deadline

@@ -426,7 +426,8 @@ def _when(text: str) -> dt.datetime | None:
 
 
 def figures(outdir, g: dict, st: S.CompetitionState) -> tuple[list[Path], str | None]:
-    """public_vs_private.png, private_over_time.png and cv_vs_private.png, or why none was written."""
+    """public_vs_private.png, private_over_time.png, cv_vs_private.png and cv_gain_vs_private_gain.png (with two
+    comparisons or more), or why none was written."""
     try:
         import matplotlib
 
@@ -478,6 +479,20 @@ def figures(outdir, g: dict, st: S.CompetitionState) -> tuple[list[Path], str | 
         ax.scatter([p["cv"] for p in own], [p["private"] for p in own], s=18, alpha=0.7)
         ax.set(xlabel=f"{val} score", ylabel="private score", title=f"{st.slug}: {val} vs private")
         save(fig, "cv_vs_private.png")
+    edges = g.get("edges") or []
+    if len(edges) >= 2:  # the comparisons table: points to the upper right or lower left agreed with private
+        fig, ax = plt.subplots(figsize=(5.5, 5))
+        for name, group in (("kept", [p for p in edges if p["decision"] in ACCEPTED]),
+                            ("discarded", [p for p in edges if p["decision"] == "discard"]),
+                            ("other", [p for p in edges if p["decision"] not in (*ACCEPTED, "discard")])):
+            if group:
+                ax.scatter([p["cv"] for p in group], [p["private"] for p in group], s=22, alpha=0.8, label=name)
+        ax.axhline(0, lw=1, color="grey")
+        ax.axvline(0, lw=1, color="grey")
+        ax.set(xlabel=f"{val} gain over the parent", ylabel="private gain over the parent",
+               title=f"{st.slug}: {val} gain vs private gain (positive: better)")
+        ax.legend(fontsize=8)
+        save(fig, "cv_gain_vs_private_gain.png")
     return written, None
 
 
