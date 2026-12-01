@@ -1520,8 +1520,19 @@ def _ledger_phase(led, a) -> None:
             ids = led.ids(a.records)
         except KeyError as e:
             raise SystemExit(str(e.args[0]) if e.args else str(e))
+        def in_current() -> int:
+            return sum(1 for r in led.records() if st.phase and r.get("phase") == st.phase)
+
+        had = in_current()
         n = led.set_phase(ids, name)
         print(f"put {n} record(s) in phase {name!r}: " + (", ".join(ids) if len(ids) <= 6 else f"{ids[0]} .. {ids[-1]}"))
+        if had and not in_current():  # the current phase was emptied: the next record would revive it (UAT #164)
+            emptied, recs = st.phase, led.records()
+            st.phase = (recs[-1].get("phase") or "") if recs else ""
+            st.save(led.root)
+            print(f"current phase {emptied!r} has no records left: "
+                  + (f"now {st.phase!r}, the newest record's, which records logged from now on carry"
+                     if st.phase else 'no current phase now: `kgkit ledger phase "<name>"` names the next one'))
         return
     if name:
         before = st.phase
@@ -3892,7 +3903,7 @@ def build_parser() -> argparse.ArgumentParser:
                                    "copies, rows, passages of text, label columns keyed by the competition's IDs. "
                                    "Asks GitHub whether the remote is public (gh, else the anonymous API). Exit "
                                    "status 1 when competition data is found. Nothing is changed but .gitignore "
-                                   "(--fix-gitignore) and .kaggle-gm/audit.json.")
+                                   "(--fix-gitignore) and .kaggle-gm/local/audit.json (ignored by git).")
     s.add_argument("--dir", default=".")
     s.add_argument("--data", nargs="+", action="extend", default=[], metavar="PATH",
                    help="the competition's files or folders to compare with, instead of the default: the untracked "

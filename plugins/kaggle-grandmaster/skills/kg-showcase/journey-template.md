@@ -33,7 +33,7 @@ scores), and the one or two things that made the difference.> The final pipeline
 [`../solution/`](../solution/README.md); every experiment is in [experiments.md](experiments.md).
 
 ![<What the figure shows, e.g. "Private score of every submission over time, rising from 0.80 to 0.94 with a plateau in
-week 3">](../docs/figures/private_over_time.png)
+week 3">](../reports/figures/private_over_time.png)
 
 ## The map
 

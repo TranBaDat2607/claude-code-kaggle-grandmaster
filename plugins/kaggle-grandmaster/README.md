@@ -174,8 +174,8 @@ network, credential-path and `exec`/`eval` lines before you run it locally.
 
 **Stored on your machine only**
 - `.kaggle-gm/` in the workspace: experiment ledger, idea backlog, submission log, GPU-run log,
-  the last quota snapshot, and the last competition-data audit (`audit.json`: paths and counts, no
-  contents).
+  the last quota snapshot, and the last competition-data audit (`local/audit.json`: paths and counts, no
+  contents; ignored by git, so an audit never changes a committed tree).
 - `artifacts/` in the workspace: out-of-fold and test predictions.
 - `~/.kaggle-gm/meta-kaggle/`: the cached forum export (only with `discussions --source meta`).
 - `~/.kaggle-gm/lessons.md`: optional lessons from past competitions, read by the session brief.

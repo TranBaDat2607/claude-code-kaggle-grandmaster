@@ -202,7 +202,7 @@ def test_a_public_remote_gets_every_cleanup_step(comp, monkeypatch, capsys):
         assert step in out
     res = AU.run(root, online=False)  # an offline run keeps what the last audit learnt
     assert res["public"] is True and "as of the audit of" in "\n".join(AU.report(res))
-    cache = (root / ".kaggle-gm" / "audit.json").read_text()
+    cache = AU.cache_path(root).read_text()
     assert json.loads(cache)["leaks"] == ["data/gold.csv"] and "s3cret" not in cache and "Report" not in cache
 
 
@@ -260,6 +260,45 @@ def test_brief_lines(comp):
     assert "last competition-data audit was 2020-01-01" in AU.brief_lines(root)[0]
     cache.write_text("{not json")
     assert "not checked yet" in AU.brief_lines(root)[0]
+
+
+def _track_state_dir(root):
+    """The workspace as /kg-start leaves it: .kaggle-gm/ committed, with only its generated folders ignored."""
+    (root / ".gitignore").write_text("data/train.csv\ndata/test.csv\ndata/sample_submission.csv\n")
+    commit(root, "track .kaggle-gm")
+
+
+def test_audit_leaves_a_committed_workspace_clean(comp):
+    """UAT #164: the audit rewrote the tracked .kaggle-gm/audit.json, so the tree was dirty right after the final
+    commit and the -final tag missed the record. The cache lives in the ignored .kaggle-gm/local/."""
+    root, _ = comp
+    _track_state_dir(root)
+    AU.run(root, online=False)
+    assert AU.cache_path(root) == root / ".kaggle-gm" / "local" / "audit.json" and AU.cache_path(root).is_file()
+    assert git(root, "status", "--porcelain", "--untracked-files=all") == ""
+    assert AU.load_cache(root)["head"] == git(root, "rev-parse", "HEAD").strip()
+
+
+def test_cache_falls_back_to_the_old_path(comp):
+    root, _ = comp
+    old = AU.legacy_cache_path(root)
+    assert old == root / ".kaggle-gm" / "audit.json"
+    old.write_text(json.dumps({"at": "2020-01-01T00:00:00Z", "public": True, "leaks": ["x.csv"]}))
+    assert AU.load_cache(root)["leaks"] == ["x.csv"]  # written by an older kgkit: still read
+    AU.run(root, online=False)
+    assert AU.load_cache(root)["leaks"] == []  # the new path wins
+    assert json.loads(old.read_text())["leaks"] == ["x.csv"]  # and the old file is left alone (it may be tracked)
+
+
+def test_tracked_old_cache_gets_a_hint(comp, capsys):
+    root, _ = comp
+    _track_state_dir(root)
+    AU.legacy_cache_path(root).write_text("{}")
+    commit(root, "an older kgkit's audit record")
+    with pytest.raises(SystemExit):
+        cli.main(["audit-repo", "--offline"])
+    assert "`git rm --cached .kaggle-gm/audit.json`" in capsys.readouterr().out
+    assert git(root, "status", "--porcelain", "--untracked-files=all") == ""
 
 
 def test_init_adds_data_to_an_existing_gitignore(tmp_path, capsys):

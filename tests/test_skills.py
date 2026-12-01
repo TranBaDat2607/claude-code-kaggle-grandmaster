@@ -163,3 +163,18 @@ def test_showcase_files_and_the_brief_point_to_it(tmp_path):
     assert "ENDED — run /kg-postmortem, then /kg-showcase" in S.deadline_line(st)
     _, _, post = _skill("kg-postmortem")
     assert "ledger sync-lb" in post and "kgkit final" in post and "predictiveness" in post and "/kg-showcase" in post
+
+
+def test_one_figures_folder():
+    """UAT #164: kg-postmortem plotted into reports/figures and kg-showcase into docs/figures, so the same PNGs were
+    committed twice. Every skill plots into one folder, and the showcase templates link the figures there."""
+    plots = {(p.parent.name, d) for p in (PLUGIN / "skills").glob("*/SKILL.md")
+             for d in re.findall(r"predictiveness --plot ([\w./-]+)", p.read_text(encoding="utf-8"))}
+    assert {name for name, _ in plots} >= {"kg-postmortem", "kg-showcase"}
+    folders = {d for _, d in plots}
+    assert folders == {"reports/figures"}, plots
+    links = [(t.name, link) for t in (PLUGIN / "skills" / "kg-showcase").glob("*-template.md")
+             for link in re.findall(r"\]\(([^)\s]+\.png)\)", t.read_text(encoding="utf-8"))]
+    assert links
+    for name, link in links:
+        assert link.lstrip("./").startswith("reports/figures/"), (name, link)

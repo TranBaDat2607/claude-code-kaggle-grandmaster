@@ -716,7 +716,8 @@ def test_the_brief_after_the_deadline_is_a_short_ended_checklist(tmp_path, monke
     capsys.readouterr()
     (ws / "reports").mkdir()
     (ws / "reports" / "postmortem.md").write_text("# Post-mortem\n")
-    (ws / ".kaggle-gm" / "audit.json").write_text(json.dumps(
+    (ws / ".kaggle-gm" / "local").mkdir(exist_ok=True)
+    (ws / ".kaggle-gm" / "local" / "audit.json").write_text(json.dumps(  # kgkit.audit.cache_path
         {"at": "2026-11-01T10:00:00Z", "public": True, "leaks": [], "checks": [], "unignored": []}))
     (home / ".kaggle-gm").mkdir()
     (home / ".kaggle-gm" / "lessons.md").write_text("## demo (2026)\n- freeze folds on day one\n")

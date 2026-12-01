@@ -28,7 +28,7 @@ checked; ties at the shown decimals, if they matter.>
 
 **The problem.** <Two or three sentences: what made it hard.>
 
-![<What the figure shows, e.g. "Private score of every submission, rising from 0.80 to 0.94">](docs/figures/private_over_time.png)
+![<What the figure shows, e.g. "Private score of every submission, rising from 0.80 to 0.94">](reports/figures/private_over_time.png)
 
 **Two ways in.** [The final solution](solution/README.md): the pipeline and the commands that reproduce it.
 [How it developed](journey/README.md): every phase, what worked, the dead ends, and the code each experiment ran.

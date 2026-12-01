@@ -25,8 +25,8 @@ in a public repository for two and a half months. So ``kgkit audit-repo`` compar
 * Files under ``data/`` that git neither tracks nor ignores are listed: ``git add -A`` would commit them.
 
 Whether a GitHub remote is public comes from ``gh repo view --json visibility`` (else GitHub's anonymous API: a
-public repository answers, a private one is "not found"). The result is cached in ``.kaggle-gm/audit.json`` (paths and
-counts, never contents) for the session brief (``brief_lines``).
+public repository answers, a private one is "not found"). The result is cached in ``.kaggle-gm/local/audit.json``
+(paths and counts, never contents; ignored by git) for the session brief (``brief_lines``).
 
 This module must stay standard-library only: the SessionStart hook imports it.
 """
@@ -52,6 +52,7 @@ from . import state as S
 
 DATA_DIRS = ("data", "input")  # where a workspace keeps the competition's files (/kg-start downloads into data/)
 CACHE = "audit.json"
+LOCAL_DIR = "local"  # .kaggle-gm/local/: ignored by git (state.STATE_IGNORES)
 TABLE_EXT = {".csv": ",", ".tsv": "\t"}
 TEXT_EXT = {".txt", ".json", ".jsonl", ".ndjson"}
 LINE_EXT = {".jsonl", ".ndjson"}  # one record per line: lines are compared as rows
@@ -931,8 +932,8 @@ def _verdict(f: dict, tables: bool) -> tuple[str, list[str]]:
 def run(start=".", data=(), *, max_seconds: float = 300, max_blob_mb: float = 50, online: bool = True,
         fix_gitignore: bool = False, save: bool = True, log=None) -> dict:
     """Audit the git repository around ``start``; see the module docstring. Returns the result (``report`` prints it)
-    and caches its summary in ``.kaggle-gm/audit.json`` when ``start`` is in a workspace. ``max_seconds`` bounds the
-    whole audit, of which reading the competition's files gets at most half; ``log`` gets progress lines."""
+    and caches its summary in ``.kaggle-gm/local/audit.json`` when ``start`` is in a workspace. ``max_seconds`` bounds
+    the whole audit, of which reading the competition's files gets at most half; ``log`` gets progress lines."""
     t0 = time.monotonic()
     _csv_limit()
     start = Path(start).resolve()
@@ -1110,6 +1111,13 @@ def run(start=".", data=(), *, max_seconds: float = 300, max_blob_mb: float = 50
     refs = (_git(top, "for-each-ref", "--format=%(refname)", timeout=60) or b"").decode("utf-8", "replace")
     n_refs = sum(1 for r in refs.splitlines() if r and r != "refs/stash")
     res["scanned"] = {"blobs": len(blobs), "refs": n_refs, "pending": n_pending, "skipped": skipped}
+    if ws is not None:
+        old = legacy_cache_path(ws)
+        rel = old.relative_to(top).as_posix() if top in old.parents else None
+        if rel and old.is_file() and (_git(top, "ls-files", "--", rel, timeout=30) or b"").strip():
+            res["notes"].append(f"{rel} is tracked: an older kgkit wrote the audit there, and this one writes "
+                                f"{cache_path(ws).relative_to(top).as_posix()} (ignored); untrack the old file with "
+                                f"`git rm --cached {rel}`")
     if save and ws is not None:
         save_cache(ws, res)
     return res
@@ -1260,6 +1268,13 @@ def report(res: dict) -> list[str]:
 
 # ---------------------------------------------------------------------------- cache and session brief
 def cache_path(root) -> Path:
+    """``.kaggle-gm/local/audit.json``: ignored by git (``state.STATE_IGNORES``), so an audit run after the last commit
+    leaves the tree clean (UAT #164: the tracked cache made every final commit one change short)."""
+    return Path(root) / S.STATE_DIR / LOCAL_DIR / CACHE
+
+
+def legacy_cache_path(root) -> Path:
+    """Where kgkit before #164 cached the audit, in the committed ``.kaggle-gm/``: read when the new one is missing."""
     return Path(root) / S.STATE_DIR / CACHE
 
 
@@ -1270,6 +1285,7 @@ def save_cache(root, res: dict) -> None:
                "compared": res["tables"],
                "remotes": [{k: r.get(k) for k in ("name", "repo", "visibility", "forks")} for r in res["remotes"]]}
     try:
+        S.ensure_state_ignores(root)  # a workspace made before local/ was ignored
         p = cache_path(root)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(summary, indent=1), encoding="utf-8")
@@ -1278,11 +1294,15 @@ def save_cache(root, res: dict) -> None:
 
 
 def load_cache(root) -> dict | None:
-    try:
-        d = json.loads(cache_path(root).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return d if isinstance(d, dict) else None
+    for p in (cache_path(root), legacy_cache_path(root)):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            return None
+        return d if isinstance(d, dict) else None
+    return None
 
 
 def _git_config_text(start: Path) -> str:
