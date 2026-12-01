@@ -474,11 +474,12 @@ def test_the_brief_after_the_deadline_is_a_short_ended_checklist(tmp_path, monke
     lines = ctx.splitlines()
     head = lines.index("After the competition (the CV, submission and GPU checks are off):")
     today = dt.datetime.now(dt.timezone.utc).date().isoformat()
+    read = _read_at(ws)
     assert lines[head + 1:head + 6] == [
         f"  - Final standing: private rank 120 of 1,500 teams (top 8.0%), score 0.94300, bronze zone by Kaggle's "
         f"table (computed), 7 teams tied on that score at ranks 117-123 (`kgkit final` of {today}).",
-        "  - Finals: none were selected, so Kaggle auto-selected from 0004_a16, 0005_a17, 0006_a20 (tied at the cut: "
-        "the API can't tell which it took).",
+        f"  - Finals: none were selected (read {read} by `kgkit final`), so Kaggle auto-selected from 0004_a16, "
+        "0005_a17, 0006_a20 (tied at the cut: the API can't tell which it took).",
         "  - Post-mortem: reports/postmortem.md written.",
         "  - Repo: the repo is PUBLIC; audit of 2026-11-01 found no competition data.",
         "  - Lessons: appended to ~/.kaggle-gm/lessons.md.",
@@ -487,7 +488,90 @@ def test_the_brief_after_the_deadline_is_a_short_ended_checklist(tmp_path, monke
     fake_kaggle(selected=[4, 5])  # with finals selected: which ones
     cli.main(["final"])
     capsys.readouterr()
-    assert "  - Finals: 2 of 2 selected on Kaggle: 0004_a16, 0005_a17." in _brief(plugin_root, ws, home).splitlines()
+    assert (f"  - Finals: 2 of 2 selected on Kaggle (read {_read_at(ws)} by `kgkit final`): 0004_a16, 0005_a17."
+            in _brief(plugin_root, ws, home).splitlines())
+
+
+def _read_at(ws):
+    """When ``standing.json`` was read, as the brief prints it."""
+    at = json.loads((ws / ".kaggle-gm" / "standing.json").read_text())["at"]
+    return dt.datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _cached_standing(ws, selected, at="2026-11-30T05:10:00Z", by="standing", auto=()):
+    """A ``standing.json`` as ``kgkit standing`` writes it before the private leaderboard is out."""
+    (ws / ".kaggle-gm" / "standing.json").write_text(json.dumps(
+        {"slug": "demo", "at": at, "n": 2, "selected": list(selected), "auto": list(auto), "tied": False,
+         "private": False, "board_read": True, "rank": 40, "teams": 1500, "complete": True, "score": 0.958,
+         "medal": None, "cutoffs": None, "tie": None, "by": by}))
+
+
+def _finals_line(ws):
+    return next(l for l in FN.ended_lines(ws, S.load(ws)) if l.startswith("  - Finals:"))
+
+
+def test_the_ended_brief_says_when_and_by_what_the_finals_were_read(tmp_path):
+    """#162: the brief listed the finals as "selected on Kaggle" with no date, so a pair read before the last change
+    looked current. It names the command that read them and when."""
+    S.CompetitionState(slug="demo", metric="auc", deadline="2026-11-30").save(tmp_path)
+    _cached_standing(tmp_path, ["0153_hedge", "0152_stack"])
+    assert _finals_line(tmp_path) == ("  - Finals: 2 of 2 selected on Kaggle (read 2026-11-30 05:10 UTC by "
+                                      "`kgkit standing`): 0153_hedge, 0152_stack.")
+    st = S.load(tmp_path)  # the same pair confirmed later: still current
+    st.final_picks, st.final_picks_confirmed = ["0152_stack", "0153_hedge"], "2026-11-30 07:02 UTC"
+    st.save(tmp_path)
+    assert "selected on Kaggle (read 2026-11-30 05:10 UTC by `kgkit standing`)" in _finals_line(tmp_path)
+
+
+def test_the_ended_brief_calls_finals_stale_after_a_later_selection_change(tmp_path, plugin_root):
+    """#162's repro: `kgkit standing` cached 0153 + 0152 at 05:10, the user changed the selection to 0217 + 0152 and
+    `kgkit final` confirmed it at 07:02, then the deadline passed. The brief said 0153 + 0152 "selected on Kaggle"."""
+    ws, home = tmp_path / "ws", tmp_path / "home"
+    ws.mkdir(), home.mkdir()
+    S.CompetitionState(slug="demo", metric="auc", deadline="2026-11-30", final_picks=["0217_blend", "0152_stack"],
+                       final_picks_confirmed="2026-11-30 07:02 UTC").save(ws)
+    _cached_standing(ws, ["0153_hedge", "0152_stack"])
+    line = ("  - Finals: stale: the cached standing (read 2026-11-30 05:10 UTC by `kgkit standing`) predates "
+            "Kaggle's selection as `kgkit final` read it at 2026-11-30 07:02 UTC: run `python -m kgkit final` for "
+            "the finals Kaggle has.")
+    assert _finals_line(ws) == line
+    assert line in _brief(plugin_root, ws, home).splitlines()
+    _cached_standing(ws, [], auto=["0153_hedge", "0152_stack"])  # an auto-selected pool is just as stale
+    assert _finals_line(ws) == line
+
+
+def test_the_ended_brief_calls_finals_stale_after_a_later_submission(tmp_path):
+    """A submission after the standing was read may have been selected, or changed what Kaggle auto-selects. One
+    made after the deadline (a late submission) cannot be a final."""
+    S.CompetitionState(slug="demo", metric="auc", deadline="2026-11-30").save(tmp_path)
+    _cached_standing(tmp_path, ["0153_hedge", "0152_stack"])
+    log = S.submissions_log(tmp_path)
+    late = {"time_utc": "2026-12-01T01:00:00Z", "competition": "demo", "file": "late.csv", "status": "complete"}
+    failed = {"time_utc": "2026-11-30T09:00:00Z", "competition": "demo", "file": "x.csv", "status": "failed"}
+    log.write_text(json.dumps(late) + "\n" + json.dumps(failed) + "\n")
+    assert "selected on Kaggle (read 2026-11-30 05:10 UTC" in _finals_line(tmp_path)
+    sub = {"time_utc": "2026-11-30T08:00:00Z", "competition": "demo", "file": "b.csv", "status": "complete"}
+    with log.open("a") as f:
+        f.write(json.dumps(sub) + "\n")
+    assert _finals_line(tmp_path) == (
+        "  - Finals: stale: the cached standing (read 2026-11-30 05:10 UTC by `kgkit standing`) predates a "
+        "submission at 2026-11-30 08:00 UTC: run `python -m kgkit final` for the finals Kaggle has.")
+
+
+def test_the_ended_brief_never_shows_a_recommendation_as_kaggles_selection(tmp_path):
+    """`kgkit final pick` recommends a set (final_pick.json) and `kgkit config final_picks=` records an intention:
+    neither is what Kaggle has selected, so the brief never lists them as such."""
+    S.CompetitionState(slug="demo", metric="auc", deadline="2026-11-30", final_picks=["0153_hedge", "0152_stack"]).save(
+        tmp_path)
+    (tmp_path / ".kaggle-gm" / FN.PICK_FILE).write_text(json.dumps(
+        {"slug": "demo", "ids": ["0153_hedge", "0152_stack"], "when": "2026-11-25"}))
+    line = _finals_line(tmp_path)
+    assert "selected on Kaggle" not in line and "0153_hedge" not in line
+    st = S.load(tmp_path)  # confirmed by `kgkit final`, no standing cached: says when that read was
+    st.final_picks, st.final_picks_confirmed = ["0217_blend", "0152_stack"], "2026-11-30 07:02 UTC"
+    st.save(tmp_path)
+    assert _finals_line(tmp_path) == ("  - Finals: 0217_blend, 0152_stack selected on Kaggle (read 2026-11-30 07:02 "
+                                      "UTC by `kgkit final`): `python -m kgkit final` reports how they did.")
 
 
 def test_a_tie_across_a_medal_cut_off_is_named(tmp_path, monkeypatch, capsys, plugin_root, fake_kaggle):
