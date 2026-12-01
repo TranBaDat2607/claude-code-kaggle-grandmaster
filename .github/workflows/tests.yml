@@ -35,15 +35,20 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
           cache-dependency-glob: requirements-dev.txt
+      # uv gets the Python too: setup-python spent ~45 s installing 3.10 on Windows, which the image lacks. The venv
+      # lives outside the checkout, so no test that looks at the repo's files sees it.
       - name: Install
-        run: uv pip install --system -r requirements-dev.txt lightgbm
+        run: |
+          uv venv "$RUNNER_TEMP/venv" --python "${{ matrix.python }}"
+          if [ "$RUNNER_OS" = Windows ]; then echo "$RUNNER_TEMP\\venv\\Scripts"; else echo "$RUNNER_TEMP/venv/bin"; fi >> "$GITHUB_PATH"
+          echo "VIRTUAL_ENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" uv pip install -r requirements-dev.txt lightgbm
+      - name: Python
+        run: python -c "import sys; print(sys.version, sys.executable)"
       - name: Test
         run: python -m pytest tests -q -n auto --dist worksteal --shard ${{ matrix.shard }}/3
 
