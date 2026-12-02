@@ -130,8 +130,8 @@ Across competitions (which ones to enter, solo gold, teaming and merging): `comp
 ## 4. The toolkit
 
 The plugin ships `kgkit` (Python, numpy/pandas/sklearn/scipy), a command on the Bash tool's PATH while the
-plugin is enabled: run `kgkit <cmd>` (the installed version; `kgkit --help` lists the commands). To let training scripts
-`from kgkit import ...`, copy it into the project with `kgkit vendor third_party/`:
+plugin is enabled: run `kgkit <cmd>` (the installed version; `kgkit --help` lists the commands). Code that imports
+it runs as `kgkit python ...` (plain `python` cannot). For scripts that also run on Kaggle, `kgkit vendor third_party/`:
 a snapshot that a plugin update leaves as it is (commands run from it run its version). Vendor again to
 update it — the session brief says when its version is not the plugin's — knowing that later experiments
 then run the new code.

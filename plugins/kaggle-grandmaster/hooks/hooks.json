@@ -1,5 +1,5 @@
 {
-  "description": "kaggle-grandmaster: competition context at session start, Kaggle prompt -> skill routing, submission validation/budget guard, credential protection, hardware monitor added to pushed kernels, submission logging, compute defaults when model code is written; the experiment audit (validation-auditor's verdict recorded, a run that owes its audit held once); a Kaggle pane (/kaggle-monitor): running kernels with live CPU/GPU/RAM/disk, submissions, GPU/TPU quota per account, account switching",
+  "description": "kaggle-grandmaster: competition context at session start, Kaggle prompt -> skill routing, submission validation/budget guard, credential protection, hardware monitor added to pushed kernels, submission logging, compute defaults when model code is written; a plain `python` that imports kgkit stopped with the `kgkit python` rewrite; the experiment audit (validation-auditor's verdict recorded, a run that owes its audit held once); a subagent that ends its turn with its own background commands still running held once; a Kaggle pane (/kaggle-monitor): running kernels with live CPU/GPU/RAM/disk, submissions, GPU/TPU quota per account, account switching",
   "hooks": {
     "SessionStart": [
       {
@@ -56,6 +56,18 @@
         ]
       }
     ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" post_tool.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
     "SubagentStop": [
       {
         "hooks": [
@@ -68,6 +80,11 @@
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" challenge_stop.py",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" jobs_stop.py",
+            "timeout": 15
           }
         ]
       }

@@ -1,0 +1,22 @@
+{
+  "agent_id": "a0000000000000000",
+  "agent_type": "general-purpose",
+  "cwd": "<cwd>",
+  "duration_ms": 100,
+  "effort": {
+    "level": "medium"
+  },
+  "error": "Exit code 1\nTraceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nModuleNotFoundError: No module named 'kgkit'",
+  "hook_event_name": "PostToolUseFailure",
+  "is_interrupt": false,
+  "permission_mode": "default",
+  "prompt_id": "00000000-0000-0000-0000-000000000000",
+  "session_id": "00000000-0000-0000-0000-000000000000",
+  "tool_input": {
+    "command": "python -c \"import kgkit\"",
+    "description": "Attempt to import kgkit (expected to fail)"
+  },
+  "tool_name": "Bash",
+  "tool_use_id": "toolu_00000000000000000000000000",
+  "transcript_path": "<transcript_path>"
+}

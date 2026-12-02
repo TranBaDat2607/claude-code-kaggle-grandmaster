@@ -11,7 +11,13 @@ as pending, their whole cap reserved, until `kgkit gpu status` / `gpu wait` see 
 exits 0 after several failed writes; say so when one shows up in the output. It prints a push Kaggle refused (a 4xx
 from SaveKernel) without Kaggle's reason: name the machine shape when Kaggle does not accept it, and a source of 1 MB
 or more. A push Kaggle accepted can still leave inputs out ("not valid dataset sources"): the run starts without them;
-say so."""
+say so.
+
+A subagent's command that went on in the background is recorded with its task id (`_common.record_job`): the agent's
+stop is held while it still runs (hooks/jobs_stop.py, #176).
+
+PostToolUseFailure (a command that failed): when Python could not import kgkit, say to run it with `kgkit python`
+(#176; hooks/pre_tool.py denies the cases it can see before they run)."""
 
 from __future__ import annotations
 
@@ -437,8 +443,29 @@ def log_place_note(payload: dict, cmd: str) -> str | None:
             "public; the numbers that matter belong in the ledger (notes, decision) or a study's README.")
 
 
+NO_KGKIT_RE = re.compile(r"No module named '?kgkit\b")
+
+
+def missing_kgkit_note(payload: dict) -> str | None:
+    """A failed command whose Python could not import kgkit: how to run it so it can."""
+    if not NO_KGKIT_RE.search(str(payload.get("error") or "")):
+        return None
+    return ("kaggle-grandmaster: this Python could not import kgkit: kgkit is a folder of the plugin, not a package of "
+            "this environment. Run the same command with `kgkit python` in place of `python` (`kgkit python "
+            "<script> ...`, `kgkit python -c ...`): it runs the active environment's python with kgkit importable. A "
+            "script that also runs on Kaggle imports a vendored copy instead (`kgkit vendor third_party/`, as the "
+            "templates do).")
+
+
 def main() -> None:
     payload = C.read_input()
+    if payload.get("hook_event_name") == "PostToolUseFailure":
+        note = missing_kgkit_note(payload)
+        if note:
+            C.emit("PostToolUseFailure", additionalContext=note)
+        return
+    if payload.get("agent_id") and _backgrounded(payload):
+        C.record_job(payload)
     cmd = C.command_of(payload)
     # One command can chain an upload, pushes and submits: report on each, in one message.
     pushes = C.parse_pushes(cmd)

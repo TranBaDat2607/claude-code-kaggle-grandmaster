@@ -24,7 +24,7 @@ Arguments: `$ARGUMENTS`
 2. Choose the template from `${CLAUDE_PLUGIN_ROOT}/templates/` by task: tabular → `train_gbdt.py`;
    images → `train_image.py`; text → `train_transformer.py`. Copy into `src/`, vendor kgkit with
    `kgkit vendor third_party/` so `from kgkit import ...` works (the templates
-   look in `third_party/`), and adapt the CONFIG block
+   look in `third_party/`; ad-hoc code runs as `kgkit python ...`), and adapt the CONFIG block
    (paths, target, id, metric, features, model).
 3. Smoke test (1 fold, tiny settings), then the full run. Keep the baseline simple and fast — its
    job is to be correct and to calibrate CV vs LB. With a local NVIDIA GPU, train XGBoost / CatBoost

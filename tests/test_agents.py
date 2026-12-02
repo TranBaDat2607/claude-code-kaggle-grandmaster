@@ -80,3 +80,24 @@ def test_every_skill_an_agent_names_reaches_it(path):
             f"{path.stem} names the `{name}` skill but neither preloads it nor gives its path")
     for name in re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/skills/([a-z0-9-]+)/", body):
         assert name in SKILLS, f"{path.stem}: path to a skill that does not exist: {name}"
+
+
+SHELL_RULES = (  # #176: in every agent that runs commands, word for word
+    "Ad-hoc Python that imports kgkit runs as `kgkit python",
+    "Before your final report, read the output of every command you started in the background",
+)
+
+
+@pytest.mark.parametrize("path", AGENTS, ids=lambda p: p.stem)
+def test_an_agent_that_runs_commands_can_end_its_background_jobs_and_import_kgkit(path):
+    """#176: data-detective's `python -c "import kgkit"` failed (plain python cannot import it), and a job it left
+    running in the background cost its next report. An agent needs TaskStop to end such a job (hooks/jobs_stop.py
+    sends it back to)."""
+    fields, body = _agent(path)
+    tools = [t.strip() for t in str(fields.get("tools") or "").split(",")]
+    if "Bash" not in tools:
+        pytest.skip("runs no commands")
+    assert "TaskStop" in tools, f"{path.stem}: tools {tools}"
+    body = " ".join(body.split())
+    for rule in SHELL_RULES:
+        assert rule in body, f"{path.stem}: missing {rule!r}"

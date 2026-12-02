@@ -96,6 +96,54 @@ def session_started(payload: dict) -> str | None:
         return None
 
 
+BACKGROUND_ID_RE = re.compile(r"(?:running in background|moved to the background)\b[^\n]*?\bID:?\s*([\w-]+)",
+                              re.IGNORECASE)
+
+
+def background_task_id(payload: dict) -> str | None:
+    """The task id of a command that went on in the background (asked for, or moved there on its timeout), or None."""
+    r = payload.get("tool_response")
+    if isinstance(r, dict):
+        return str(r.get("backgroundTaskId") or "") or None
+    m = BACKGROUND_ID_RE.search(str(r or ""))
+    return m.group(1) if m else None
+
+
+def record_job(payload: dict) -> None:
+    """Remember which subagent started which background command (#176): `jobs_stop.py` holds that agent's stop while
+    the command still runs. One short line per job, so agents running at once do not overwrite each other. A
+    command of the main conversation is not recorded. Never raises."""
+    agent, task = payload.get("agent_id"), background_task_id(payload)
+    p = _session_file(payload, "jobs.jsonl")
+    if not agent or not task or p is None:
+        return
+    line = json.dumps({"task": task, "agent": str(agent), "command": command_of(payload)[:300]})
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def agent_jobs(payload: dict, agent: str) -> dict[str, dict]:
+    """The background commands ``agent`` started in this session (`record_job`), by task id."""
+    p = _session_file(payload, "jobs.jsonl")
+    out: dict[str, dict] = {}
+    try:
+        lines = p.read_text(encoding="utf-8").splitlines() if p is not None else []
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            job = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(job, dict) and job.get("agent") == agent and job.get("task"):
+            out[str(job["task"])] = job
+    return out
+
+
 def router_seen_file(session_id) -> Path | None:
     """Where the prompt router remembers the skills it already suggested in a session (the temp dir, per session);
     session_start clears it after a compaction (#125)."""

@@ -19,7 +19,9 @@ for py in ${KGKIT_PYTHON:+"$KGKIT_PYTHON"} python python3 py; do
   case "$found" in
     *WindowsApps*) continue ;;
   esac
-  PYTHONPATH="$ROOT" exec "$found" -m kgkit "$@"
+  # kgkit runs from the plugin; the user's own PYTHONPATH goes along aside, and kgkit puts it back behind the
+  # plugin for what it starts (`kgkit python`, training scripts), joined with the platform's separator (#176)
+  KGKIT_ORIG_PYTHONPATH="${PYTHONPATH-}" PYTHONPATH="$ROOT" exec "$found" -m kgkit "$@"
 done
 echo "kgkit: no Python found (tried ${KGKIT_PYTHON:+$KGKIT_PYTHON, }python, python3, py); set KGKIT_PYTHON" >&2
 exit 127

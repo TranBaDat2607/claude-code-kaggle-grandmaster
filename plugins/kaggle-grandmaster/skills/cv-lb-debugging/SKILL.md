@@ -41,6 +41,8 @@ description: "Diagnoses gaps between cross-validation and the Kaggle leaderboard
 
 ## Snippet (public LB noise, outside the CLI)
 
+Run it with `kgkit python` (plain `python` cannot import kgkit).
+
 ```python
 from kgkit.compare import describe, estimate
 n_public = 5000  # rows in public split (overview/data page: e.g. 20% of test)

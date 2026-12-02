@@ -11,6 +11,8 @@ Tune *after* the feature set stabilises, and spend tuning budget where gains are
 
 ## Optuna recipe (GBDT)
 
+Run it with `kgkit python <script>` (plain `python` cannot import kgkit), or vendor kgkit as the templates do.
+
 ```python
 import lightgbm as lgb
 import numpy as np
