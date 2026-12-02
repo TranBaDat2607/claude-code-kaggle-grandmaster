@@ -13,6 +13,9 @@ from SaveKernel) without Kaggle's reason: name the machine shape when Kaggle doe
 or more. A push Kaggle accepted can still leave inputs out ("not valid dataset sources"): the run starts without them;
 say so.
 
+A subagent's command that went on in the background is recorded with its task id (`_common.record_job`): the agent's
+stop is held while it still runs (hooks/jobs_stop.py, #176).
+
 PostToolUseFailure (a command that failed): when Python could not import kgkit, say to run it with `kgkit python`
 (#176; hooks/pre_tool.py denies the cases it can see before they run)."""
 
@@ -461,6 +464,8 @@ def main() -> None:
         if note:
             C.emit("PostToolUseFailure", additionalContext=note)
         return
+    if payload.get("agent_id") and _backgrounded(payload):
+        C.record_job(payload)
     cmd = C.command_of(payload)
     # One command can chain an upload, pushes and submits: report on each, in one message.
     pushes = C.parse_pushes(cmd)

@@ -10,6 +10,8 @@
 #   imports kgkit or a Python script (#176: a plain `python` cannot import kgkit; post_tool.py gives the same hint
 #   when one failed with "No module named 'kgkit'").
 # - challenge_stop.py starts only for a payload naming data-detective (its challenge verdicts).
+# - jobs_stop.py starts only for a payload listing a shell task (a subagent's background command may still run), and
+#   post_tool.py also for a command that went on in the background (a subagent's is recorded for it, #176).
 # - On Windows `python3` may be the Microsoft Store stub, so every candidate is test-run.
 # - Hooks fail open: any problem here exits 0 and never blocks the user.
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -21,6 +23,12 @@ case "$SCRIPT" in
     # only data-detective's stop can carry a challenge verdict
     case "$INPUT" in
       *data-detective*) ;;
+      *) exit 0 ;;
+    esac
+    ;;
+  jobs_stop.py)
+    case "$INPUT" in
+      *shell*) ;;
       *) exit 0 ;;
     esac
     ;;
@@ -38,6 +46,7 @@ case "$SCRIPT" in
       *kaggle*|*KAGGLE*|*Kaggle*|*submit*|*Submit*|*SUBMIT*|*"remaining today"*) ;;
       *'.log '*|*'.log"'*|*'.log;'*|*'.log&'*|*'.log|'*|*'.out '*|*'.out"'*|*'.out;'*|*'.out&'*|*'.out|'*) ;;
       *"No module named"*kgkit*) ;;
+      *backgroundTaskId*|*"in background with ID"*|*"moved to the background"*) ;;
       *) exit 0 ;;
     esac
     ;;
