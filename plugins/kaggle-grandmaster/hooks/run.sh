@@ -6,7 +6,9 @@
 #   neither in its command, so a payload that mentions a submit, or Kaggle's "N submissions remaining today" reply,
 #   passes too. post_tool.py also starts for a command that writes a .log/.out file (to say logs go in work/);
 #   pre_tool.py for a git add, commit or push (the repo guard: what would go to GitHub, kgkit/repoguard.py), and for
-#   `kgkit kernels inputs ... --download` (asks before a public notebook's inputs are downloaded).
+#   `kgkit kernels inputs ... --download` (asks before a public notebook's inputs are downloaded), and for code that
+#   imports kgkit or a Python script (#176: a plain `python` cannot import kgkit; post_tool.py gives the same hint
+#   when one failed with "No module named 'kgkit'").
 # - challenge_stop.py starts only for a payload naming data-detective (its challenge verdicts).
 # - On Windows `python3` may be the Microsoft Store stub, so every candidate is test-run.
 # - Hooks fail open: any problem here exits 0 and never blocks the user.
@@ -27,6 +29,7 @@ case "$SCRIPT" in
       *kaggle*|*KAGGLE*|*Kaggle*|*submit*|*Submit*|*SUBMIT*|*"remaining today"*) ;;
       *git*add*|*git*commit*|*git*push*) ;;
       *kernels*inputs*--download*) ;;
+      *kgkit*import*|*import*kgkit*|*python*.py*|*'py '*.py*) ;;
       *) exit 0 ;;
     esac
     ;;
@@ -34,6 +37,7 @@ case "$SCRIPT" in
     case "$INPUT" in
       *kaggle*|*KAGGLE*|*Kaggle*|*submit*|*Submit*|*SUBMIT*|*"remaining today"*) ;;
       *'.log '*|*'.log"'*|*'.log;'*|*'.log&'*|*'.log|'*|*'.out '*|*'.out"'*|*'.out;'*|*'.out&'*|*'.out|'*) ;;
+      *"No module named"*kgkit*) ;;
       *) exit 0 ;;
     esac
     ;;

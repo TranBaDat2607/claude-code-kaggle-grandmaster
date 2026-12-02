@@ -28,6 +28,11 @@
 6. Blocks a command that names the sealed vault's folder (~/.kaggle-gm/vault/, kgkit.vault): its labels must never
    reach the agent. `kgkit vault check` reads them itself and names no path. (hooks/pre_file.py guards the file
    tools.)
+9. Blocks a plain `python` (python3, py, ...) that imports kgkit, in -c code, a heredoc or the script file it runs
+   (#176): kgkit is a folder of the plugin, not a package of any environment, so the command would fail (in a
+   `$(...)`, silently). The reason gives the same command with `kgkit python`, which runs the same interpreter with
+   kgkit importable. A command that sets PYTHONPATH, code that changes `sys.path`, or a vendored kgkit/ beside the
+   code passes.
 Relative paths (-p, -f) are read from where the command's own `cd` steps put the shell at that point.
 Valid submissions produce no output, so the normal permission flow is unchanged.
 """
@@ -36,6 +41,7 @@ from __future__ import annotations
 
 import re
 import sys
+from pathlib import Path
 
 try:
     import _common as C
@@ -141,6 +147,86 @@ def secret_reason(cmd: str) -> str | None:
         return ("with VERBOSE / VERBOSE_OUTPUT on, the Kaggle CLI prints every request's headers, including the "
                 "bearer token. Run it without them; read the error body instead (snippet in skill `kaggle-cli`).")
     return None
+
+
+# An interpreter where a command starts (after VAR=x, env, nohup, time, or `uv run` / `conda run -n x` and the like).
+PY_CALL = re.compile(r"(?:^|(?<=[;&|(\n]))[ \t]*(?:(?:[A-Za-z_]\w*=(?:'[^']*'|\"[^\"]*\"|\S*)|env|nohup|time|nice|exec|"
+                     r"command)[ \t]+)*(?:(?:uv|poetry|pipenv|conda|mamba|micromamba|pixi)[ \t]+run[ \t]+"
+                     r"(?:-[-\w]+(?:[ \t]+(?!python|py\b)[^\s-]\S*)?[ \t]+)*)?"
+                     r"(?P<py>(?:[^\s;&|()'\"<>]*/)?(?:python[\d.]*|py)(?:\.exe)?)(?=[ \t]|$)",
+                     re.IGNORECASE | re.MULTILINE)
+KGKIT_IMPORT = re.compile(r"(?:^|[;\s])(?:from\s+kgkit(?:\.\w+)*\s+import\b|import\s+(?:[\w.]+\s*,\s*)*kgkit\b)",
+                          re.MULTILINE)
+PY_VALUE_OPTS = {"-W", "-X", "-Q"}  # interpreter options that take a value
+
+
+def _python_source(payload: dict, text: str, m: re.Match) -> tuple[str, Path | None] | None:
+    """(code, folder) of the interpreter call `m`: its -c code, heredoc body or script file, and the folder Python
+    puts first on sys.path (the current one, or the script's). None for `-m`, piped input, or what cannot be read."""
+    toks = C._tokens(text[m.end("py"):])
+    script, i = None, 0
+    while i < len(toks):
+        t = toks[i]
+        if t == "-c" or (t.startswith("-c") and not t.startswith("--")):
+            code = toks[i + 1] if t == "-c" and i + 1 < len(toks) else t[2:]
+            return code, C.path_at(payload, None, m.start("py"))
+        if t.startswith("-m"):
+            return None
+        if t == "-" or t.startswith("<"):
+            break  # the code comes on stdin
+        if not t.startswith("-"):
+            script = t
+            break
+        i += 2 if t in PY_VALUE_OPTS else 1
+    if script is not None:
+        path = C.path_at(payload, script, m.start("py"))
+        try:
+            if (path is None or path.suffix.lower() != ".py" or not path.is_file()
+                    or path.stat().st_size > C.SCRIPT_MAX_BYTES):
+                return None
+            return path.read_text(encoding="utf-8", errors="replace"), path.parent
+        except OSError:
+            return None
+    eol = text.find("\n", m.end("py"))
+    doc = C.HEREDOC_RE.search(text, m.end("py"), eol) if eol >= 0 else None
+    if doc is None:
+        return None  # piped input, or no code
+    end = re.compile(rf"^[ \t]*{re.escape(doc.group(2))}[ \t]*\r?$", re.MULTILINE).search(text, eol + 1)
+    return text[eol + 1:end.start() if end else len(text)], C.path_at(payload, None, m.start("py"))
+
+
+def plain_python_imports_kgkit(payload: dict, cmd: str) -> bool:
+    """Deny a plain `python` call that imports kgkit, which cannot work (#176); True when it emitted a decision."""
+    if "PYTHONPATH" in cmd:
+        return False  # the command makes its own path: kgkit may well be on it
+    text = C._text_heredocs_blanked(cmd)
+    calls = []
+    for m in PY_CALL.finditer(text):
+        found = _python_source(payload, text, m)
+        if found is None:
+            continue
+        code, folder = found
+        if not KGKIT_IMPORT.search(code) or "sys.path" in code:
+            continue
+        if folder is None or (folder / "kgkit" / "__init__.py").is_file():
+            continue  # the folder cannot be told, or a vendored copy there is what it imports
+        calls.append(m)
+    if not calls:
+        return False
+    fixed = cmd
+    for m in reversed(calls):
+        fixed = fixed[:m.start("py")] + "kgkit python" + fixed[m.end("py"):]
+    head, heredoc = fixed.split("\n", 1)[0], False
+    if "<<" in head:  # the body stays as it is: show the line that changes
+        fixed, heredoc = head, True
+    shown = fixed if len(fixed) <= 800 else fixed[:800] + " ..."
+    decide(permissionDecision="deny",
+           permissionDecisionReason="kaggle-grandmaster: plain `python` cannot import kgkit: it is a folder of the "
+                                    "plugin, not a package of this environment, so this command would fail (inside "
+                                    "`$(...)`, silently). Run the same thing with `kgkit python`, which runs the "
+                                    "active environment's python (or KGKIT_PYTHON) with kgkit importable:\n" + shown
+                                    + ("\n(the heredoc's body stays as it is)" if heredoc else ""))
+    return True
 
 
 def upload_guard(payload: dict, up: dict) -> bool:
@@ -283,6 +369,8 @@ def main() -> None:
         return
     if C.V.names_vault(strip_text_heredocs(cmd)):
         decide(permissionDecision="deny", permissionDecisionReason="kaggle-grandmaster: " + C.V.DENY_REASON)
+        return
+    if plain_python_imports_kgkit(payload, cmd):
         return
 
     add_monitors(payload, cmd)
