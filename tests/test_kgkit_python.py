@@ -63,12 +63,16 @@ def test_the_users_pythonpath_is_kept_behind_kgkits(plugin_root, tmp_path):
 
 
 def test_kgkits_own_commands_hand_the_users_pythonpath_to_their_children(plugin_root, tmp_path):
-    """bin/kgkit used to overwrite PYTHONPATH: a training script a kgkit command started lost the user's paths."""
+    """bin/kgkit used to overwrite PYTHONPATH: a training script a kgkit command started lost the user's paths. (A real
+    folder: Git Bash turns a made-up /x/y into X:/y on its way to a Windows Python.)"""
+    lib = tmp_path / "lib"
+    lib.mkdir()
     r = _kgkit(plugin_root, "python", "-c", "import os, subprocess, sys; "
                "print(subprocess.run([sys.executable, '-c', 'import os; print(os.environ[\"PYTHONPATH\"])'], "
-               "capture_output=True, text=True).stdout.strip())", cwd=tmp_path, env=_env(PYTHONPATH="/x/y"))
+               "capture_output=True, text=True).stdout.strip())", cwd=tmp_path, env=_env(PYTHONPATH=str(lib)))
     assert r.returncode == 0, r.stderr
-    assert "/x/y" in r.stdout.strip().split(os.pathsep)
+    parts = [os.path.normcase(os.path.realpath(p)) for p in r.stdout.strip().split(os.pathsep)]
+    assert os.path.normcase(os.path.realpath(lib)) in parts
 
 
 def test_a_vendored_copy_runs_its_own_kgkit(plugin_root, tmp_path):
