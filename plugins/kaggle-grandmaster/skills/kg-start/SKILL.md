@@ -12,6 +12,7 @@ allowed-tools:
   - 'Bash(kgkit adv *)'
   - 'Bash(kgkit scan *)'
   - 'Bash(kgkit findings *)'
+  - 'Bash(kgkit datasets *)'
   - 'Bash(kgkit audit check *)'
   - 'Bash(kgkit audit dossier *)'
   - 'Bash(kgkit audit status *)'
@@ -45,7 +46,8 @@ Follow the `grandmaster-playbook` and `competition-recon` skills. Steps:
    print credentials.
 2. **Workspace**: create/enter the directory; `git init` if not a repo. Run `kgkit permissions`. If rules are missing, offer to add them once (`kgkit permissions --write`: local bookkeeping and read-only kgkit calls only, into the git-ignored `.claude/settings.local.json`). This command's pre-approvals end at the user's next message and never reach the agents it starts; those rules last.
 3. **Recon** (in parallel with the download): launch the `competition-analyst` agent for the slug
-   (and optionally `solution-researcher` for prior art). Meanwhile:
+   (and optionally `solution-researcher` for prior art). It records its leads about the data as open questions for
+   the data-detective (step 7). Meanwhile:
 4. **Data**: `kaggle competitions download <slug> -p data/` and extract. List files and sizes.
 5. **Init**: `kgkit init <slug> --metric <m> --task <t> --target <col> --id-col <id>
    [--code-competition --runtime-hours H --no-internet] --deadline <date>` using facts from recon
@@ -60,15 +62,18 @@ Follow the `grandmaster-playbook` and `competition-recon` skills. Steps:
    the journey phase by phase when the competition ends.
 6. **Metric**: write `src/metric.py` implementing the exact competition metric (reuse
    `kgkit.metrics` if identical) with a unit test against a hand-computed example.
-7. **EDA, shift and the data's own questions**: `kgkit eda data/train.csv --test data/test.csv --target <y>
-   --id-col <id> --out reports/eda.md` and `kgkit adv ...` (tabular). Then launch the `data-detective` agent to
-   investigate, for any kind of data: it sweeps with `kgkit scan`, asks how the data was made and how the test
-   split was drawn, and records each question and finding (`kgkit findings list`). Its findings on validation
-   (hidden groups, time, copies across the split) decide the scheme of step 8: wait for them before freezing folds.
-8. **Folds and vault**: choose the scheme per `validation-strategy` (groups? time?) and write
-   `data/folds.csv` with `kgkit folds ... --vault 0.1` (plus `--time-col <col>` for time-ordered data); show the
-   fold report. `--vault` seals ~10% of the rows, drawn like the folds: their labels leave the workspace and
-   `kgkit vault check` later judges final candidates on them, pass/fail only. If it prints **SMALL DATA**, nothing
+7. **EDA and the data's own questions**: once recon (step 3) has finished, so its leads about the data are open
+   questions in `kgkit findings list`, run `/kg-eda` (its steps: `${CLAUDE_PLUGIN_ROOT}/skills/kg-eda/SKILL.md`;
+   this command pre-approves its calls). It writes `reports/eda.md` (with `--original` when recon named the dataset
+   the rows were made from) and starts the `data-detective` agent's first pass, for any kind of data: a validation
+   pass and a signal pass side by side, each with its fixed brief. The validation pass's findings (hidden groups,
+   time, copies across the split) decide the scheme of step 8: wait for it before freezing folds. The signal pass
+   goes on while you freeze folds and train the baseline.
+8. **Folds and vault**: once the validation pass has reported, choose the scheme per `validation-strategy`
+   (groups? time?) and write `data/folds.csv` with `kgkit folds ... --vault 0.1` (plus `--time-col <col>` for
+   time-ordered data); show the fold report. It names any question on validation still open: settle it, or say
+   why the scheme can ignore it. `--vault` seals ~10% of the rows, drawn like the folds: their labels leave the
+   workspace and `kgkit vault check` later judges final candidates on them, pass/fail only. If it prints **SMALL DATA**, nothing
    is sealed yet: run step 9's template and `--model linear` on these folds, then
    `kgkit vault size --exp <template run> --vs <linear run>`. If 10% is `TOO NOISY`, ask the user whether to seal
    the smallest fraction it calls OK (`kgkit vault seal --frac F`) or no vault; then re-run the baseline on the new
@@ -82,11 +87,12 @@ Follow the `grandmaster-playbook` and `competition-recon` skills. Steps:
    work/audit/<id>.md`, then the `validation-auditor` agent on that file ("Audit the dossier work/audit/<id>.md
    and end your report with the two lines it gives"); its verdict is recorded when it ends. Fix a LEAKING or
    SUSPICIOUS finding and re-run first. Then mark it `kgkit ledger decide <id> baseline` (it refuses while the
-   full audit is missing). Then give `data-detective` the baseline's out-of-fold predictions for a second pass
-   (where the model fails: `kgkit scan slices data/train.csv --oof <id>`), in the background while you go on.
+   full audit is missing). Then give `data-detective` the baseline's out-of-fold predictions for a pass on
+   where the model fails (`kgkit scan slices data/train.csv --oof <id>`), in the background while you go on.
 10. **Backlog**: add the recon's initial ideas and the ideas the confirmed findings suggest with `kgkit backlog
    add ...` (gain, prob, cost, evidence, source; `--source detective --evidence "finding #<n>: ..."` for a finding)
-   and `kgkit backlog render`.
+   and `kgkit backlog render`. The signal pass adds its own: if it is still running, wait for it here, so the first
+   experiments are picked with what it found.
 11. **Commit** code, folds definition (or seed), CLAUDE.md, `.kaggle-gm/` (its `remote/` and `build/` are ignored). Never commit `data/`, or anything
    made from the competition's files outside it. In what git tracks (notes, code, READMEs, CLAUDE.md), name a helper
    Kaggle account by its alias from the Kaggle pane (`acc2`), never its username, and write paths relative to the
@@ -94,5 +100,6 @@ Follow the `grandmaster-playbook` and `competition-recon` skills. Steps:
    `kgkit repo-guard local <file>` (Claude still reads and edits it). When the audit lists an EMAIL, show the user
    its noreply fix before the first push.
 
-Finish with: recon TL;DR, CV scheme, baseline CV, the submission file ready (ask before
-submitting, or run `/kg-submit`), and the top 5 backlog experiments.
+Finish with: recon TL;DR, what the data-detective found (the confirmed findings that shape the first experiments,
+and recon's leads still open), CV scheme, baseline CV, the submission file ready (ask before submitting, or run
+`/kg-submit`), and the top 5 backlog experiments.

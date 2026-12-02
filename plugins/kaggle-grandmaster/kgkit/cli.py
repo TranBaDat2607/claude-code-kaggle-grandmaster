@@ -1041,6 +1041,17 @@ def cmd_status(a):
 
 
 def cmd_folds(a):
+    from . import findings as F
+    from . import state as S
+
+    _cmd_folds(a)
+    root = S.find_root()
+    note = F.open_on_validation(root) if root is not None else ""
+    if note:  # #177: the folds rest on what the validation questions found
+        print("\n" + note)
+
+
+def _cmd_folds(a):
     from .cv import assign_folds, fold_report
     from . import state as S
     from . import vault as V

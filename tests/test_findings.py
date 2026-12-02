@@ -176,3 +176,22 @@ def test_findings_calls_are_pre_approved():
     from kgkit import permissions as PM
 
     assert "Bash(kgkit findings *)" in PM.rules()
+
+
+def test_folds_name_the_open_questions_on_validation(tmp_path, monkeypatch, capsys, binary_df):
+    """#177: the folds are frozen on what the data-detective's validation pass found; a question on validation still
+    open when they are drawn (recon's, or one the detective could not settle) is named, not silently passed over."""
+    monkeypatch.chdir(tmp_path)
+    cli.main(["init", "demo", "--metric", "auc", "--target", "target", "--id-col", "id"])
+    binary_df.to_csv(tmp_path / "data" / "train.csv", index=False)
+    F.add(tmp_path, "Do rows of one patient repeat across train and test?", lens="test-split",
+          implication=["validation"], by="competition-analyst")
+    F.add(tmp_path, "Why is the target non-monotonic in x1?", lens="signal", implication=["ideas"])
+    settled = F.add(tmp_path, "Is the row order sorted by target?", lens="scan", implication=["validation"])
+    F.update(tmp_path, settled["id"], status="refuted", evidence="AUC(id) 0.50")
+    capsys.readouterr()
+    cli.main(["folds", "data/train.csv", "--target", "target", "--id-col", "id", "--out", "data/folds.csv"])
+    out = capsys.readouterr().out
+    assert (tmp_path / "data" / "folds.csv").is_file()
+    assert "1 open question on validation" in out and "#1" in out
+    assert "#2" not in out and "#3" not in out

@@ -163,6 +163,22 @@ def items(root, status: str | None = None, kind: str | None = None) -> list[dict
     return [i for i in out if (status is None or i.get("status") == status) and (kind is None or i.get("kind") == kind)]
 
 
+def open_on_validation(root) -> str:
+    """A note naming the open questions that bear on validation (``kgkit folds`` prints it when it draws the folds),
+    or "" when there are none. Never raises."""
+    try:
+        its = [i for i in items(root, status="open") if "validation" in (i.get("implication") or [])]
+    except Exception:  # noqa: BLE001 - a note, never a failure
+        return ""
+    if not its:
+        return ""
+    n = len(its)
+    return (f"note: {n} open question{'s' if n > 1 else ''} on validation: "
+            + "; ".join(f"#{i['id']} {i['text'][:80]}" + (f" (by {i['by']})" if i.get("by") else "") for i in its[:5])
+            + (f"; and {n - 5} more" if n > 5 else "")
+            + ". Settle each, or say why this scheme can ignore it (`kgkit findings set <id> ...`).")
+
+
 def search(root, pattern: str) -> list[dict]:
     """Items whose text or evidence matches ``pattern`` (a regex; an invalid one is matched literally)."""
     try:

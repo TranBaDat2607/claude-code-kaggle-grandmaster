@@ -89,7 +89,7 @@ flowchart TD
 
 | Stage | Command | Agents it starts | What happens |
 |---|---|---|---|
-| Set up | `/kg-start <slug>` | competition-analyst ∥ solution-researcher, data-detective, validation-auditor | recon, data download, `kgkit init`, EDA + adversarial validation, the data-detective's investigation (its findings decide the scheme), frozen folds, the metric, baseline (audited whole before it is recorded) and first submission |
+| Set up | `/kg-start <slug>` | competition-analyst ∥ solution-researcher, data-detective, validation-auditor | recon (its leads about the data become open questions), data download, `kgkit init`, then `/kg-eda` once recon has finished: the column profile and how the target depends on the features, adversarial validation, and the data-detective's first pass (a validation pass whose findings decide the scheme, and a signal pass that feeds the backlog while the baseline trains), frozen folds, the metric, baseline (audited whole before it is recorded) and first submission |
 | Set up | `/kg-adopt <slug>` | none | an existing repo as it is: writes only `.kaggle-gm/`, imports past submissions and experiments |
 | Set up | `/kg-recon` · `/kg-eda` | competition-analyst, solution-researcher · data-detective | the competition, prior art and the data's red flags, again or in more depth |
 | Set up | `/kg-cv` · `/kg-baseline` | none | the frozen fold split · diverse baselines, the main one marked as the accepted baseline |

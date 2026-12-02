@@ -102,3 +102,26 @@ def test_kg_grind_investigates_while_a_gpu_run_is_in_flight():
 def test_kg_final_lists_open_validation_findings_as_caveats():
     _, body = _skill("kg-final")
     assert "kgkit findings list" in body and "caveat" in body.lower()
+
+
+def test_kg_start_runs_kg_eda_once_recon_has_finished():
+    """#177: step 7 repeated /kg-eda's commands (so a better /kg-eda changed nothing in /kg-start) and could start the
+    detective before recon had recorded its leads."""
+    _, body = _skill("kg-start")
+    step = body[body.index("7. **"):body.index("8. **")]
+    assert "/kg-eda" in step and "skills/kg-eda/SKILL.md" in step
+    assert "kgkit eda" not in step and "kgkit adv" not in step  # the command, not a copy of it
+    assert re.search(r"recon[^.]*finished", step)
+    assert "validation pass" in body[body.index("8. **"):]
+    backlog = body[body.index("**Backlog**"):]
+    assert "signal pass" in backlog
+
+
+def test_kg_eda_starts_two_fixed_detective_briefs():
+    """#177: the main session wrote its own checklist brief, and the detective's feature ideas came back as the
+    brief's own examples. /kg-eda gives two fixed briefs: validation (the folds wait for it) and signal."""
+    fields, body = _skill("kg-eda")
+    flat = " ".join(body.split())
+    assert "First pass, validation brief." in flat and "First pass, signal brief." in flat
+    assert "checklist" in flat and "--original" in flat
+    assert "Bash(kgkit datasets *)" in fields["allowed-tools"]
