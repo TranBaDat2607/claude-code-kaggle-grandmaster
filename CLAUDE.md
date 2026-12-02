@@ -22,7 +22,7 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
 ## Conventions
 - `kgkit/state.py`, `kgkit/gpu.py`, `kgkit/budget.py`, `kgkit/backlog.py`, `kgkit/adopt.py`, `kgkit/safety.py`,
   `kgkit/evalset.py`, `kgkit/finals.py`, `kgkit/audit.py`, `kgkit/progress.py`, `kgkit/speedcheck.py`, `kgkit/bench.py`,
-  `kgkit/snapshot.py`, `kgkit/dag.py`, `kgkit/layout.py`, `kgkit/repoguard.py`, `kgkit/filelock.py`, `kgkit/grind.py`, `kgkit/permissions.py`, `kgkit/journey.py`, `kgkit/monitor.py`, `kgkit/kaggle_monitor_cell.py`, `kgkit/localrun.py`, `kgkit/findings.py`, `kgkit/challenge.py`, `kgkit/bias.py`, `kgkit/resolution.py`, `kgkit/provenance.py`, `kgkit/vault.py` (at import time: numpy and pandas only inside its functions),
+  `kgkit/snapshot.py`, `kgkit/dag.py`, `kgkit/layout.py`, `kgkit/repoguard.py`, `kgkit/filelock.py`, `kgkit/grind.py`, `kgkit/permissions.py`, `kgkit/journey.py`, `kgkit/monitor.py`, `kgkit/kaggle_monitor_cell.py`, `kgkit/localrun.py`, `kgkit/findings.py`, `kgkit/challenge.py`, `kgkit/bias.py`, `kgkit/resolution.py`, `kgkit/provenance.py`, `kgkit/pyrun.py`, `kgkit/vault.py` (at import time: numpy and pandas only inside its functions),
   `kgkit/kaggle_gpu_runner.py` and everything under `hooks/` must stay **standard-library only** (hooks import them, the runner executes inside Kaggle; they must be fast and never fail closed).
   `kgkit/kaggle_search.py`, `kgkit/kaggle_submissions.py`, `kgkit/kaggle_outputs.py`, `kgkit/kaggle_web.py` and `kgkit/kaggle_cli.py` too, at import time: they run under the Kaggle CLI's
   interpreter, which may have nothing else installed (they import kagglesdk / the CLI inside `main`).
@@ -45,7 +45,10 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
   --max-gb), a read of the sealed vault's labels (`~/.kaggle-gm/vault/`, `kgkit.vault.names_vault`: a
   command naming it, `hooks/pre_file.py` for the file tools), or a `git add`/`commit`/`push` that would send
   credentials or competition data (deny) or other never-public files, or one that names a helper Kaggle account of the registry, the home folder or a Claude session folder
-  (ask; `kgkit/repoguard.py`, whose lists the git hooks share; the git hooks only warn). `hooks/audit_stop.py` holds a turn (Stop / SubagentStop `decision: block`) only once per run for a
+  (ask; `kgkit/repoguard.py`, whose lists the git hooks share; the git hooks only warn), or a plain `python` that
+  imports kgkit (deny with the `kgkit python` rewrite: it cannot work; `PYTHONPATH`, `sys.path` or a vendored copy
+  beside the code pass). `hooks/jobs_stop.py` holds a subagent's stop once per set of its own background commands
+  still running (SubagentStop `background_tasks`; `post_tool.py` records which agent started which, #176). `hooks/audit_stop.py` holds a turn (Stop / SubagentStop `decision: block`) only once per run for a
   run that owes its audit, and sends validation-auditor's report back once when it lacks its AUDITED/VERDICT lines;
   the verdict it records is the only one written `by: validation-auditor` (agent_type in the payload).
   `hooks/challenge_stop.py` records data-detective's challenge verdict (CHALLENGED/VERDICT/PROB/KILL lines) on the
@@ -60,12 +63,16 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
   `/kg-update` is not a skill: the hooks module declares it and runs `python -m kgkit.update --apply` (no model turn).
   Claude Code refuses a mod command named like one of the plugin's skills, so the two never share a name.
 - Claude runs kgkit as `kgkit <cmd>`: `bin/kgkit` is on the Bash tool's PATH while the plugin is enabled (it runs
-  the plugin's own kgkit with the first real Python), in subagents too. Skills, agents and hook messages never put a
+  the plugin's own kgkit with the first real Python), in subagents too. Ad-hoc Python that imports kgkit runs as
+  `kgkit python ...` (`kgkit/pyrun.py`: that interpreter, kgkit in front of the user's own PYTHONPATH), never
+  pre-approved. Skills, agents and hook messages never put a
   path in the command (`PYTHONPATH=`, `$KGKIT_HOME`: `tests/test_skills.py` checks). `bin/kgkit` is committed
   executable (mode 100755) and with LF like every text file (no `.gitattributes`: the directory rejects it).
 - A `kg-*` command's `allowed-tools` pre-approves only the kgkit and Kaggle CLI subcommands it runs, one rule per
   kgkit subcommand: `Bash(kgkit <sub> *)`. Never a blanket `kgkit *`, and never a command that submits, pushes or publishes
   (`tests/test_skills.py` enforces this).
+- An agent with Bash also has TaskStop and the two shell rules `tests/test_agents.py` checks (`kgkit python`; end
+  your background commands before the final report).
 - Agents have no Skill tool and inherit no skills: an agent preloads the one or two skills it relies on (`skills:`,
   bare names: Claude Code resolves them in the agent's own plugin) and reads any other one by its path
   (`${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md`). `model: sonnet` for reading, summarising and assembling agents,
