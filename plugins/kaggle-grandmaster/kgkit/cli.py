@@ -1201,11 +1201,28 @@ def cmd_vault(a):
 
 
 def cmd_eda(a):
-    from .eda import quick_eda
+    from . import eda
+    from . import state as S
+    from .scans import _scan_folds
 
+    root = S.find_root()
+    st = S.load(root) if root else None
+    target = a.target or (st.target if st else None) or None
+    id_col = a.id_col or (st.id_col if st else None) or None
     tr = _read(a.train)
     te = _read(a.test) if a.test else None
-    rep = quick_eda(tr, te, a.target, a.id_col)
+    orig = _read(a.original) if a.original else None
+    folds_spec = a.folds
+    if folds_spec is None and root and (root / "data" / "folds.csv").is_file():
+        folds_spec = str(root / "data" / "folds.csv")
+    folds = None
+    if folds_spec and not a.quick and target:
+        try:
+            folds = _scan_folds(folds_spec, tr, id_col)
+        except SystemExit as e:
+            print(f"eda: {e} - halves drawn at random instead")
+    rep = eda.report(tr, te, target, id_col, original=orig, kind=a.target_kind, folds=folds, sample=a.sample,
+                     quick=a.quick)
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(rep, encoding="utf-8")
@@ -3941,8 +3958,8 @@ _AUDIT_ACTIONS = {
 _FINDINGS_OPTIONS = [
     ("--kind", dict(choices=["question", "finding"], help="question (default) or finding")),
     ("--status", dict(help="open (default) | confirmed | refuted; `list --status all` shows refuted too")),
-    ("--lens", dict(help="where the question came from: process | test-split | assumption | scan | model | "
-                         "failure-mode")),
+    ("--lens", dict(help="where the question came from: process | test-split | assumption | scan | signal (how "
+                         "the target depends on the features) | model | failure-mode")),
     ("--evidence", dict(help="numbers and aggregates (never data rows: the file is committed)")),
     ("--script", dict(help="the reproducible check, e.g. src/eda/dupes.py")),
     ("--implication", dict(help="comma list: validation, ideas, audit")),
@@ -4204,11 +4221,22 @@ def build_parser() -> argparse.ArgumentParser:
     vs.add_parser("open", help="after the final picks: put the vault rows back so the picks retrain on all rows")
     s.set_defaults(fn=cmd_vault)
 
-    s = sub.add_parser("eda", help="quick EDA report")
+    s = sub.add_parser("eda", help="EDA report: each column's profile and red flags, then how the target depends "
+                                   "on the features (shapes, spikes, category rates, the depth of the signal, "
+                                   "interacting pairs, equations between columns, the original dataset)")
     s.add_argument("train")
     s.add_argument("--test")
-    s.add_argument("--target")
-    s.add_argument("--id-col")
+    s.add_argument("--target", help="default: the workspace's")
+    s.add_argument("--id-col", help="default: the workspace's")
+    s.add_argument("--original", help="the dataset the rows were made from (synthetic data): clipping, value "
+                                      "grids, copied rows, equations, whether its label rule transfers")
+    s.add_argument("--target-kind", choices=["binary", "multiclass", "regression"],
+                   help="default: two values binary, a number with more than 20 values regression, else multiclass")
+    s.add_argument("--folds", help="FILE[:COL] of the frozen folds; the halves are the even and the odd folds "
+                                   "(default: data/folds.csv when it exists, else random halves)")
+    s.add_argument("--sample", type=int, default=100_000, help="rows the signal layer uses at most (default 100000; 0: all, for "
+                                                               "effects too small to see on a sample)")
+    s.add_argument("--quick", action="store_true", help="the column profile and red flags only")
     s.add_argument("--out")
     s.set_defaults(fn=cmd_eda)
 

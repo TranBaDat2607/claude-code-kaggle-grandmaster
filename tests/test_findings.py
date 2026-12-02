@@ -48,6 +48,8 @@ def test_bad_values_are_refused(tmp_path):
         F.add(tmp_path, "x", implication=["submission"])
     with pytest.raises(ValueError, match="lens"):
         F.add(tmp_path, "x", lens="vibes")
+    # #177: a lead from the signal layer of `kgkit eda` (how the target depends on the features)
+    assert F.add(tmp_path, "Why is the target non-monotonic in age?", lens="signal")["lens"] == "signal"
     with pytest.raises(ValueError, match="text"):
         F.add(tmp_path, "  ")
     F.add(tmp_path, "x")

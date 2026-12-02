@@ -37,7 +37,7 @@ IMPLICATIONS = ("validation", "ideas", "audit")
 # where a question came from: how the data was made, how the test (and private) split was drawn, an assumption of
 # the pipeline or of an idea, a scan's anomaly, the model used as an instrument (residuals, disagreement), a known
 # kind of failure from past competitions
-LENSES = ("process", "test-split", "assumption", "scan", "model", "failure-mode")
+LENSES = ("process", "test-split", "assumption", "scan", "signal", "model", "failure-mode")
 EVIDENCE_MAX = 600  # characters: a few numbers and a sentence, never a table of rows
 EVIDENCE_LINES = 6
 FIELDS = ("kind", "status", "text", "evidence", "script", "implication", "lens", "idea", "by")
