@@ -1,0 +1,29 @@
+{
+  "agent_id": "a0000000000000000",
+  "agent_type": "general-purpose",
+  "cwd": "<cwd>",
+  "duration_ms": 100,
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PostToolUse",
+  "permission_mode": "default",
+  "prompt_id": "00000000-0000-0000-0000-000000000000",
+  "session_id": "00000000-0000-0000-0000-000000000000",
+  "tool_input": {
+    "command": "sleep 120",
+    "run_in_background": true
+  },
+  "tool_name": "Bash",
+  "tool_response": {
+    "backgroundOutputPath": "<tasks>/b000000000.output",
+    "backgroundTaskId": "b000000000",
+    "interrupted": false,
+    "isImage": false,
+    "noOutputExpected": false,
+    "stderr": "",
+    "stdout": ""
+  },
+  "tool_use_id": "toolu_00000000000000000000000000",
+  "transcript_path": "<transcript_path>"
+}

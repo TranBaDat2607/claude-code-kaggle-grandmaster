@@ -1,0 +1,33 @@
+{
+  "agent_id": "a0000000000000000",
+  "agent_transcript_path": "<agent_transcript_path>",
+  "agent_type": "general-purpose",
+  "background_tasks": [
+    {
+      "agent_type": "general-purpose",
+      "description": "Background sleep and kgkit import check",
+      "id": "a0000000000000000",
+      "status": "running",
+      "type": "subagent"
+    },
+    {
+      "command": "sleep 120",
+      "description": "sleep 120",
+      "id": "b000000000",
+      "status": "running",
+      "type": "shell"
+    }
+  ],
+  "cwd": "<cwd>",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "SubagentStop",
+  "last_assistant_message": "DONE",
+  "permission_mode": "default",
+  "prompt_id": "00000000-0000-0000-0000-000000000000",
+  "session_crons": [],
+  "session_id": "00000000-0000-0000-0000-000000000000",
+  "stop_hook_active": false,
+  "transcript_path": "<transcript_path>"
+}
