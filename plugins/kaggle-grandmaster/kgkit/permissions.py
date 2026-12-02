@@ -6,9 +6,9 @@ subagents it starts. So `/kg-start` after a question, `/kg-grind` after "continu
 session and subagents; that file is personal and git-ignored by Claude Code, so nothing here reaches the public repo.
 
 ``RULES`` are the local bookkeeping and read-only calls. Left out on purpose: whatever spends quota, deletes or
-publishes (``gpu push`` / ``repush`` / ``cancel``, ``vendor``), runs a command it is given (``bench``, ``recheck``,
-``sweep run``: approving them would approve that command), ``folds`` (a frozen split is never redrawn without asking),
-and ``audit record`` (a verdict written by hand, instead of validation-auditor's). Kaggle
+publishes (``gpu push`` / ``repush`` / ``cancel``, ``vendor``), runs a command or code it is given (``bench``,
+``recheck``, ``sweep run``, ``python``: approving them would approve that command), ``folds`` (a frozen split is never
+redrawn without asking), and ``audit record`` (a verdict written by hand, instead of validation-auditor's). Kaggle
 CLI submits, pushes and uploads are not kgkit calls: the hooks and the user still gate them.
 
 Standard library only.
@@ -34,7 +34,8 @@ SUBCOMMANDS: dict[str, bool] = {
     "challenge tier": True, "challenge dossier": False, "challenge evidence": False, "challenge status": True,
     "challenge calibration": True,
 }
-NEVER = ("gpu push", "gpu repush", "gpu cancel", "vendor", "bench", "recheck", "sweep run", "folds", "init", "adopt")
+NEVER = ("gpu push", "gpu repush", "gpu cancel", "vendor", "bench", "recheck", "sweep run", "folds", "init", "adopt",
+         "python")
 SETTINGS = Path(".claude") / "settings.local.json"
 
 

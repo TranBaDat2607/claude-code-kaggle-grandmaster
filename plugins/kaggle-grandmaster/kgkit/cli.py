@@ -4422,6 +4422,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("dest")
     s.set_defaults(fn=cmd_vendor)
 
+    sub.add_parser("python", add_help=False,  # main() runs it before parsing: every argument is Python's
+                   help="run Python with kgkit importable, in the active environment: `kgkit python -c ...`, "
+                        "`kgkit python - <<'EOF'`, `kgkit python src/eda/check.py` (plain python cannot import kgkit)")
+
     s = sub.add_parser("datasets", help="download a Kaggle dataset (per-file fallback when the archive 404s)")
     s.add_argument("action", choices=["pull"])
     s.add_argument("dataset", help="owner/slug")
@@ -4637,7 +4641,12 @@ def main(argv=None):
             stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
         except (AttributeError, ValueError):
             pass
-    args = build_parser().parse_args(_glue(list(sys.argv[1:] if argv is None else argv)))
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["python"]:  # its arguments are the interpreter's, -c and -m included: argparse never sees them
+        from .pyrun import run
+
+        raise SystemExit(run(argv[1:]))
+    args = build_parser().parse_args(_glue(argv))
     try:
         args.fn(args)
     except KeyError as e:
