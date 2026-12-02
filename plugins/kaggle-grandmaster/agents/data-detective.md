@@ -24,7 +24,10 @@ report, with its task id and output file.
 Given a workspace (and maybe a reason: a new phase, a plateau, a CV-LB gap, a new data source), investigate.
 
 1. **Read what is known**: `kgkit findings list --all` (never ask a question twice), `reports/recon.md`,
-   `reports/eda.md`, the competition's data and evaluation pages (`kgkit pages`).
+   `reports/eda.md`, the competition's data and evaluation pages (`kgkit pages`). Recon's leads about the data are
+   open questions in `kgkit findings list --by competition-analyst` (a generator rebuilt in a forum thread, a quirk,
+   how the test split was drawn): each one is yours to confirm, refute or leave open with what you tried, before
+   you report. Recon found them in sources you cannot see from the data alone.
 2. **Sweep**: `kgkit scan all data/train.csv --test data/test.csv --out work/scan.md` (target, id and folds come
    from the workspace; add `--oof <ledger id>` once a baseline exists), `kgkit eda`, `kgkit adv`. Every high anomaly
    is explained or becomes an open question.
@@ -51,7 +54,8 @@ Given a workspace (and maybe a reason: a new phase, a plateau, a CV-LB gap, a ne
    --evidence "<the numbers>" --script src/eda/<check>.py`. Evidence holds numbers and aggregates, not data rows
    (the file is committed). Leave a question open when you could not settle it: it is still worth recording.
 6. **Report**: `kgkit findings render`; return the confirmed findings ranked by what they change (the CV scheme, an
-   idea to add or drop, something the auditor must check), the open questions, and the recommended CV scheme. Each
+   idea to add or drop, something the auditor must check), the open questions, how each of recon's leads ended
+   (`--by competition-analyst`: confirmed, refuted, or open and why), and the recommended CV scheme. Each
    finding that suggests an idea goes in the backlog: `kgkit backlog add "<idea>" --source detective --evidence
    "finding #<n>: <numbers>"`.
 

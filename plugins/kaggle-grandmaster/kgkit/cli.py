@@ -3964,7 +3964,8 @@ _FINDINGS_OPTIONS = [
     ("--script", dict(help="the reproducible check, e.g. src/eda/dupes.py")),
     ("--implication", dict(help="comma list: validation, ideas, audit")),
     ("--idea", dict(type=int, help="the backlog idea it bears on")),
-    ("--by", dict(help="who recorded it (data-detective)")),
+    ("--by", dict(help="who recorded it (data-detective; competition-analyst for recon's leads); with list, only "
+                       "theirs")),
     ("--search", dict(help="regex over text and evidence")),
     ("--all", dict(action="store_true", help="include refuted")),
     ("-n", dict(type=int, default=50)),
@@ -3977,7 +3978,7 @@ _FINDINGS_ACTIONS = {
     "set": ("update an item (options left out keep their value)",
             [("id", None, "finding id"), ("text", "*", "new text (optional)")], _FINDINGS_FIELDS),
     "list": ("open questions first, then confirmed findings (refuted with --all or --status refuted)", [],
-             "--status --search --all -n"),
+             "--status --search --by --all -n"),
     "render": ("write reports/findings.md", [], "--out"),
 }
 

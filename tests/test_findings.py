@@ -145,6 +145,22 @@ def test_cli_round_trip_and_status_line(tmp_path, monkeypatch, capsys):
         cli.main(["findings", "add", "x", "--evidence", "y" * (F.EVIDENCE_MAX + 5)])
 
 
+def test_recon_leads_are_open_questions_by_their_recorder(tmp_path, monkeypatch, capsys):
+    """#177: recon's leads about the data reach the data-detective as open questions it can list apart."""
+    monkeypatch.chdir(tmp_path)
+    cli.main(["init", "demo", "--metric", "auc", "--target", "target", "--id-col", "id"])
+    cli.main(["findings", "add", "Do the generator equations of forum thread 764069 hold in train?", "--lens",
+              "process", "--implication", "ideas", "--by", "competition-analyst", "--evidence", "thread 764069"])
+    cli.main(["findings", "add", "Is the row order sorted by target?", "--lens", "scan", "--by", "data-detective"])
+    capsys.readouterr()
+    cli.main(["findings", "list", "--by", "competition-analyst"])
+    out = capsys.readouterr().out
+    assert "#1" in out and "#2" not in out and "by competition-analyst" in out
+    cli.main(["findings", "list"])
+    out = capsys.readouterr().out
+    assert "by data-detective" not in out  # the detective's own items stay as they were
+
+
 def test_session_brief_shows_findings(plugin_root, tmp_path):
     _ws(tmp_path)
     F.add(tmp_path, "Is the test split by time?", lens="test-split")
