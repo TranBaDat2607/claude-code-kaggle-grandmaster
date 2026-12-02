@@ -66,11 +66,12 @@ sequenceDiagram
     Note over User,Pane: Bootstrap (/kg-start)
     User->>Claude: /kg-start {slug}
     Claude->>Agents: competition-analyst (recon)
+    Agents->>kgkit: findings add (leads about the data, as open questions)
     Claude->>Kaggle: kaggle competitions download
-    Claude->>kgkit: init, eda
-    Claude->>Agents: data-detective (investigate before the folds freeze)
-    Agents->>kgkit: scan, findings add / set
-    Claude->>kgkit: folds --vault 0.1 (scheme from the findings on validation)
+    Claude->>kgkit: init, then (recon finished) /kg-eda: eda (profile + signal), adv, scan
+    Claude->>Agents: data-detective x2: validation pass, signal pass (side by side)
+    Agents->>kgkit: scan, findings add / set, backlog add (signal pass)
+    Claude->>kgkit: folds --vault 0.1 (scheme from the validation pass; open questions named)
     kgkit->>WS: competition.json, .gitignore, git hooks, folds.csv
     kgkit->>Vault: seal ~10% of labelled rows
     Claude->>WS: run the baseline template (logs to the ledger)

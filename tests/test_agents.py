@@ -101,3 +101,33 @@ def test_an_agent_that_runs_commands_can_end_its_background_jobs_and_import_kgki
     body = " ".join(body.split())
     for rule in SHELL_RULES:
         assert rule in body, f"{path.stem}: missing {rule!r}"
+
+
+def test_recon_leads_reach_the_detective_as_open_questions():
+    """#177: recon found a forum thread that rebuilt the data's generator, but the lead reached the data-detective only
+    as prose in reports/recon.md and no finding touched it. The analyst records each lead about the data as an open
+    question; the detective settles every open question before it reports."""
+    _, analyst = _agent(PLUGIN / "agents" / "competition-analyst.md")
+    analyst = " ".join(analyst.split())
+    assert "kgkit findings add" in analyst and "--by competition-analyst" in analyst
+    _, detective = _agent(PLUGIN / "agents" / "data-detective.md")
+    detective = " ".join(detective.split())
+    assert "kgkit findings list --by competition-analyst" in detective
+    assert "confirm, refute or leave open" in detective
+
+
+def test_the_detective_investigates_the_signal_too():
+    """#177: the detective's first pass came back as "no" answers about validation safety: nothing in its brief asked
+    how the target depends on the features. It has a signal source (the leads `kgkit eda` ends with), reads the skill
+    for the kind of data by path, records with every lens kgkit accepts, and a first pass has two briefs: validation
+    (the folds wait for it) and signal (it feeds the backlog while the baseline trains)."""
+    from kgkit.findings import LENSES
+
+    fields, body = _agent(PLUGIN / "agents" / "data-detective.md")
+    flat = " ".join(body.split())
+    assert "**The signal**" in flat and "reports/eda.md" in flat
+    assert "${CLAUDE_PLUGIN_ROOT}/skills/" in flat
+    m = re.search(r"--lens <([a-z|-]+)>", flat)
+    assert m and tuple(m.group(1).split("|")) == LENSES
+    assert "## First pass" in body and "**validation**" in flat and "**signal**" in flat
+    assert "how the target depends on the features" in fields["description"]

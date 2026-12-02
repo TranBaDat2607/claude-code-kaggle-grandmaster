@@ -48,6 +48,8 @@ def test_bad_values_are_refused(tmp_path):
         F.add(tmp_path, "x", implication=["submission"])
     with pytest.raises(ValueError, match="lens"):
         F.add(tmp_path, "x", lens="vibes")
+    # #177: a lead from the signal layer of `kgkit eda` (how the target depends on the features)
+    assert F.add(tmp_path, "Why is the target non-monotonic in age?", lens="signal")["lens"] == "signal"
     with pytest.raises(ValueError, match="text"):
         F.add(tmp_path, "  ")
     F.add(tmp_path, "x")
@@ -143,6 +145,22 @@ def test_cli_round_trip_and_status_line(tmp_path, monkeypatch, capsys):
         cli.main(["findings", "add", "x", "--evidence", "y" * (F.EVIDENCE_MAX + 5)])
 
 
+def test_recon_leads_are_open_questions_by_their_recorder(tmp_path, monkeypatch, capsys):
+    """#177: recon's leads about the data reach the data-detective as open questions it can list apart."""
+    monkeypatch.chdir(tmp_path)
+    cli.main(["init", "demo", "--metric", "auc", "--target", "target", "--id-col", "id"])
+    cli.main(["findings", "add", "Do the generator equations of forum thread 764069 hold in train?", "--lens",
+              "process", "--implication", "ideas", "--by", "competition-analyst", "--evidence", "thread 764069"])
+    cli.main(["findings", "add", "Is the row order sorted by target?", "--lens", "scan", "--by", "data-detective"])
+    capsys.readouterr()
+    cli.main(["findings", "list", "--by", "competition-analyst"])
+    out = capsys.readouterr().out
+    assert "#1" in out and "#2" not in out and "by competition-analyst" in out
+    cli.main(["findings", "list"])
+    out = capsys.readouterr().out
+    assert "by data-detective" not in out  # the detective's own items stay as they were
+
+
 def test_session_brief_shows_findings(plugin_root, tmp_path):
     _ws(tmp_path)
     F.add(tmp_path, "Is the test split by time?", lens="test-split")
@@ -158,3 +176,22 @@ def test_findings_calls_are_pre_approved():
     from kgkit import permissions as PM
 
     assert "Bash(kgkit findings *)" in PM.rules()
+
+
+def test_folds_name_the_open_questions_on_validation(tmp_path, monkeypatch, capsys, binary_df):
+    """#177: the folds are frozen on what the data-detective's validation pass found; a question on validation still
+    open when they are drawn (recon's, or one the detective could not settle) is named, not silently passed over."""
+    monkeypatch.chdir(tmp_path)
+    cli.main(["init", "demo", "--metric", "auc", "--target", "target", "--id-col", "id"])
+    binary_df.to_csv(tmp_path / "data" / "train.csv", index=False)
+    F.add(tmp_path, "Do rows of one patient repeat across train and test?", lens="test-split",
+          implication=["validation"], by="competition-analyst")
+    F.add(tmp_path, "Why is the target non-monotonic in x1?", lens="signal", implication=["ideas"])
+    settled = F.add(tmp_path, "Is the row order sorted by target?", lens="scan", implication=["validation"])
+    F.update(tmp_path, settled["id"], status="refuted", evidence="AUC(id) 0.50")
+    capsys.readouterr()
+    cli.main(["folds", "data/train.csv", "--target", "target", "--id-col", "id", "--out", "data/folds.csv"])
+    out = capsys.readouterr().out
+    assert (tmp_path / "data" / "folds.csv").is_file()
+    assert "1 open question on validation" in out and "#1" in out
+    assert "#2" not in out and "#3" not in out

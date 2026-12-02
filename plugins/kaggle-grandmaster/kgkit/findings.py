@@ -8,13 +8,14 @@ cites them, and the validation-auditor's dossier lists them as leads. Nothing is
     kgkit findings add "Is the test split by time?" --lens test-split --implication validation
     kgkit findings set 3 --kind finding --status confirmed --evidence "test dates all after 2021-06" \\
         --script src/eda/dates.py
-    kgkit findings list [--status open] [--search "store|patient"]
+    kgkit findings list [--status open] [--search "store|patient"] [--by competition-analyst]
     kgkit findings render                  # reports/findings.md
 
 An item: ``id``, ``kind`` (question | finding), ``status`` (open | confirmed | refuted), ``text``, ``evidence``
 (numbers and aggregates: the file is committed with ``.kaggle-gm/``, so rows of competition data never go in it),
 ``script`` (the reproducible check, under ``src/eda/``), ``implication`` (validation, ideas, audit), ``lens`` (where
-the question came from), ``idea`` (a backlog id), ``by``, ``at``. The file is append-only: an ``add`` event per item
+the question came from), ``idea`` (a backlog id), ``by`` (who recorded it: recon's leads about the data come
+in as open questions ``by competition-analyst``, for the detective to settle), ``at``. The file is append-only: an ``add`` event per item
 and a ``set`` event per change, folded on read, so the history of a question stays visible.
 
 Standard library only: the session hook imports it.
@@ -37,7 +38,7 @@ IMPLICATIONS = ("validation", "ideas", "audit")
 # where a question came from: how the data was made, how the test (and private) split was drawn, an assumption of
 # the pipeline or of an idea, a scan's anomaly, the model used as an instrument (residuals, disagreement), a known
 # kind of failure from past competitions
-LENSES = ("process", "test-split", "assumption", "scan", "model", "failure-mode")
+LENSES = ("process", "test-split", "assumption", "scan", "signal", "model", "failure-mode")
 EVIDENCE_MAX = 600  # characters: a few numbers and a sentence, never a table of rows
 EVIDENCE_LINES = 6
 FIELDS = ("kind", "status", "text", "evidence", "script", "implication", "lens", "idea", "by")
@@ -162,6 +163,22 @@ def items(root, status: str | None = None, kind: str | None = None) -> list[dict
     return [i for i in out if (status is None or i.get("status") == status) and (kind is None or i.get("kind") == kind)]
 
 
+def open_on_validation(root) -> str:
+    """A note naming the open questions that bear on validation (``kgkit folds`` prints it when it draws the folds),
+    or "" when there are none. Never raises."""
+    try:
+        its = [i for i in items(root, status="open") if "validation" in (i.get("implication") or [])]
+    except Exception:  # noqa: BLE001 - a note, never a failure
+        return ""
+    if not its:
+        return ""
+    n = len(its)
+    return (f"note: {n} open question{'s' if n > 1 else ''} on validation: "
+            + "; ".join(f"#{i['id']} {i['text'][:80]}" + (f" (by {i['by']})" if i.get("by") else "") for i in its[:5])
+            + (f"; and {n - 5} more" if n > 5 else "")
+            + ". Settle each, or say why this scheme can ignore it (`kgkit findings set <id> ...`).")
+
+
 def search(root, pattern: str) -> list[dict]:
     """Items whose text or evidence matches ``pattern`` (a regex; an invalid one is matched literally)."""
     try:
@@ -209,6 +226,8 @@ def line(i: dict) -> str:
         tags.append("-> " + ", ".join(i["implication"]))
     if i.get("idea"):
         tags.append(f"idea #{i['idea']}")
+    if i.get("by") and i["by"] != "data-detective":
+        tags.append(f"by {i['by']}")  # a lead another agent handed over (recon's: competition-analyst)
     out = f"#{i['id']} [{'; '.join(tags)}] {i.get('text', '')}"
     if i.get("evidence"):
         out += f" -- {i['evidence']}"
@@ -247,6 +266,8 @@ def cli_findings(a):
             print(line(i))
         elif a.action == "list":
             its = search(root, a.search) if a.search else items(root)
+            if a.by:
+                its = [i for i in its if i.get("by") == a.by]
             if a.status and a.status != "all":
                 its = [i for i in its if i.get("status") == a.status]
             elif not (a.all or a.status == "all"):
