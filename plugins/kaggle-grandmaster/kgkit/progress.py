@@ -71,6 +71,7 @@ def plateau(root, st, recs: list[dict], now: dt.datetime | None = None) -> dict 
             best = r  # a gain within noise: the reference moves, the clock does not
     if gain_at is None:
         return None
+    today = now.date() if now else None  # the days left are counted from the same clock as the days flat
     now = now or dt.datetime.now()
     since = [r for r in honest if (_time(r, "time") or dt.datetime.min) > gain_at and r is not gain_rec]
     first = min((t for t in (_time(r, "time") for r in recs) if t), default=None)
@@ -78,7 +79,7 @@ def plateau(root, st, recs: list[dict], now: dt.datetime | None = None) -> dict 
     span = (end - first.date()).days if end and first else None
     return {"baseline": best, "gain": gain_rec, "gain_at": gain_at, "days": (now - gain_at).total_seconds() / 86400,
             "tries": len(since), "threshold": thr, "threshold_why": why, "span_days": span,
-            "days_left": S.deadline_days(st)}
+            "days_left": S.deadline_days(st, today)}
 
 
 def plateau_line(root, st, recs: list[dict], now: dt.datetime | None = None) -> str:

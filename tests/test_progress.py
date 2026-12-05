@@ -18,9 +18,19 @@ NOW = dt.datetime(2026, 10, 25, 12, 0)
 
 @pytest.fixture
 def ws(tmp_path):
-    st = S.CompetitionState(slug="pg", metric="auc", deadline=(dt.date.today() + dt.timedelta(days=20)).isoformat())
+    """A workspace whose deadline is 20 days after NOW, the clock the tests pass as ``now=``."""
+    st = S.CompetitionState(slug="pg", metric="auc", deadline=(NOW.date() + dt.timedelta(days=20)).isoformat())
     st.save(tmp_path)
     return tmp_path, st
+
+
+@pytest.fixture
+def ws_today(ws):
+    """The same workspace on the real clock, for commands that read no ``now=`` (status, the hooks)."""
+    root, st = ws
+    st.deadline = (dt.date.today() + dt.timedelta(days=20)).isoformat()
+    st.save(root)
+    return root, st
 
 
 def _rec(i, cv, days_ago, decision=None, tags=(), lb=None, decided_days_ago=None):
@@ -66,10 +76,10 @@ def test_no_plateau_when_idle_recent_or_in_the_final_days(ws):
     root, st = ws
     assert PG.plateau_line(root, st, _flat(n_after=2), now=NOW) == ""  # a pause, not a plateau
     assert PG.plateau_line(root, st, _flat(), now=NOW - dt.timedelta(days=6)) == ""  # 2 days flat
-    st.deadline = (dt.date.today() + dt.timedelta(days=2)).isoformat()
+    st.deadline = (NOW.date() + dt.timedelta(days=2)).isoformat()
     assert PG.plateau_line(root, st, _flat(), now=NOW) == ""
     # fitted records and borrowed CVs are not the honest track
-    st.deadline = (dt.date.today() + dt.timedelta(days=20)).isoformat()
+    st.deadline = (NOW.date() + dt.timedelta(days=20)).isoformat()
     fitted = [_rec(1, 0.99, 1, "keep", tags=["public-lb-fitted"])]
     assert PG.plateau(root, st, fitted, now=NOW) is None
 
@@ -115,11 +125,11 @@ def test_no_crowd_when_few_teams_are_close_or_the_board_is_private(ws):
     assert PG.crowd(root, st, recs) is None
 
 
-def test_status_and_brief_print_both(ws, capsys, monkeypatch):
+def test_status_and_brief_print_both(ws_today, capsys, monkeypatch):
     import subprocess
     import sys
 
-    root, st = ws
+    root, st = ws_today
     from kgkit.experiment import Ledger
 
     led = Ledger(root)
@@ -167,11 +177,11 @@ def test_lb_fitting_while_the_honest_track_is_flat(ws):
     assert PG.fitting_line(root, st, recs, now=NOW) == ""  # 3 of 8: not most of them
 
 
-def test_a_public_rank_goal_gets_the_honest_target_once_per_session(ws, plugin_root):
+def test_a_public_rank_goal_gets_the_honest_target_once_per_session(ws_today, plugin_root):
     import subprocess
     import sys
 
-    root, st = ws
+    root, st = ws_today
     from kgkit.experiment import Ledger
 
     led = Ledger(root)
