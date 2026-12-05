@@ -23,8 +23,9 @@ When you are given a dossier (`kgkit audit dossier`, a file under `work/audit/`)
 audit and how far. An **edge** audit (`AUDITED: <id> against <parent>`) reads what the run changed against its
 parent: the options, params, features and the diff it shows, starting with "Lines to read first", and the steps of
 the procedure below those changes touch (its "Focus"); the parent's side has its own audit. A **full** audit reads
-the whole pipeline as the run ran it (all eight steps). A **blend** audit reads how the blend was built. Check the
-code at the dossier's commit (`git show <commit>:<file>`) when the working tree has moved on. The checks it lists
+the whole pipeline as the run ran it (all eight steps). A **blend** audit reads how the blend was built, and
+judges its members with no ledger record (public OOF files, listed in the dossier): no other audit covers them.
+Check the code at the dossier's commit (`git show <commit>:<file>`) when the working tree has moved on. The checks it lists
 are leads, not verdicts: a target encoding fitted on every row leaves no trace in the predictions, only in the
 code.
 

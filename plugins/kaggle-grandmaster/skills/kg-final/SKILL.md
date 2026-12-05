@@ -62,8 +62,9 @@ Follow the `final-submission-selection` skill.
    prints, submit those files and select them.
 4. **Audit the picks**: `kgkit audit status <pick 1> <pick 2> ...` (and each blend's members) says for each one
    whether it is covered (every audit on its way to the root recorded, none LEAKING) or which audits are missing,
-   root first, with the call for each. Run `validation-auditor` only on what is missing: `kgkit audit dossier <id>
-   --out work/audit/<id>.md`, then the agent on that file ("Audit the dossier ... and end your report with the two
+   root first, with the call for each (a member with no ledger record, such as a public OOF file, is judged in its
+   blend's audit: it is listed, never asked for). Run `validation-auditor` only on what is missing:
+   `kgkit audit dossier <id> --out work/audit/<id>.md`, then the agent on that file ("Audit the dossier ... and end your report with the two
    lines it gives"); independent ones in parallel. A pick that is covered is never audited again. A LEAKING verdict
    drops the pick; SUSPICIOUS goes in the table as a risk. Run `kgkit audit status` again until every pick is
    covered.
