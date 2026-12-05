@@ -548,6 +548,19 @@ def settle(root: str | Path, ref: str) -> D.Graph:
     return D.load(root)
 
 
+def external_lines(external: list[tuple[str, str]]) -> list[str]:
+    """One line per blend for its members no ledger record holds (``Coverage.external``): they have no code and no
+    dossier of their own, so the blend's audit judges them (#180)."""
+    from . import provenance as P
+
+    by_blend: dict[str, list[str]] = {}
+    for member, blend in external:
+        by_blend.setdefault(blend, []).append(member)
+    return [f"{len(ms)} member{'s' if len(ms) > 1 else ''} with no ledger record, judged in the blend audit of "
+            f"{blend} and never on {'their' if len(ms) > 1 else 'its'} own: {', '.join(P._grouped(ms))}"
+            for blend, ms in by_blend.items()]
+
+
 def status(root: str | Path, refs=None) -> str:
     """For each record named: covered, or the audits it still needs on its way to the root (the edges not checked
     yet are checked now), each with the call that starts it. With none named: one line per record from the checks
@@ -576,6 +589,7 @@ def status(root: str | Path, refs=None) -> str:
                 what = {"edge": f"edge audit of {n} against {against}", "full": f"full audit of {n}",
                         "blend": f"audit of the blend step of {n}"}[scope]
                 out.append(f"  {what}: {_dossier_cmd(n)}, then validation-auditor on that file")
+            out += [f"  {line}" for line in external_lines(cov.external)]
             if rec.get("unaudited"):
                 out.append(f"  (decided without its audit: {rec['unaudited']})")
         return "\n".join(out)
@@ -666,6 +680,41 @@ def _table(rows: list[list[str]], head: list[str]) -> list[str]:
     return out
 
 
+EXTERNAL_FOCUS = ("step 4, the {n} member{s} with no ledger record (listed above): no audit of their own can be "
+                  "recorded, so judge them here, from the stack script and what their source shows: the fold split "
+                  "they were trained on (OOF rows that saw other rows), stacks or blends among them (their OOF fitted "
+                  "on the rows it scores), early stopping on the scored fold, and that their OOF and test rows line "
+                  "up with ours (ids and order). Say what could not be checked")
+EXTERNAL_ROWS = 40
+
+
+def _external_table(root: Path, rec: dict, external: list[str]) -> list[str]:
+    """One row per blend member no ledger record holds: its weight, source, fold split against the stack's and how
+    its early stopping was chosen, from the stack's member entries (``kgkit.provenance``); "not stated" otherwise."""
+    from . import evalset as E
+    from . import provenance as P
+
+    entries, reg = E.member_entries(rec), P.registry(root)
+    weights = (rec.get("params") or {}).get("weights")
+    split = rec.get("folds_hash")
+    rows = []
+    for m in external[:EXTERNAL_ROWS]:
+        entry = entries.get(m) or {}
+        src = P.of_entry(entry) if entry else None
+        src = src or P.of_path(str(entry.get("path") or m), reg)
+        w = weights.get(m) if isinstance(weights, dict) else entry.get("weight")
+        folds = entry.get("folds_hash")
+        rows.append([m, f"{w:.4g}" if isinstance(w, (int, float)) else "-",
+                     f"{src['kind']} {src['ref'] or ''}".strip() if src else "not stated",
+                     "not stated" if not folds else "the stack's" if folds == split else
+                     "another split" if split else "stated; the stack's not known",
+                     entry.get("oof_selection") or "not stated"])
+    out = _table(rows, ["member", "weight", "source", "fold split", "early stopping"])
+    if len(external) > EXTERNAL_ROWS:
+        out.append(f"({len(external) - EXTERNAL_ROWS} more: `kgkit ledger members {rec['id']}` lists every source)")
+    return out
+
+
 def dossier(root: str | Path, ref: str, against: str | None = None, max_lines: int = DIFF_LINES) -> str:
     """The audit dossier for one edge: what changed, the checks, the siblings, the lines to read first and the diff,
     with the lines validation-auditor ends its report with."""
@@ -719,6 +768,13 @@ def dossier(root: str | Path, ref: str, against: str | None = None, max_lines: i
     kinds = dict.fromkeys([*([e.declared] if e.declared else []), *e.inferred])
     focus = [FOCUS[k] for k in sorted(kinds, key=lambda k: k not in D.LEAK_PRONE) if k in FOCUS]
     if res["scope"] == "blend":
+        external = [m for m in e.g.members(e.id) if m not in e.g.ids()]
+        if external:
+            lines += ["", f"## Members with no ledger record ({len(external)})", "",
+                      "No record, code or audit of their own: this audit is the only one they get. What their "
+                      "entries in the stack's `params.members` say:", ""]
+            lines += _external_table(root, e.rec, external)
+            focus.insert(0, EXTERNAL_FOCUS.format(n=len(external), s="s" if len(external) > 1 else ""))
         focus.insert(0, FOCUS["blend"])
     for c in res["checks"]:
         if c["level"] == "high" and c["check"] == "oof-vs-test":

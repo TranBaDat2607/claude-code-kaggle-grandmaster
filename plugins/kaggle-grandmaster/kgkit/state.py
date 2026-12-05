@@ -221,10 +221,11 @@ def deadline_date(st: CompetitionState) -> dt.date | None:
         return None
 
 
-def deadline_days(st: CompetitionState) -> int | None:
-    """Days from today (UTC) to the deadline's date (0 on the day itself, negative after it), None when unknown."""
+def deadline_days(st: CompetitionState, today: dt.date | None = None) -> int | None:
+    """Days from ``today`` (default: today, UTC) to the deadline's date (0 on the day itself, negative after it),
+    None when unknown."""
     d = deadline_date(st)
-    return None if d is None else (d - dt.datetime.now(dt.timezone.utc).date()).days
+    return None if d is None else (d - (today or dt.datetime.now(dt.timezone.utc).date())).days
 
 
 def deadline_line(st: CompetitionState) -> str:

@@ -304,6 +304,65 @@ def test_kgkit_audit_status_lists_what_each_record_still_needs(ws, capsys):
     assert any("not checked" in line for line in out if _rid(ws, "oof_te") in line)
 
 
+def _public_stack(ws, preds, n_public=2):
+    """A stack of 0001_base and public OOF columns no ledger record holds (#180)."""
+    oof, test, scores = preds["base"]
+    weights = {"0001_base": 0.5, **{f"public-bank/m{i}": 0.5 / n_public for i in range(n_public)}}
+    return Ledger(ws).log("stack", float(np.mean(scores)), fold_scores=scores, oof=oof, test_pred=test, model="lr",
+                          track="ensemble", params={"weights": weights}, tags=["stack"])["id"]
+
+
+def test_status_names_external_members_once_and_never_a_dossier_for_them(ws, preds, capsys):
+    """A member with no ledger record cannot be audited on its own (no record, no code, no dossier): status says the
+    blend audit judges it, in one line, and the stack is covered once its own audits are (#180)."""
+    sid = _public_stack(ws, preds, n_public=204)
+    capsys.readouterr()
+    cli.main(["audit", "status", sid])
+    out = capsys.readouterr().out
+    assert f"{sid}: missing 2 audits" in out
+    assert f"audit of the blend step of {sid}" in out and "full audit of 0001_base" in out
+    assert out.count("kgkit audit dossier") == 2
+    ext = [line for line in out.splitlines() if "public-" in line]  # one line for all of them
+    assert len(ext) == 1 and "204 members with no ledger record" in ext[0] and "(204)" in ext[0]
+    assert f"judged in the blend audit of {sid}" in ext[0]
+    D.append_audit(ws, sid, verdict="CLEAN", scope="blend", why="repro")
+    D.append_audit(ws, "0001_base", verdict="CLEAN", scope="full", why="repro")
+    cli.main(["audit", "status", sid])
+    out = capsys.readouterr().out
+    assert out.startswith(f"{sid}: covered") and "kgkit audit dossier" not in out
+    assert "204 members with no ledger record" in out
+
+
+def test_a_blend_dossier_lists_its_external_members_for_the_auditor_to_judge(ws, preds):
+    """The blend audit is the only audit an external member gets, so its dossier lists them, with what their entries
+    say (source, fold split against the stack's, early stopping), and asks the auditor to judge them (#180)."""
+    oof, test, scores = preds["base"]
+    led = Ledger(ws)
+    folds = np.arange(N) % K
+    split = led._folds_hash(folds)
+    members = ["0001_base",
+               {"name": "bank_a", "dataset": "alice/oof-bank", "folds_hash": split, "oof_selection": "inner"},
+               {"name": "bank_b", "kernel": "bob/stack-nb", "folds_hash": "other", "oof_selection": "scored-fold"},
+               "public/c.csv", {"path": "/kaggle/input/datasets/carol/oof-c/c.csv"}]
+    sid = led.log("stack", float(np.mean(scores)), fold_scores=scores, oof=oof, test_pred=test, folds=folds,
+                  model="lr", track="ensemble", params={"members": members}, tags=["stack"])["id"]
+    text = EC.dossier(ws, sid)
+    section = text.split("## Members with no ledger record (4)", 1)[1].split("\n## ", 1)[0]
+    rows = {line.split(" | ")[0].strip("| "): line for line in section.splitlines() if line.startswith("| ")}
+    path = "/kaggle/input/datasets/carol/oof-c/c.csv"
+    assert set(rows) == {"member", "bank_a", "bank_b", "public/c.csv", path}  # 0001_base has its own audits
+    assert "dataset alice/oof-bank" in rows["bank_a"] and "the stack's" in rows["bank_a"]
+    assert "inner" in rows["bank_a"]
+    assert "notebook bob/stack-nb" in rows["bank_b"] and "another split" in rows["bank_b"]
+    assert "scored-fold" in rows["bank_b"]
+    assert rows["public/c.csv"].count("not stated") == 3  # source, fold split, early stopping
+    assert "dataset carol/oof-c" in rows[path]
+    focus = text.split("Focus:", 1)[1].split("End the report", 1)[0]
+    assert "4 members with no ledger record" in focus
+    for what in ("fold split", "stacks or blends", "early stopping", "line up"):
+        assert what in focus, what
+
+
 def test_kgkit_audit_record_needs_a_reason(ws, capsys):
     rid = _rid(ws, "hparams")
     with pytest.raises(SystemExit):

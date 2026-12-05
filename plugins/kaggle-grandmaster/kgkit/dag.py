@@ -153,9 +153,12 @@ def _blend_refs(rec: dict) -> list[str]:
 @dataclass
 class Coverage:
     """What a node still needs before it counts as audited: ``missing`` is ``(node, against, scope)`` root first,
-    ``leaking`` the nodes on its way whose audit said LEAKING, ``suspicious`` those that said SUSPICIOUS."""
+    ``leaking`` the nodes on its way whose audit said LEAKING, ``suspicious`` those that said SUSPICIOUS.
+    ``external`` is ``(member, blend)`` for each blend member no ledger record holds (a public OOF file): it has no
+    code and no dossier of its own, so the audit of the blend that lists it judges it (#180)."""
 
     missing: list[tuple[str, str | None, str]] = field(default_factory=list)
+    external: list[tuple[str, str]] = field(default_factory=list)
     leaking: list[str] = field(default_factory=list)
     suspicious: list[str] = field(default_factory=list)
 
@@ -307,13 +310,14 @@ class Graph:
             elif entry["verdict"] == "SUSPICIOUS":
                 cov.suspicious.append(node)
 
-        def need(node: str) -> None:
+        def need(node: str, blend: str | None = None) -> None:
+            if node not in self._nodes:  # a blend member the ledger does not hold: its blend's audit judges it
+                if (node, blend) not in cov.external:
+                    cov.external.append((node, blend))
+                return
             if node in seen:
                 return
             seen.add(node)
-            if node not in self._nodes:  # a blend member the ledger does not hold
-                cov.missing.append((node, None, "full"))
-                return
             if self.is_blend(node):
                 e = self.verdict(node, None, "blend")
                 if e:
@@ -321,7 +325,7 @@ class Graph:
                 else:
                     cov.missing.append((node, None, "blend"))
                 for m in self.members(node):
-                    need(m)
+                    need(m, node)
                 return
             full = self.verdict(node, None, "full")
             if full:
