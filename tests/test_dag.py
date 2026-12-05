@@ -219,11 +219,34 @@ def test_a_blend_needs_its_own_audit_and_every_member_covered(tree):
     assert D.load(tree).coverage("0007_blend").covered
 
 
-def test_a_blend_member_missing_from_the_ledger_is_reported(tmp_path):
+def test_a_blend_member_missing_from_the_ledger_is_judged_in_the_blend_audit(tmp_path):
+    """A member no record holds (a public OOF file) has no code and no dossier of its own, so no audit can ever be
+    recorded for it (#180): it is listed apart, with the blend that holds it, and the blend audit stands for it."""
     _write(tmp_path, [_rec("0001_base", code="c1"),
                       _rec("0002_blend", code="c1", params={"members": ["0001_base", "subs/public.csv"]})])
     cov = D.load(tmp_path).coverage("0002_blend")
-    assert ("subs/public.csv", None, "full") in cov.missing and not cov.covered
+    assert cov.external == [("subs/public.csv", "0002_blend")]
+    assert cov.missing == [("0002_blend", None, "blend"), ("0001_base", None, "full")] and not cov.covered
+    D.append_audit(tmp_path, "0002", verdict="CLEAN", scope="blend")
+    D.append_audit(tmp_path, "0001", verdict="CLEAN", scope="full")
+    cov = D.load(tmp_path).coverage("0002_blend")
+    assert cov.covered and cov.external == [("subs/public.csv", "0002_blend")]
+
+
+def test_external_members_of_a_nested_blend_name_the_blend_that_holds_them(tmp_path):
+    """A stack of blends: each external member is judged in the audit of the blend that lists it."""
+    _write(tmp_path, [
+        _rec("0001_base", code="c1"),
+        _rec("0002_bank", code="c1", params={"weights": {"bank/a": 0.5, "bank/b": 0.5}}),
+        _rec("0003_stack", code="c1", params={"members": ["0001_base", "0002_bank", {"path": "x/c.csv"}]}),
+    ])
+    D.append_audit(tmp_path, "0001", verdict="CLEAN", scope="full")
+    D.append_audit(tmp_path, "0003", verdict="CLEAN", scope="blend")
+    cov = D.load(tmp_path).coverage("0003_stack")
+    assert cov.missing == [("0002_bank", None, "blend")]
+    assert cov.external == [("bank/a", "0002_bank"), ("bank/b", "0002_bank"), ("x/c.csv", "0003_stack")]
+    D.append_audit(tmp_path, "0002", verdict="CLEAN", scope="blend")
+    assert D.load(tmp_path).coverage("0003_stack").covered
 
 
 def test_dag_is_standard_library_only(plugin_root):
