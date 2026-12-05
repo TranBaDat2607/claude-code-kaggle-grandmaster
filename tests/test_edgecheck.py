@@ -333,6 +333,36 @@ def test_status_names_external_members_once_and_never_a_dossier_for_them(ws, pre
     assert "204 members with no ledger record" in out
 
 
+def test_a_blend_dossier_lists_its_external_members_for_the_auditor_to_judge(ws, preds):
+    """The blend audit is the only audit an external member gets, so its dossier lists them, with what their entries
+    say (source, fold split against the stack's, early stopping), and asks the auditor to judge them (#180)."""
+    oof, test, scores = preds["base"]
+    led = Ledger(ws)
+    folds = np.arange(N) % K
+    split = led._folds_hash(folds)
+    members = ["0001_base",
+               {"name": "bank_a", "dataset": "alice/oof-bank", "folds_hash": split, "oof_selection": "inner"},
+               {"name": "bank_b", "kernel": "bob/stack-nb", "folds_hash": "other", "oof_selection": "scored-fold"},
+               "public/c.csv", {"path": "/kaggle/input/datasets/carol/oof-c/c.csv"}]
+    sid = led.log("stack", float(np.mean(scores)), fold_scores=scores, oof=oof, test_pred=test, folds=folds,
+                  model="lr", track="ensemble", params={"members": members}, tags=["stack"])["id"]
+    text = EC.dossier(ws, sid)
+    section = text.split("## Members with no ledger record (4)", 1)[1].split("\n## ", 1)[0]
+    rows = {line.split(" | ")[0].strip("| "): line for line in section.splitlines() if line.startswith("| ")}
+    path = "/kaggle/input/datasets/carol/oof-c/c.csv"
+    assert set(rows) == {"member", "bank_a", "bank_b", "public/c.csv", path}  # 0001_base has its own audits
+    assert "dataset alice/oof-bank" in rows["bank_a"] and "the stack's" in rows["bank_a"]
+    assert "inner" in rows["bank_a"]
+    assert "notebook bob/stack-nb" in rows["bank_b"] and "another split" in rows["bank_b"]
+    assert "scored-fold" in rows["bank_b"]
+    assert rows["public/c.csv"].count("not stated") == 3  # source, fold split, early stopping
+    assert "dataset carol/oof-c" in rows[path]
+    focus = text.split("Focus:", 1)[1].split("End the report", 1)[0]
+    assert "4 members with no ledger record" in focus
+    for what in ("fold split", "stacks or blends", "early stopping", "line up"):
+        assert what in focus, what
+
+
 def test_kgkit_audit_record_needs_a_reason(ws, capsys):
     rid = _rid(ws, "hparams")
     with pytest.raises(SystemExit):
