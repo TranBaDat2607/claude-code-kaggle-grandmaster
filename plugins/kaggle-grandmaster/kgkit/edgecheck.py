@@ -548,6 +548,19 @@ def settle(root: str | Path, ref: str) -> D.Graph:
     return D.load(root)
 
 
+def external_lines(external: list[tuple[str, str]]) -> list[str]:
+    """One line per blend for its members no ledger record holds (``Coverage.external``): they have no code and no
+    dossier of their own, so the blend's audit judges them (#180)."""
+    from . import provenance as P
+
+    by_blend: dict[str, list[str]] = {}
+    for member, blend in external:
+        by_blend.setdefault(blend, []).append(member)
+    return [f"{len(ms)} member{'s' if len(ms) > 1 else ''} with no ledger record, judged in the blend audit of "
+            f"{blend} and never on {'their' if len(ms) > 1 else 'its'} own: {', '.join(P._grouped(ms))}"
+            for blend, ms in by_blend.items()]
+
+
 def status(root: str | Path, refs=None) -> str:
     """For each record named: covered, or the audits it still needs on its way to the root (the edges not checked
     yet are checked now), each with the call that starts it. With none named: one line per record from the checks
@@ -576,6 +589,7 @@ def status(root: str | Path, refs=None) -> str:
                 what = {"edge": f"edge audit of {n} against {against}", "full": f"full audit of {n}",
                         "blend": f"audit of the blend step of {n}"}[scope]
                 out.append(f"  {what}: {_dossier_cmd(n)}, then validation-auditor on that file")
+            out += [f"  {line}" for line in external_lines(cov.external)]
             if rec.get("unaudited"):
                 out.append(f"  (decided without its audit: {rec['unaudited']})")
         return "\n".join(out)
