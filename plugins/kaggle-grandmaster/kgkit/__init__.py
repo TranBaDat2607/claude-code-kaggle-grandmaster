@@ -46,4 +46,4 @@ parts of a competition that are easy to get subtly wrong:
 Run ``kgkit --help`` for the command line interface.
 """
 
-__version__ = "1.33.0"
+__version__ = "1.34.0"
