@@ -107,7 +107,7 @@ def plateau_line(root, st, recs: list[dict], now: dt.datetime | None = None) -> 
         from . import finals as FN
 
         if FN.load_board(root, st.slug) is None:
-            s += ". `python -m kgkit standing` reads the public LB, to see how many teams sit within noise of you"
+            s += ". `kgkit standing` reads the public LB, to see how many teams sit within noise of you"
     except Exception:
         pass
     return s + "."

@@ -164,8 +164,8 @@ def log_gpu_pushes(payload: dict, pushes: list[dict]) -> list[str]:
         notes.append(f"kaggle-grandmaster: Kaggle reports {', '.join(missed)} pushed, but the hook could not tell "
                      "which kernel folder the push used (typically after a `cd` with a variable, in a loop or in a "
                      "pipe), so the run is not in the GPU-hour log and, if it runs on a GPU or TPU, quota checks "
-                     "do not reserve its hours. Push each kernel with an absolute `-p` path, or with `python -m "
-                     "kgkit gpu push <dir>`, so the run is logged.")
+                     "do not reserve its hours. Push each kernel with an absolute `-p` path, or with `kgkit gpu "
+                     "push <dir>`, so the run is logged.")
     if unplaced:
         notes.append("kaggle-grandmaster: this command runs in the background and pushes a kernel from a folder the "
                      "hook cannot tell (typically after a `cd` with a variable, in a loop or in a pipe), so the run "
@@ -258,8 +258,8 @@ def push_reply_notes(payload: dict, pushes: list[dict]) -> list[str]:
                 found.append(f"{meta.get('id') or 'the kernel'}: {'; '.join(causes)}")
         notes.append("kaggle-grandmaster: Kaggle refused the kernel push (a 4xx from SaveKernel), so nothing was "
                      "started. " + ("; ".join(found) + "." if found else
-                                    "The Kaggle CLI does not print Kaggle's reason: push the folder with `python -m "
-                                    "kgkit gpu push <dir> --hours H`, which shows it (and checks the quota and logs "
+                                    "The Kaggle CLI does not print Kaggle's reason: push the folder with `kgkit "
+                                    "gpu push <dir> --hours H`, which shows it (and checks the quota and logs "
                                     "the run)."))
     warning = C.G.dropped_sources_warning(text)
     if warning:

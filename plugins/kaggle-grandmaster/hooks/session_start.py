@@ -282,8 +282,7 @@ def main() -> None:
     _export_env()
     C.mark_session_start(payload)  # the audit backstop (audit_stop.py) asks only about runs logged since
     parts = ["[kaggle-grandmaster] kgkit is a command on the Bash tool's PATH: run `kgkit <cmd>` with the Bash tool "
-             "(also on Windows; `kgkit --help` lists the commands). Text that says `python -m kgkit` means the same "
-             f"command. Templates in {KGKIT_HOME}/templates."]
+             f"(also on Windows; `kgkit --help` lists the commands). Templates in {KGKIT_HOME}/templates."]
     if payload.get("source") == "compact":  # skills came back cut short: let the router suggest them again (#125)
         seen = C.router_seen_file(payload.get("session_id"))
         try:

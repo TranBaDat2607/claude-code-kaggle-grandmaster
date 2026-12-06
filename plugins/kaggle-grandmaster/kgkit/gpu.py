@@ -6,17 +6,17 @@ separate TPU quota (20 h/week), neither of which rolls over, with a per-session 
 busy, or one process per TPU chip; deadline-aware, resumable), and keeps ``.kaggle-gm/gpu_runs.jsonl``
 so every accelerator-hour can be traced to the experiment it bought::
 
-    python -m kgkit gpu quota                                   # live GPU + TPU quota, reset countdown
-    python -m kgkit gpu quota --all                             # every account registered in the Kaggle pane
-    python -m kgkit gpu build --name cnx384 --hours 6 \\
+    kgkit gpu quota                                   # live GPU + TPU quota, reset countdown
+    kgkit gpu quota --all                             # every account registered in the Kaggle pane
+    kgkit gpu build --name cnx384 --hours 6 \\
         --cmd "python src/train_image.py --name cnx384 --img-size 384 --folds {fold}"
-    python -m kgkit gpu push .kaggle-gm/build/cnx384-train      # asks nothing; check quota first
-    python -m kgkit gpu push kernels/my-notebook --hours 1      # any kernel folder (kernel-metadata.json)
-    python -m kgkit gpu wait <user>/cnx384-train                # poll until done (run in background)
-    python -m kgkit gpu collect <user>/cnx384-train             # outputs -> ledger + GPU-hour log
-    python -m kgkit gpu collect <user>/my-notebook              # any kernel: files -> data/ext/kout-my-notebook/
-    python -m kgkit gpu plan                                    # budget until the deadline
-    python -m kgkit gpu release <user>/<kernel>                 # drop the reservation of a finished run
+    kgkit gpu push .kaggle-gm/build/cnx384-train      # asks nothing; check quota first
+    kgkit gpu push kernels/my-notebook --hours 1      # any kernel folder (kernel-metadata.json)
+    kgkit gpu wait <user>/cnx384-train                # poll until done (run in background)
+    kgkit gpu collect <user>/cnx384-train             # outputs -> ledger + GPU-hour log
+    kgkit gpu collect <user>/my-notebook              # any kernel: files -> data/ext/kout-my-notebook/
+    kgkit gpu plan                                    # budget until the deadline
+    kgkit gpu release <user>/<kernel>                 # drop the reservation of a finished run
 
 Standard library only: hooks import it to read the cached quota and the run log.
 """
@@ -668,7 +668,7 @@ def current_quota(root: str | Path | None = None, refresh: bool = True, resource
     q = cached_quota(root, resource)
     if q is None:
         return None, (f"`kaggle quota` {why} and nothing is cached" if why else
-                      "no quota cached yet (`python -m kgkit gpu quota` fetches it)")
+                      "no quota cached yet (`kgkit gpu quota` fetches it)")
     when, age = _when(q)
     note = (f"`kaggle quota` {why}; showing the cached value from {when} ({age} old, may be stale)" if why else
             f"{when} ({age} old; not checked live)")
@@ -706,7 +706,7 @@ def quota_line(root: str | Path) -> str:
         s += "."
     if active:
         s += (f" Remote runs not yet seen finished: {', '.join(run_label(r) for r in active)} "
-              "(`python -m kgkit gpu status` checks them and releases their quota reservations).")
+              "(`kgkit gpu status` checks them and releases their quota reservations).")
     acc = accounts_line(root)
     return f"{s.strip()} {acc}".strip()
 
@@ -720,7 +720,7 @@ def accounts_line(root: str | Path) -> str:
     accs = cached_account_quotas(root)
     if not accs:
         return (f"{len(reg)} Kaggle accounts are registered in the Kaggle pane ({', '.join(list(reg)[:8])}); their "
-                "quota is not read yet: `python -m kgkit gpu quota --all` before planning GPU runs.")
+                "quota is not read yet: `kgkit gpu quota --all` before planning GPU runs.")
     parts, total, unread, oldest, reset = [], 0.0, [], None, None
     for alias in reg:
         q = (accs.get(alias) or {}).get("quota")
@@ -1112,7 +1112,7 @@ def machine_advice(root: str | Path, kernel: str, problem: str) -> str:
     return (f"WARNING: {kernel}: bad machine: {problem}. Kaggle sometimes starts a session on a machine with fewer "
             "(or slower) GPUs than its shape promises; pushing again usually gets a healthy one at once. A kernel "
             "with the hardware monitor (gpu build, gpu push) stops by itself; otherwise it spends its cap. Remedy: "
-            f"ask the user first, then `python -m kgkit gpu repush {kernel} --yes`" + ("" if r.get("dir") else " <folder>")
+            f"ask the user first, then `kgkit gpu repush {kernel} --yes`" + ("" if r.get("dir") else " <folder>")
             + " (deleting is irreversible: every version and output of the kernel goes).")
 
 
@@ -1125,7 +1125,7 @@ def queue_advice(root: str | Path, kernel: str, minutes: float) -> str:
             + (f"{', '.join(other)} of yours {'is' if len(other) == 1 else 'are'} running and may hold the session "
                "slots; if not, " if other else "")
             + "Kaggle has most likely left it stuck. What usually helps: delete it and push it again, which starts "
-            f"a fresh queue: `python -m kgkit gpu repush {kernel} --yes`" + ("" if r.get("dir") else " <folder>")
+            f"a fresh queue: `kgkit gpu repush {kernel} --yes`" + ("" if r.get("dir") else " <folder>")
             + " (deleting is irreversible: every version and output of the kernel goes, so ask the user first); or "
             "build it for the other GPU pool (P100: `--accelerator NvidiaTeslaP100`, one GPU) and push that.")
 
@@ -1548,7 +1548,7 @@ def build_kernel(root: str | Path | None, name: str, cmd: str, hours: float, fol
         runner = RUNNER.read_text(encoding="utf-8")
     except OSError as e:
         raise SystemExit(f"this kgkit ({KGKIT_DIR}) has no kernel runner ({e}): copy it again from the plugin's, "
-                         "`PYTHONPATH=\"$KGKIT_HOME\" python -m kgkit vendor <dest>`")
+                         "`kgkit vendor <dest>`")
     sources = input_sources(list(datasets), list(kernels), input_layout)
     if accelerator not in ACCELERATORS and accelerator != "none":
         problem = machine_shape_problem(accelerator)
@@ -1720,7 +1720,7 @@ def push_spec(kdir: Path, hours: float | None = None) -> dict:
     except ValueError as e:
         raise SystemExit(f"{mp}: invalid JSON ({e})")
     if not meta.get("id"):
-        raise SystemExit(f"{mp}: no \"id\": \"<username>/<slug>\" (your username: `python -m kgkit whoami`)")
+        raise SystemExit(f"{mp}: no \"id\": \"<username>/<slug>\" (your username: `kgkit whoami`)")
     if hours is None:
         raise SystemExit(f"{kdir} was not built by `kgkit gpu build` (no kg-train.json): pass --hours H, the "
                          "session cap, so the quota check and the -t timeout use it")
@@ -1882,7 +1882,7 @@ def dropped_sources_warning(output: str) -> str:
     kernel = next((k for k in found if k), "<kernel>")
     return (f"Kaggle accepted the push but left out inputs it could not attach ({what}), so the run starts without "
             "them. Check each slug in kernel-metadata.json and that this account can read it, push again, and stop "
-            f"this version (`python -m kgkit gpu cancel {kernel}` says how).")
+            f"this version (`kgkit gpu cancel {kernel}` says how).")
 
 
 # ----------------------------------------------------------------------------- the account a push goes to
@@ -2346,13 +2346,13 @@ def repush(root: str | Path | None, kernel: str, kdir: str | Path | None = None,
     except (OSError, subprocess.SubprocessError) as e:
         status, text = "unknown", str(e)
     if status in FINISHED:
-        raise SystemExit(f"{kernel} is {status}: nothing to repush. Push it again with `python -m kgkit gpu push <dir>`.")
+        raise SystemExit(f"{kernel} is {status}: nothing to repush. Push it again with `kgkit gpu push <dir>`.")
     if status not in ("queued", "running"):
         raise SystemExit(f"{kernel}: could not read its status ({status}: {text[:200]}); nothing deleted")
     folder = Path(kdir) if kdir else (root / prev["dir"] if prev.get("dir") else None)
     if folder is None:
         raise SystemExit(f"the run log has no folder for {kernel} (it was not pushed with `kgkit gpu push`): pass "
-                         f"the kernel folder: `python -m kgkit gpu repush {kernel} <dir> --yes`")
+                         f"the kernel folder: `kgkit gpu repush {kernel} <dir> --yes`")
     spec = push_spec(folder, prev.get("hours") if not (folder / "kg-train.json").is_file() else None)
     if spec["kernel"] != kernel:
         raise SystemExit(f"{folder} pushes {spec['kernel']}, not {kernel}")
@@ -2362,7 +2362,7 @@ def repush(root: str | Path | None, kernel: str, kdir: str | Path | None = None,
     if not yes:
         print(f"would run: kaggle kernels delete {kernel} -y   ({lost}; every version and output of the kernel on "
               f"Kaggle goes)\n  then push {folder.as_posix()} again (cap {float(hours):g}h).\nDeleting is "
-              f"irreversible: ask the user, then run `python -m kgkit gpu repush {kernel}"
+              f"irreversible: ask the user, then run `kgkit gpu repush {kernel}"
               + ("" if kdir is None else f" {folder.as_posix()}") + " --yes`.")
         raise SystemExit(2)
     r = kaggle_for_kernel(kernel, ["kernels", "delete", kernel, "-y"], timeout=300)
@@ -2540,7 +2540,7 @@ def stop_lines(kernel: str, run: dict, status: str, ran_s: float | None, files: 
         names = (", ".join(files[:8]) + (f" and {len(files) - 8} more" if len(files) > 8 else "")
                  + (" (list cut off)" if more else ""))
         out.append(f"files it saved before the stop, still downloadable: {names}. Get them with {get} or "
-                   f"`python -m kgkit gpu collect {kernel}`"
+                   f"`kgkit gpu collect {kernel}`"
                    + ("." if built else f" (into {kernel_output_dir(kernel)}/, with the hours it used)."))
     else:
         out.append("it saved no files to /kaggle/working before the stop, so nothing is downloadable.")
@@ -2961,8 +2961,8 @@ def _collect_without_report(root: Path, kernel: str, out: Path, status: str | No
     if status == "error" and entries:
         lines += ["  last log lines:"] + ["    " + l for l in log_tail(entries, 15)]
     lines.append("  nothing went into the ledger: no kg-train.json says which experiment a file belongs to. OOF "
-                 f"predictions: `python -m kgkit ledger import <name> {where}/<oof>.npy --test {where}/<test>.npy`; "
-                 "a score only: `python -m kgkit ledger add <name> <cv> <notes>`.")
+                 f"predictions: `kgkit ledger import <name> {where}/<oof>.npy --test {where}/<test>.npy`; "
+                 "a score only: `kgkit ledger add <name> <cv> <notes>`.")
     summary = "\n".join(lines)
     print(summary)
     return {"report": None, "imported": [], "status": status, "files": files, "dir": where, "summary": summary}
@@ -2983,7 +2983,7 @@ def collect(root: str | Path | None, kernel: str, from_dir: str | Path | None = 
         lrun = latest_run(root, kernel)
         kstatus = LR.status(lrun)
         if kstatus in ("running", "unknown"):
-            raise SystemExit(f"{kernel} is {kstatus}" + (f": `python -m kgkit gpu wait {kernel} --collect` collects "
+            raise SystemExit(f"{kernel} is {kstatus}" + (f": `kgkit gpu wait {kernel} --collect` collects "
                                                          "when it ends." if kstatus == "running" else
                                                          " (no local run of it in the run log)"))
         from_dir = lrun["out"]
@@ -2991,7 +2991,7 @@ def collect(root: str | Path | None, kernel: str, from_dir: str | Path | None = 
         kstatus = _status_of(kernel)
         if kstatus in ("queued", "running"):
             raise SystemExit(f"{kernel} is still {kstatus}: what it has output so far is an earlier version's, or "
-                             f"partial. `python -m kgkit gpu wait {kernel} --collect` collects when it ends.")
+                             f"partial. `kgkit gpu wait {kernel} --collect` collects when it ends.")
         out = root / S.STATE_DIR / "remote" / kslug
         if out.exists():
             shutil.rmtree(out)
@@ -3210,7 +3210,7 @@ def accounts_report(root: str | Path | None = None, refresh: bool = True) -> str
     root = _root(root)
     if not registry():
         return (f"No accounts registered ({accounts_file().name} not found in ~/.kaggle): register them in the Kaggle "
-                "pane (/kaggle-monitor accounts). `python -m kgkit gpu quota` shows the active account.")
+                "pane (/kaggle-monitor accounts). `kgkit gpu quota` shows the active account.")
     if refresh:
         refresh_runs(root)  # each account's runs, asked with its own token
     accs = fetch_account_quotas(root) if refresh else cached_account_quotas(root)
@@ -3296,7 +3296,7 @@ def regime_lines(root: str | Path, hours: float, days: float, others: dict[str, 
         lines.append(f"Not counted: {len(others)} other registered account(s) ({shown}, from "
                      "~/.kaggle/kg_accounts.json), quota never read. "
                      f"With them it is ~{low:.0f}-{high:.0f} GPU-hours (their future weeks, plus this week's if "
-                     "unused): `python -m kgkit gpu quota --all` reads every account's quota before planning." +
+                     "unused): `kgkit gpu quota --all` reads every account's quota before planning." +
                      (f" With them the regime is {bound(low)}." if bound(low) == bound(high) != reg else
                       f" The regime depends on them: {bound(low)} at ~{low:.0f} h, {bound(high)} at ~{high:.0f} h."
                       if bound(low) != bound(high) else ""))

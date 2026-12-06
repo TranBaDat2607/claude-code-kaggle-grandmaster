@@ -10,7 +10,7 @@ Copy to src/, edit CONFIG and add_features(), then:
     python src/train_gbdt.py --model linear --name lin_v1   # diverse baselines on the same folds:
     python src/train_gbdt.py --model mlp --name mlp_v1      #   linear | knn | svm | mlp
     python src/train_gbdt.py --model xgb --device cuda      # GPU XGBoost / CatBoost / LightGBM (or KG_DEVICE=cuda)
-    python -m kgkit bench --run "python src/train_gbdt.py --smoke" --run "python src/train_gbdt.py --smoke --device cuda"
+    kgkit bench --run "python src/train_gbdt.py --smoke" --run "python src/train_gbdt.py --smoke --device cuda"
     python src/train_gbdt.py --name lr08 --params '{"learning_rate": 0.08}' --parent 0007   # lineage in the ledger
     python src/train_gbdt.py --no-refit              # quick screens: keep the model fitted on 90% of each fold
     KG_SCREEN=s30 python src/train_gbdt.py --name v2 --parent 0007   # a screen: its rows and folds, no submission
@@ -55,7 +55,7 @@ import numpy as np
 import pandas as pd
 
 try:
-    import kgkit  # noqa: F401  (a copy in third_party/: `python -m kgkit vendor third_party/`)
+    import kgkit  # noqa: F401  (a copy in third_party/: `kgkit vendor third_party/`)
 except ImportError:  # <workspace>/third_party/kgkit, else the plugin's (KGKIT_HOME, set by its session hook)
     _tp = Path(__file__).resolve().parents[1] / "third_party"
     sys.path.insert(0, str(_tp) if (_tp / "kgkit").is_dir() else os.environ.get("KGKIT_HOME", ""))
@@ -110,7 +110,7 @@ CONFIG = dict(
 
 DEFAULTS = {
     # n_jobs=-1 uses every hardware thread. LightGBM is often faster with one thread per physical core
-    # (os.cpu_count() // 2 on hyper-threaded CPUs): compare with `python -m kgkit bench`.
+    # (os.cpu_count() // 2 on hyper-threaded CPUs): compare with `kgkit bench`.
     "lgbm": dict(learning_rate=0.03, n_estimators=20000, num_leaves=63, min_child_samples=40, subsample=0.8,
                  subsample_freq=1, colsample_bytree=0.6, reg_alpha=0.1, reg_lambda=1.0, verbose=-1, n_jobs=-1),
     "xgb": dict(learning_rate=0.03, n_estimators=20000, max_depth=6, min_child_weight=5, subsample=0.8,
@@ -377,7 +377,7 @@ def main():
     target = cfg["target"] or (st.target if st else None)
     metric = M.get(cfg["metric"] or (st.metric if st else "auc"))
     if not target:
-        raise SystemExit("set CONFIG['target'] or run `python -m kgkit init` with --target")
+        raise SystemExit("set CONFIG['target'] or run `kgkit init` with --target")
 
     t0 = time.time()
     train, test = pd.read_csv(cfg["train"]), pd.read_csv(cfg["test"])

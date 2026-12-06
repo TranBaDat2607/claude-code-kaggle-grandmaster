@@ -12,7 +12,7 @@ In-process, as the templates' ``--bench`` does::
 ``data`` runs the loader alone, ``compute`` the training step on batches already on the device, ``full`` the real
 loop. Each step function runs one batch and returns how many samples it processed.
 
-Out-of-process, for any command: ``python -m kgkit bench --run "<cmd>" [--run "<cmd>" ...]`` prints the wall time,
+Out-of-process, for any command: ``kgkit bench --run "<cmd>" [--run "<cmd>" ...]`` prints the wall time,
 GPU utilisation and memory sampled with nvidia-smi, a verdict, and the speed-up of each run against the first.
 
 Both append to ``reports/bench.jsonl`` (in the competition workspace, else the current folder) and print the speed-up

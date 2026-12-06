@@ -1,7 +1,7 @@
 """Static checks for slow patterns in training and inference scripts, and the compute defaults per domain.
 
 Standard library only: the PostToolUse hook imports it when Claude writes model code in a workspace, and
-``python -m kgkit speedcheck <file>`` runs the same checks on demand.
+``kgkit speedcheck <file>`` runs the same checks on demand.
 
 High precision over recall: each check fires only on a clear pattern that the compute-efficiency skill says to
 change. ``warn`` findings cost real time on Kaggle hardware; ``info`` findings are options worth knowing.

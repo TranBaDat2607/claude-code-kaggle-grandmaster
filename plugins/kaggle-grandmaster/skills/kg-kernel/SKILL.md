@@ -18,8 +18,7 @@ disable-model-invocation: true
 # /kg-kernel
 
 Run kgkit with the Bash tool as `kgkit <command>`: the plugin puts it on PATH, also on Windows (Git Bash),
-and this command pre-approves the kgkit calls it makes. Older text that says `python -m kgkit` means the same
-command. Submitting, pushing or publishing still asks.
+and this command pre-approves the kgkit calls it makes. Submitting, pushing or publishing still asks.
 
 Target: `$ARGUMENTS` (default: the best blend/experiment in the ledger).
 

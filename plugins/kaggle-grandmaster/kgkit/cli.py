@@ -1,4 +1,4 @@
-"""Command line interface: ``python -m kgkit <command>``.
+"""Command line interface: ``kgkit <command>``.
 
 Commands
   init        create a competition workspace (.kaggle-gm/, folders, CLAUDE.md)
@@ -187,9 +187,9 @@ def _metric_choice(name: str) -> tuple[str, bool | None]:
         close = M.suggest(name)
         print(f"note: metric {name!r} is not in kgkit's registry"
               + (f" - did you mean {' or '.join(close)}?" if close else "")
-              + " (`python -m kgkit metrics` lists names and aliases). Commands that score predictions (`ledger add "
+              + " (`kgkit metrics` lists names and aliases). Commands that score predictions (`ledger add "
                 "--pred`, `ledger compare`/`noise` with --truth, `blend`, `score`) need a registered name: "
-                "`python -m kgkit config metric=<name>`. For a metric kgkit lacks, score with the project's own code "
+                "`kgkit config metric=<name>`. For a metric kgkit lacks, score with the project's own code "
                 "and log the number: `ledger add <name> <cv>`.")
         return name, None
     if m.name != M._key(name):
@@ -250,7 +250,7 @@ def cmd_init(a):
     if not cm.exists() and tmpl is None:
         print(f"note: CLAUDE.md not written: there is no templates/ beside this kgkit ({PLUGIN_ROOT / 'kgkit'}, a copy "
               "made by `kgkit vendor`?) and KGKIT_HOME is not the plugin's folder. Run this init again with --force "
-              "and the plugin's kgkit: `PYTHONPATH=\"$KGKIT_HOME\" python -m kgkit init ...`")
+              "and the plugin's kgkit: `kgkit init ...`")
     elif not cm.exists():
         text = tmpl.read_text(encoding="utf-8")
         for k, v in {"{{SLUG}}": st.slug, "{{METRIC}}": st.metric or "TBD",
@@ -307,7 +307,7 @@ def cmd_adopt(a):
         if text is None:
             print(f"could not fetch the submission history ({err or 'kaggle CLI failed'}); "
                   f"retry with `kaggle competitions submissions {slug} --format json > subs.json` and "
-                  f"`python -m kgkit adopt {slug} --submissions-file subs.json`")
+                  f"`kgkit adopt {slug} --submissions-file subs.json`")
     if text is not None:
         try:
             recs = A.parse_submissions(text, slug)
@@ -403,7 +403,7 @@ def cmd_config(a):
         if not sep or k not in fields:
             raise SystemExit(f"expected KEY=VALUE with KEY one of {', '.join(fields)}; got {kv!r}")
         if k == "final_picks_confirmed":
-            raise SystemExit("final_picks_confirmed is set by `python -m kgkit final`, which reads Kaggle's selection; "
+            raise SystemExit("final_picks_confirmed is set by `kgkit final`, which reads Kaggle's selection; "
                              "it cannot be set by hand")
         cur = getattr(st, k)
         if v.strip().lower() in ("", "none", "null"):
@@ -435,7 +435,7 @@ def cmd_config(a):
                 st.final_picks_confirmed = ""
             if val and not st.final_picks_confirmed:
                 print("note: intended picks only; `kgkit status` and the session brief keep warning until "
-                      "`python -m kgkit final` reads them back from Kaggle")
+                      "`kgkit final` reads them back from Kaggle")
     st.save(root)
 
 
@@ -639,8 +639,8 @@ def cmd_final(a):
             print(blocked)
     print()
     if ended or after:
-        print("next: `python -m kgkit ledger sync-lb` attaches the public and private scores to the ledger, then "
-              "`python -m kgkit ledger predictiveness` measures which signal predicted the private leaderboard")
+        print("next: `kgkit ledger sync-lb` attaches the public and private scores to the ledger, then "
+              "`kgkit ledger predictiveness` measures which signal predicted the private leaderboard")
         return
     print("\n".join(FN.steps(st)))
 
@@ -923,7 +923,7 @@ def cmd_status(a):
 
     st = S.load(a.dir)
     if st is None:
-        print("not inside a kaggle-grandmaster workspace (no .kaggle-gm/competition.json). Run: python -m kgkit init <slug>")
+        print("not inside a kaggle-grandmaster workspace (no .kaggle-gm/competition.json). Run: kgkit init <slug>")
         return
     root = S.find_root(a.dir)
     led = Ledger(root)
@@ -950,7 +950,7 @@ def cmd_status(a):
         elif added:
             print(f"added {added} submission(s) from Kaggle's list that the local log was missing")
     print(S.submissions_line(root, st))
-    print(G.quota_line(root) or "Kaggle GPU quota: not fetched yet (`python -m kgkit gpu quota` caches it)")
+    print(G.quota_line(root) or "Kaggle GPU quota: not fetched yet (`kgkit gpu quota` caches it)")
     if G.cpu_torch_line():
         print(G.cpu_torch_line())
     from . import permissions as PM
@@ -1730,7 +1730,7 @@ def _ledger_sync_lb(led, a) -> None:
             print(f"  {str(r.get('date') or '')[:16].replace('T', ' '):16s}  {_pair(r)}  {text}")
         if len(loose) > 15:
             print(f"  ... and {len(loose) - 15} more")
-        print("  attach one by hand: `python -m kgkit ledger lb <id> <public> [<private>]`. A description that starts "
+        print("  attach one by hand: `kgkit ledger lb <id> <public> [<private>]`. A description that starts "
               "with the ledger id links a submission by itself.")
     if a.dry_run:
         print("dry run: nothing written")
@@ -1747,7 +1747,7 @@ def _ledger_sync_lb(led, a) -> None:
     if agreement:
         print(agreement)
     if private:
-        print("next: python -m kgkit ledger predictiveness   (which signal predicted the private leaderboard)")
+        print("next: kgkit ledger predictiveness   (which signal predicted the private leaderboard)")
 
 
 def _vault_pred_arg(a) -> dict:
@@ -3111,7 +3111,7 @@ def cmd_kernels(a):
         print(SF.wrap(K.format_top(rows, scores=not a.no_score), "kaggle-cli", competition=slug, view="top kernels"))
         if not a.no_score:
             print(K.TOP_LEGEND + (f"\npublic scores unknown: {err}" if err else ""))
-        print(f"\nnext: python -m kgkit kernels pull <ref>{_competition_flag(st, slug)}   (review + local script "
+        print(f"\nnext: kgkit kernels pull <ref>{_competition_flag(st, slug)}   (review + local script "
               "under ref/)")
     elif a.action == "lineage":
         if not slug:
@@ -3166,7 +3166,7 @@ def cmd_kernels(a):
         if not a.download:
             gb = max(1, math.ceil(known / K.GB * 1.05))
             print(f"\nto download: {len(miss)} input(s), {total}, into data/ext/. Ask the user before downloading "
-                  f"(name the size), then:\n  python -m kgkit kernels inputs {a.ref} --download --max-gb {gb}"
+                  f"(name the size), then:\n  kgkit kernels inputs {a.ref} --download --max-gb {gb}"
                   + ("\n  (--max-gb also stops the inputs of unknown size once it is spent)" if unknown else ""))
             return
         if a.max_gb is None:
@@ -3190,7 +3190,7 @@ def cmd_kernels(a):
         gib = st.greater_is_better if st and slug and st.slug == slug else None
         print(SF.UNTRUSTED_NOTE)
         print(SF.wrap(K.format_versions(res, gib), "kaggle-web", ref=a.ref, view="versions"))
-        print(f"\npull one: python -m kgkit kernels pull {a.ref} --version N   (or --best: the best public score)")
+        print(f"\npull one: kgkit kernels pull {a.ref} --version N   (or --best: the best public score)")
     elif a.action in ("pull", "review"):
         if not a.ref:
             raise SystemExit(f"usage: kernels {a.action} <owner/slug>")
@@ -3315,7 +3315,7 @@ def cmd_discussions(a):
         home = _topic_listed_for(root, tid)
         home = home if home and home != slug else None
         url = f"https://www.kaggle.com/competitions/{home or slug}/discussion/{tid}"
-        where = (f" topic {tid} was listed for {home}: python -m kgkit discussions read {tid} --competition {home}"
+        where = (f" topic {tid} was listed for {home}: kgkit discussions read {tid} --competition {home}"
                  if home else f" If topic {tid} is from another competition, pass --competition <its slug>."
                  if not a.competition else "")
         msgs, src = [], "meta-kaggle"
@@ -3387,9 +3387,9 @@ def cmd_discussions(a):
             print(SF.wrap(D.format_writeups(shown, by), "kaggle-web", competition=slug, view="writeups"))
             print(f"\n{len(rows)} write-up(s) on the Writeups tab, ranked by the {by} leaderboard"
                   + (" (the competition is still running: final ranks can change)" if by == "public" else "")
-                  + f".\nread one: python -m kgkit discussions writeup <rank>{_competition_flag(st, slug)}   "
+                  + f".\nread one: kgkit discussions writeup <rank>{_competition_flag(st, slug)}   "
                   f"(--save keeps it under .kaggle-gm/cache/writeups/)\nolder write-ups posted only as forum "
-                  f"threads: python -m kgkit discussions solutions --source live{_competition_flag(st, slug)}")
+                  f"threads: kgkit discussions solutions --source live{_competition_flag(st, slug)}")
             return
         print(f"Writeups tab: {'no write-ups' if not err else 'unavailable (' + err + ')'}; "
               "searching forum titles instead")
@@ -3413,7 +3413,7 @@ def cmd_discussions(a):
     print(SF.wrap(D.format_table(out), src, competition=slug, view=a.action))
     if "Id" in out:
         _remember_topics(root, slug, out["Id"].tolist())
-    print(f"\nread one: python -m kgkit discussions read <id>{_competition_flag(st, slug)}   (or WebFetch its URL: "
+    print(f"\nread one: kgkit discussions read <id>{_competition_flag(st, slug)}   (or WebFetch its URL: "
           f"https://www.kaggle.com/competitions/{slug}/discussion/<id>)")
 
 
@@ -3438,7 +3438,7 @@ def cmd_pages(a):
         print(SF.UNTRUSTED_NOTE)
         print(SF.wrap(", ".join(f"{p['name']} ({len(p['text'])} chars)" for p in pages), "kaggle-cli",
                       competition=slug, view="page names"))
-        print(f"\nread one: python -m kgkit pages <name>{_competition_flag(st, slug)}   (all: --save reports/pages)")
+        print(f"\nread one: kgkit pages <name>{_competition_flag(st, slug)}   (all: --save reports/pages)")
         return
     page = P.pick(pages, a.page)
     if page is None:
@@ -3487,7 +3487,7 @@ def cmd_vendor(a):
     src, dest = PLUGIN_ROOT / "kgkit", Path(a.dest) / "kgkit"
     if dest.resolve() == src or dest.resolve() in src.parents:  # dest is removed before copying: it holds the source
         raise SystemExit(f"{dest} is the kgkit running this command ({__version__}): nothing to copy. A copy is "
-                         f"refreshed from the plugin's kgkit: `PYTHONPATH=\"$KGKIT_HOME\" python -m kgkit vendor {a.dest}`")
+                         f"refreshed from the plugin's kgkit: `kgkit vendor {a.dest}`")
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(src, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
@@ -3556,11 +3556,11 @@ def cmd_gpu(a):
         if G.source_problem(kdir):
             print("next: make room as the WARNING above says and build again (`gpu push` refuses this script)")
         else:
-            print(f"next: smoke-test the command locally, then  python -m kgkit gpu push {kdir.as_posix()}")
+            print(f"next: smoke-test the command locally, then  kgkit gpu push {kdir.as_posix()}")
     elif a.gpu_cmd == "push" and a.backend == "local":
         rec = G.push_local(None, a.dir, hours=a.hours, force=a.force)
         print(f"started {rec['kernel']} v{rec['version']} on this machine (pid {rec['pid']}, cap {rec['hours']:g}h, "
-              f"log {rec['dir']}/session.log). Next: python -m kgkit gpu wait {rec['kernel']} --collect  (run it in "
+              f"log {rec['dir']}/session.log). Next: kgkit gpu wait {rec['kernel']} --collect  (run it in "
               "the background)")
     elif a.gpu_cmd == "push":
         if a.backlog is not None:
@@ -3578,7 +3578,7 @@ def cmd_gpu(a):
         built = rec.get("jobs") != ["notebook"]
         print(f"pushed {rec['kernel']} v{rec['version']} ({rec['accelerator']}, cap {rec['hours']}h). "
               + ("It runs without some of its inputs: see the WARNING above." if rec.get("dropped_sources") else
-                 f"Next: python -m kgkit gpu wait {rec['kernel']}  (run it in the background), then gpu collect"
+                 f"Next: kgkit gpu wait {rec['kernel']}  (run it in the background), then gpu collect"
                  + ("" if built else f" (its files go to {G.kernel_output_dir(rec['kernel'])}/)")))
     elif a.gpu_cmd == "status":
         root = G._root(None)
@@ -3611,7 +3611,7 @@ def cmd_gpu(a):
     elif a.gpu_cmd == "repush":
         rec = G.repush(None, a.kernel, a.dir, yes=a.yes)
         print(f"pushed {rec['kernel']} v{rec['version']} ({rec['accelerator']}, cap {rec['hours']}h). "
-              f"Next: python -m kgkit gpu wait {rec['kernel']}  (run it in the background)")
+              f"Next: kgkit gpu wait {rec['kernel']}  (run it in the background)")
     elif a.gpu_cmd == "release":
         root = G._root(None)
         n = G.release(root, a.kernel)

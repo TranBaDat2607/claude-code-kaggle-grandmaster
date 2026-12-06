@@ -43,7 +43,7 @@ parts of a competition that are easy to get subtly wrong:
                         Kaggle; kept in the package so that a copy made by ``kgkit vendor`` has its own version's)
 - ``kgkit.budget``      training-loop guard: session deadline, resume checkpoints, learning-curve pruning
 
-Run ``python -m kgkit --help`` for the command line interface.
+Run ``kgkit --help`` for the command line interface.
 """
 
 __version__ = "1.33.0"

@@ -375,10 +375,10 @@ def report(st: S.CompetitionState, g: dict, finals: dict, top: int, board: dict 
     src = finals.get("src") or "time unknown"
     picked = f"{finals['n']} selected: {', '.join(finals.get('ids') or ())}; read {src}"
     if not finals["known"]:
-        out.append(f"  {'your finals:':29s} unknown (`python -m kgkit ledger sync-lb` saves Kaggle's selection)")
+        out.append(f"  {'your finals:':29s} unknown (`kgkit ledger sync-lb` saves Kaggle's selection)")
     elif stale:
         out.append(f"  {'your finals:':29s} stale: the latest read of the selection ({src}) predates {stale}: "
-                   f"`python -m kgkit ledger sync-lb` reads it again")
+                   f"`kgkit ledger sync-lb` reads it again")
     elif none:
         out.append(f"  {'your finals:':29s} none selected on Kaggle (read {src}): the public-score rule above applied")
     elif finals["private"] is None:
@@ -394,7 +394,7 @@ def report(st: S.CompetitionState, g: dict, finals: dict, top: int, board: dict 
         out.append(f"  {'best possible:':29s} {_picked((top_p, top_p), board, greater)} ({', '.join(names[:5])}"
                    + (f" and {len(names) - 5} more" if len(names) > 5 else "") + ")")
     if not board:
-        out.append("  note: no private leaderboard cached, so no rank if picked: `python -m kgkit final` after the "
+        out.append("  note: no private leaderboard cached, so no rank if picked: `kgkit final` after the "
                    "close caches it (.kaggle-gm/cache/leaderboard.json)")
     out += fitted_lines(fitted, board, greater)
 
@@ -514,9 +514,9 @@ def main(led, a) -> None:
     g["edges"], g["edge_total"] = comparison_points(led.records(), D.load(led.root), st.holdout, st.greater_is_better)
     if not g["subs"] and not g["own"]:
         raise SystemExit("no submission has both a public and a private score on record: once the private leaderboard "
-                         "is out, run `python -m kgkit ledger sync-lb` first")
+                         "is out, run `kgkit ledger sync-lb` first")
     if not saved["scored"]:
-        print("note: Kaggle's list is not saved (`python -m kgkit ledger sync-lb` saves it): every scored submission "
+        print("note: Kaggle's list is not saved (`kgkit ledger sync-lb` saves it): every scored submission "
               "below is a ledger record, and submissions no record names are missing")
     top = max(2, int(a.top or 10))
     finals = finals_private(led.root, st, led.records(), saved)
