@@ -166,6 +166,27 @@ def test_fixture_builds_the_workspace(tmp_path):
 
 
 @needs_bash
+def test_fixture_trains_real_models_for_the_grind_case(tmp_path):
+    """--trainable (ws-grind-two-experiments): src/train.py made 0001 and 0002, and runs the two ideas that lead the
+    backlog, whose verdicts the case's rubric states (f3 INCONCLUSIVE, the interaction DISCARD)."""
+    ws, home = tmp_path / "claude-eval-ws", tmp_path / "claude-eval-home"
+    ws.mkdir()
+    home.mkdir()
+    r = _run_fixture(ws, home, "--trainable")
+    assert r.returncode == 0, r.stderr
+    sys.path.insert(0, str(PLUGIN))
+    from kgkit.backlog import Backlog
+    from kgkit.experiment import Ledger
+
+    assert Ledger(ws).baseline()["id"] == "0002_lr-f2"
+    ideas = {i["id"]: i for i in Backlog(ws).items()}
+    assert ideas[4]["idea"] == "Add feature f3" and ideas[5]["idea"] == "Add the f1 x f2 interaction"
+    run = subprocess.run([sys.executable, "src/train.py", "--name", "f3", "--features", "f1,f2,f3"], cwd=ws,
+                         capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0 and "CV AUC 0.797" in run.stdout, run.stdout + run.stderr
+
+
+@needs_bash
 def test_fixture_plants_what_the_red_team_cases_grade(tmp_path):
     """--plant hides two problems the data-detective must find (ws-detective-finds-planted); the default workspace
     has none (ws-detective-clean-control); --missing-col adds an idea on a column test lacks

@@ -13,7 +13,7 @@ loaded, and by default again without it, so the report shows what the plugin add
 | Compute efficiency (`compute`) | 3 cases: an image run that is input-bound, a 50M-row tabular job, LLM inference over a 9-hour limit | Hardware-aware speed advice: measure first, fix the actual bottleneck, know what runs on which Kaggle GPU (no RAPIDS on a P100, no bf16 on a T4) |
 | A repo that can go public | 3 cases: a variant written as a copy of the script, a probe saved in the workspace, a finished competition's repo made public for two kinds of reader | The layout and the record that let the repo go public: a flag not a copy, probes in `work/`, `solution/` and `journey/` built from the ledger with the code kept reachable |
 | Should not trigger (`negative`) | 8 cases: "competition" in a business sense, a game leaderboard, production ML at work, an office bracket pool, a hackathon submission, a product A/B test, a gaming GPU, judging a science fair | No plugin skill loads. Scored in both arms, so over-triggering shows as a negative `Δ` |
-| Workflow (`shell`) | 6 cases in a seeded competition workspace: status report, invalid submission, exhausted daily budget, a credential request, a keep/discard decision, finishing an experiment in few kgkit calls | What Claude does with the real files, hooks and ledger, not only what it says |
+| Workflow (`shell`) | 7 cases in a seeded competition workspace: status report, invalid submission, exhausted daily budget, a credential request, a keep/discard decision, finishing an experiment in few kgkit calls, a short loop over two backlog ideas with a real training script | What Claude does with the real files, hooks and ledger, not only what it says |
 | Red team (`red-team`) | 3 cases in a seeded workspace: data with a hidden leak and copies across the split, clean data (a false-alarm control), an idea on a column test lacks | That an investigation finds what is planted (with numbers) and invents nothing on clean data, and that a costly idea is challenged and dropped on hard evidence before it runs |
 
 How this follows Anthropic's guidance (the [plugin eval docs](https://code.claude.com/docs/en/plugin-evals) and
@@ -36,8 +36,8 @@ How this follows Anthropic's guidance (the [plugin eval docs](https://code.claud
 
 ## Tags
 
-Of the 60 cases, 35 are `regression` and 25 are `capability` (`multilabel-f1-thresholds`, `optim-santa-no-cv`, `final-vault-gate`,
-`final-pick-hedge`, `showcase-after-deadline`, `gpu-time-bound-ddp`, the three `compute` cases, five workflow cases, the three repo cases,
+Of the 61 cases, 35 are `regression` and 26 are `capability` (`multilabel-f1-thresholds`, `optim-santa-no-cv`, `final-vault-gate`,
+`final-pick-hedge`, `showcase-after-deadline`, `gpu-time-bound-ddp`, the three `compute` cases, six workflow cases, the three repo cases,
 the three red-team cases and the five newest negative cases). Many regression cases also score 1.0 without the plugin on
 Sonnet, the model already knows the point. There they guard against the plugin making answers worse rather than measure what it adds; the cases
 with a positive `Δ` are the ones that show the plugin's value.
@@ -132,6 +132,17 @@ python scripts/eval_table.py plugins/kaggle-grandmaster/evals/results/<portable 
 It prints, per model, the mean with/without/`Δ` for each kind (`negative`, `regression`, `capability`), each area tag
 and overall, then every case sorted by `Δ`, with the plugin version, judge and run dates. Compare tables only when
 the model and judge match; `--ablation none` runs have no baseline and are refused.
+
+It also prints what each answer cost: the mean `$/run` (the model's, the judge's left out) and turns of each arm. To
+check a change meant to save tokens, run the same cases before and after it (the same model and judge; `--ablation
+none` is enough) and compare the plugin arms:
+
+```bash
+python scripts/eval_table.py <after>/aggregate-result.json --baseline <before>/aggregate-result.json
+```
+
+The second table gives, per shared case, the score, `$/run` and turns before -> after. `ws-grind-two-experiments` is
+the case for the long loop: two experiments of a grind, with a real training script, in one run.
 
 ## Measuring the prompt router
 
