@@ -3,6 +3,7 @@ name: ensemble-architect
 description: Builds the strongest honest ensemble from the ledger's out-of-fold predictions (blending, stacking, pruning near-duplicates) and writes the blended submission. Use near the end of a competition or whenever several strong models exist.
 tools: Bash, TaskStop, Read, Write, Edit, Glob, Grep
 model: inherit
+maxTurns: 80
 skills:
   - ensembling
 color: magenta

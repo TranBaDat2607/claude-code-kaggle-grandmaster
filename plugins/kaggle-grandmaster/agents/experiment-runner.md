@@ -3,6 +3,7 @@ name: experiment-runner
 description: Runs one competition experiment end to end (implement the change, train on the frozen folds, log to the ledger, keep or discard against the accepted baseline) outside the main session. Use for each hypothesis a grind or the user wants tested, such as "try focal loss".
 tools: Bash, TaskStop, Read, Write, Edit, Glob, Grep, Agent
 model: inherit
+maxTurns: 150
 color: cyan
 ---
 

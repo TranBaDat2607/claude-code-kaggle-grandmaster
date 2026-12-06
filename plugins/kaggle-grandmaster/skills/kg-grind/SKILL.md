@@ -85,7 +85,9 @@ Ask everything the budget needs in one message, before the first experiment: whe
    highest (`kgkit ledger tracks`) and fewer to a plateaued one; when it says the ensemble is behind, re-blend
    first (the `kgkit blend` call it prints), a cheap experiment. When it starts a new direction (a model family, new data, ensembling), name the phase
    first: `kgkit ledger phase "<name>"`. Batch independent cheap experiments in parallel when hardware allows
-   (e.g. two GPUs → two `experiment-runner` agents). Without a local GPU, run GPU experiments
+   (e.g. two GPUs → two `experiment-runner` agents), but never two code changes at once in one working tree: they
+   edit the same script, and a record's code snapshot would catch the other's half-done change. Implement and
+   smoke-test the changes one after the other and commit, then start the runners on the committed flags. Without a local GPU, run GPU experiments
    through `/kg-gpu` (1-fold screens, two per Kaggle session, with pruning). Pushing spends the
    user's weekly quota, so it needs their authorisation for this loop.
    **Challenge** the picked idea when it owes one (`kgkit challenge tier <n>`; `backlog set --status running`

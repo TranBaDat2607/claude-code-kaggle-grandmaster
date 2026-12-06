@@ -3,6 +3,8 @@ name: solution-researcher
 description: Mines the winning solutions of similar past Kaggle competitions and returns a digest of the techniques that won, with expected impact and cost. Use when planning an approach, when stuck, or to study top solutions after a competition.
 tools: WebSearch, WebFetch, Read, Write, Glob, Grep
 model: sonnet
+maxTurns: 60
+effort: medium
 omitClaudeMd: true
 skills:
   - competition-recon

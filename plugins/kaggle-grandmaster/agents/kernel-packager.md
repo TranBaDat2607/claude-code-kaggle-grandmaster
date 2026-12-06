@@ -3,6 +3,8 @@ name: kernel-packager
 description: Packages a solution for a Kaggle code competition (offline inference notebook, weights and wheels as datasets, runtime estimate, push) and follows the run. Use when preparing or debugging a code-competition submission.
 tools: Bash, TaskStop, Read, Write, Edit, Glob, Grep
 model: sonnet
+maxTurns: 80
+effort: medium
 skills:
   - code-competitions
 color: pink

@@ -3,6 +3,7 @@ name: feature-engineer
 description: Designs, implements and ablates feature families for tabular and time-series competitions, including brute-force feature search on the frozen folds. Use when the user wants new features or a feature selection pass.
 tools: Bash, TaskStop, Read, Write, Edit, Glob, Grep
 model: inherit
+maxTurns: 120
 skills:
   - tabular-mastery
 color: green
