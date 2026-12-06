@@ -203,6 +203,54 @@ def _ended_ws(root, days=-2, **state):
     return led
 
 
+def _scored(desc: str, score: float, ago: dt.timedelta) -> dict:
+    when = (dt.datetime.now(dt.timezone.utc) - ago).replace(tzinfo=None)  # the SDK's dates: naive UTC
+    return {"date": when.isoformat(), "description": desc, "file": "a.csv", "public_score": score,
+            "private_score": None, "digits": 4, "status": "COMPLETE"}
+
+
+def _reads(monkeypatch, *reads):
+    import time
+
+    it = iter(reads)
+    monkeypatch.setattr(FN, "live", lambda slug, **k: next(it))
+    sleeps = []  # a clock that only sleeping moves
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    monkeypatch.setattr(time, "monotonic", lambda: float(sum(sleeps)))
+    return sleeps
+
+
+def test_sync_lb_wait_reads_kaggle_in_process_until_the_record_is_scored(tmp_path, monkeypatch, capsys):
+    """#189: one background command instead of a model turn per poll. An older scored submission of the same record
+    (a resubmit) does not end the wait; a failed read is retried."""
+    _ended_ws(tmp_path, days=5)
+    monkeypatch.chdir(tmp_path)
+    old = _scored("0005_a17 first try", 0.9500, dt.timedelta(days=3))
+    new = _scored("0005_a17 resubmit", 0.9612, dt.timedelta(minutes=1))
+    sleeps = _reads(monkeypatch, ({"scored": [old], "selected": []}, None), (None, "timed out"),
+                    ({"scored": [new, old], "selected": []}, None))
+    cli.main(["ledger", "sync-lb", "--wait", "0005"])
+    out = capsys.readouterr().out
+    assert "0005_a17: Kaggle scored its submission." in out and sleeps == [cli.SYNC_WAIT_POLL_S] * 2
+    assert Ledger(tmp_path).get("0005")["lb_public"] == 0.9612 and S.kaggle_list(tmp_path).exists()
+
+
+def test_sync_lb_wait_gives_up_and_writes_nothing(tmp_path, monkeypatch, capsys):
+    _ended_ws(tmp_path, days=5)
+    monkeypatch.chdir(tmp_path)
+    reads = [({"scored": [], "selected": []}, None)] * 3
+    sleeps = _reads(monkeypatch, *reads)
+    with pytest.raises(SystemExit, match=r"0005_a17: no scored submission names it after 2 min; nothing written.*"
+                                         r"kaggle competitions submissions demo"):
+        cli.main(["ledger", "sync-lb", "--wait", "0005", "--max-min", "2"])
+    assert sleeps == [60, 60] and not S.kaggle_list(tmp_path).exists()  # read at 0, 60 and 120 s
+    _reads(monkeypatch, *[(None, "not authenticated")] * 3)  # Kaggle itself fails: said at once, not at the timeout
+    with pytest.raises(SystemExit, match=r"could not ask Kaggle for the submission list \(not authenticated\)"):
+        cli.main(["ledger", "sync-lb", "--wait", "0005", "--max-min", "60"])
+    with pytest.raises(SystemExit, match="--wait: "):
+        cli.main(["ledger", "sync-lb", "--wait", "nope"])
+
+
 def test_final_after_the_deadline_reports_the_outcome_when_nothing_was_selected(tmp_path, monkeypatch, capsys,
                                                                               fake_kaggle):
     _ended_ws(tmp_path)

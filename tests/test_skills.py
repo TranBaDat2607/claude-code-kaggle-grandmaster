@@ -153,6 +153,17 @@ def test_hints_name_the_kgkit_command(path):
     assert not bad, f"{path.relative_to(PLUGIN)}: {bad[:3]}"
 
 
+POLL = re.compile(r"\bpoll\w*\b[^.]{0,40}`kaggle (?:competitions submissions|kernels status)", re.I)
+
+
+@pytest.mark.parametrize("path", [*FILES, *(PLUGIN / "hooks").glob("*.py")], ids=lambda p: f"{p.parent.name}/{p.name}")
+def test_nothing_polls_kaggle_from_the_conversation(path):
+    """#189: each poll is a model request with the whole conversation. `kgkit ledger sync-lb --wait` and
+    `kgkit gpu wait` poll in their own process, in the background."""
+    bad = POLL.findall(re.sub(r"[\"']\n\s*f?[\"']", "", path.read_text(encoding="utf-8")))
+    assert not bad, f"{path.relative_to(PLUGIN)}: {bad[:3]}"
+
+
 def test_bin_kgkit_runs_the_plugins_kgkit_from_anywhere(tmp_path):
     launcher = PLUGIN / "bin" / "kgkit"
     data = launcher.read_bytes()

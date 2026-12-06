@@ -1,6 +1,6 @@
 ---
 name: kg-kernel
-description: "Packages the best solution as an offline Kaggle code-competition kernel, then pushes and polls it. Use when a code competition needs its submission notebook."
+description: "Packages the best solution as an offline Kaggle code-competition kernel, then pushes it and waits for the run. Use when a code competition needs its submission notebook."
 argument-hint: "[experiment-id or blend id]"
 allowed-tools:
   - Read
@@ -10,6 +10,7 @@ allowed-tools:
   - 'Bash(kgkit validate *)'
   - 'Bash(kgkit ledger *)'
   - 'Bash(kgkit status *)'
+  - 'Bash(kgkit gpu wait *)'
   - 'Bash(kaggle kernels status *)'
   - 'PowerShell(kaggle kernels status *)'
 disable-model-invocation: true

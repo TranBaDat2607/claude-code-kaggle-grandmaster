@@ -1667,6 +1667,57 @@ def _pair(row: dict) -> str:
                                                                                 row.get("private_score")))
 
 
+SYNC_WAIT_POLL_S = 60  # sync-lb --wait: one read of Kaggle's list a minute
+SYNC_WAIT_SINCE_S = 1800  # a scored submission this much older than the wait's start is an earlier one
+
+
+def _sync_lb_waited(led, slug: str, a) -> tuple[dict | None, str | None]:
+    """`ledger sync-lb --wait <exp_id>`: read Kaggle's list once a minute, in this process, until a scored submission
+    names the record (one dated from 30 min before the wait on: an older one is an earlier submit of it), then let
+    sync-lb attach everything from that read. Run in the background, it wakes Claude once instead of a poll per minute
+    of the whole conversation (#189). Kaggle lists only successful submissions, so a failed one shows as the
+    timeout."""
+    import datetime as dt
+    import time
+
+    from . import finals as FN
+
+    try:
+        rid = led.get(a.wait)["id"]
+    except KeyError as e:
+        raise SystemExit(f"--wait: {e.args[0] if e.args else a.wait}")
+    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=SYNC_WAIT_SINCE_S)
+    deadline = time.monotonic() + a.max_min * 60
+
+    def when(text) -> dt.datetime:
+        try:
+            d = dt.datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+        except ValueError:
+            return dt.datetime.min.replace(tzinfo=dt.timezone.utc)
+        return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)  # the SDK's dates are UTC
+
+    failures = 0
+    while True:
+        data, error = FN.live(slug)
+        if data is not None:
+            failures = 0
+            subs = FN.link_scores(led.records(), data["scored"])["records"].get(rid, [])
+            if any(when(s.get("date")) >= since for s in subs):
+                print(f"{rid}: Kaggle scored its submission.")
+                return data, None
+        else:
+            failures += 1
+            if failures >= 3:  # three reads in a row failed: Kaggle or the credentials, not a slow scorer
+                return None, error
+        if time.monotonic() + SYNC_WAIT_POLL_S > deadline:
+            if data is None:
+                return None, error
+            raise SystemExit(f"{rid}: no scored submission names it after {a.max_min:g} min; nothing written. It may "
+                             "still be scoring (a code competition reruns the notebook: wait longer with --max-min), "
+                             f"or it failed: `kaggle competitions submissions {slug}` shows its status.")
+        time.sleep(SYNC_WAIT_POLL_S)
+
+
 def _ledger_sync_lb(led, a) -> None:
     """`ledger sync-lb`: one read of Kaggle's submission list. Every scored submission whose description or file name
     names a ledger record (``finals.link_scores``) gives that record its public and private score, the newest one
@@ -1683,7 +1734,7 @@ def _ledger_sync_lb(led, a) -> None:
     st = S.load(led.root)
     if st is None:
         raise SystemExit("not inside a kaggle-grandmaster workspace (no .kaggle-gm/competition.json)")
-    data, error = FN.live(st.slug)
+    data, error = _sync_lb_waited(led, st.slug, a) if getattr(a, "wait", None) else FN.live(st.slug)
     if data is None:
         raise SystemExit(f"could not ask Kaggle for the submission list ({error})")
     rows = data["scored"]
@@ -3848,6 +3899,10 @@ _LEDGER_OPTIONS = [
     ("--ref", dict(help="compare: a record with predictions on the evaluation set, used to calibrate the labels "
                         "simulated for records that have none (default: the pair's, else the baseline)")),
     ("--dry-run", dict(action="store_true", help="sync-lb: show what would change and write nothing")),
+    ("--wait", dict(metavar="EXP_ID", help="sync-lb: first wait, in this process, until Kaggle has scored a "
+                                          "submission naming this record (run it in the background)")),
+    ("--max-min", dict(type=float, default=20, help="sync-lb --wait: give up after this many minutes "
+                                                   "(default 20; longer for a code competition)")),
     ("--top", dict(type=int, default=10, help="predictiveness: k for the k strongest records by public score and "
                                               "by CV (default 10)")),
     ("--save", dict(action="store_true", help="calibration: keep the record for the next competitions")),
@@ -3879,7 +3934,7 @@ _LEDGER_ACTIONS = {
     "lb": ("attach a submission's leaderboard score", [_EXP, ("public_score", None, "public LB score"),
                                                       ("private_score", "?", "private LB score, once known")], "--sub"),
     "sync-lb": ("attach the public and private scores Kaggle lists to every record a submission names (the ledger "
-                "id in its description or file name, or the number its description starts with)", [], "--dry-run"),
+                "id in its description or file name, or the number its description starts with)", [], "--dry-run --wait --max-min"),
     "predictiveness": ("after the deadline: which signal predicted the private leaderboard, over every submission "
                        "and the strongest ones, and what each way of picking the finals scored", [], "--top --plot"),
     "add": ("log an experiment", [("name", None, "experiment name (the id gets a number prefix)"),

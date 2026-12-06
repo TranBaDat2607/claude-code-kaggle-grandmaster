@@ -43,8 +43,9 @@ report, with its task id and output file.
 6. Ask the user before creating/uploading datasets or pushing kernels (outward-facing actions),
    unless they have already authorised it. Then `kaggle datasets create/version`, `kaggle kernels
    push` (`-t` = the measured runtime x 1.3-1.5, not a tight fit: Kaggle kills the session at it, and a run
-   that ends early is charged only the hours it ran), poll `kaggle kernels status` every ~60s, and fetch
-   logs/output on failure. A `cancelled` run near its `-t` was stopped by the cap, and the files it saved
+   that ends early is charged only the hours it ran). Then wait with `kgkit gpu wait <user>/<kernel>` in the
+   background (it polls in its own process and prints only changes), not a status check from the conversation,
+   and fetch logs/output on failure. A `cancelled` run near its `-t` was stopped by the cap, and the files it saved
    are still downloadable (`kaggle kernels output`).
 
 ## Report

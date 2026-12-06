@@ -131,6 +131,7 @@ def test_post_logs_and_budget_ask(plugin_root, ws):
                 "tool_response": {"stdout": "Successfully submitted to Demo"}, "cwd": str(ws)}
         out = hook(plugin_root, "post_tool.py", post)
         assert "ledger lb 0001_lgbm" in out["additionalContext"]
+        assert "Run `kgkit ledger sync-lb --wait 0001_lgbm` in the background" in out["additionalContext"]
     lines = (ws / ".kaggle-gm" / "submissions.jsonl").read_text().splitlines()
     assert len(lines) == 2 and json.loads(lines[0])["exp_id"] == "0001_lgbm"
     out = hook(plugin_root, "pre_tool.py", bash(cmd, ws))
@@ -150,7 +151,9 @@ def test_post_code_submit_success_and_slow_poll(plugin_root, ws):
     cmd = 'kaggle competitions submit demo -k me/infer -v 3 -f submission.csv -m "0002_cnn | CV 0.8"'
     ctx = hook(plugin_root, "post_tool.py", _post(cmd, "4 submissions remaining today.", ws))["additionalContext"]
     assert _sub_log(ws)[-1]["status"] == "submitted"
-    assert "reruns the notebook" in ctx and "1-9h" in ctx and "1-2 minutes" not in ctx
+    assert "reruns the notebook" in ctx and "1-9h" in ctx
+    # #189: one background waiter sized to a rerun, never a poll from the conversation
+    assert "`kgkit ledger sync-lb --wait 0002_cnn --max-min 600` in the background" in ctx and "Poll" not in ctx
     runs = ws / ".kaggle-gm" / "gpu_runs.jsonl"
     runs.write_text(json.dumps({"kernel": "me/infer", "version": 3, "pushed_at": "2026-01-01T00:00:00Z",
                                 "finished_at": "2026-01-01T02:30:00Z", "status": "complete"}) + "\n")
@@ -603,7 +606,7 @@ def test_post_logs_a_python_wrapper_submit_from_its_arguments(plugin_root, ws):
     assert rec["competition"] == "demo" and rec["file"] == "subs/good.csv" and rec["message"] == "0165_stack | CV 0.8"
     assert rec["sha256"] and rec["size"] and rec["exp_id"] == "0165_stack"
     assert "made by submit_wrapper.py" in ctx and "ledger lb 0165_stack" in ctx and "`" + " --format" not in ctx
-    assert "kaggle competitions submissions demo" in ctx
+    assert "`kgkit ledger sync-lb --wait 0165_stack` in the background" in ctx  # #189: no poll of the raw list
 
 
 def test_python_wrapper_names_unpacked_and_keyword_arguments(plugin_root, ws):
@@ -634,11 +637,11 @@ def test_a_wrapper_whose_arguments_cannot_be_read_falls_back_to_the_command_line
                                                   "Successfully submitted", ws))["additionalContext"]
     rec = _sub_log(ws)[-1]
     assert rec["file"] == "subs/good.csv" and rec["sha256"] and rec["exp_id"] == "0009_blend"
-    assert rec["competition"] is None and "kaggle competitions submissions demo" in ctx
+    assert rec["competition"] is None and "sync-lb --wait 0009_blend" in ctx
     (ws / "bad.sh").write_text('kaggle competitions submit "$COMP" -f "$1" -m "$2"\n')  # $COMP: set elsewhere
     ctx = hook(plugin_root, "post_tool.py", _post('bash bad.sh subs/good.csv 0010_x', "Successfully submitted",
                                                   ws))["additionalContext"]
-    assert _sub_log(ws)[-1]["competition"] is None and "kaggle competitions submissions demo" in ctx
+    assert _sub_log(ws)[-1]["competition"] is None and "sync-lb --wait 0010_x" in ctx and "$COMP" not in ctx
 
 
 def test_post_notes_a_reply_it_cannot_attribute(plugin_root, ws):

@@ -30,9 +30,9 @@ Workspace state when this command loaded (`kgkit status -n 15`):
    never saw (a script, the website, a teammate) and says whether the count was "checked against
    Kaggle's list" or is "local log only" (no CLI or login, or `--offline`): trust a local-only count
    no further than that.
-2. If the Kaggle CLI is authenticated: `kaggle competitions submissions <slug> --format json` →
-   the latest scores not yet attached to the ledger. Offer to attach them: `kgkit ledger sync-lb` does
-   it for every submission that names its record; `kgkit ledger lb` does one by hand.
+2. If the Kaggle CLI is authenticated: `kgkit ledger sync-lb --dry-run` lists the scores Kaggle has that the
+   ledger lacks. Offer to attach them: `kgkit ledger sync-lb` does it for every submission that names its
+   record; `kgkit ledger lb` does one by hand.
 3. If the GPU quota is stale or missing and remote runs are planned: `kgkit gpu quota`.
 4. If `status` prints a **Permissions** line, offer `kgkit permissions --write` once (it lists what it adds).
 5. `kgkit backlog list` and CLAUDE.md `## Current state` (`reports/journal.md` for the history). Flag experiments that were run but never

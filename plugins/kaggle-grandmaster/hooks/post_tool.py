@@ -110,18 +110,25 @@ def _failure_hint(low: str, label: str = "") -> str:
             "means the competition rules were not accepted.")
 
 
-def _poll_hint(root, sub: dict, st, slug: str) -> str:
-    poll = f"`kaggle competitions submissions {slug} --format json`"
+def _poll_hint(root, sub: dict, st, exp_id) -> str:
+    """How to get the score: one background command that reads Kaggle's list in its own process and attaches it,
+    so the conversation is woken once instead of polling Kaggle turn by turn (#189)."""
+    wait = f"kgkit ledger sync-lb --wait {exp_id}" if exp_id else ""
     if not (sub.get("kernel") or (st and st.code_competition)):
-        return f"Poll {poll} in ~1-2 minutes"
+        if not wait:
+            return "In a few minutes `kgkit ledger sync-lb --dry-run` shows the scores Kaggle lists"
+        return (f"Run `{wait}` in the background: it reads Kaggle's list once a minute and attaches the score when "
+                "it appears, without polling from the conversation")
     limit = st.runtime_limit_hours if st else None
     cap = f", up to the {limit:g}h runtime limit" if limit else ""
     took = _kernel_runtime_h(root, sub.get("kernel"))
     est = (f"its last run took {took:g}h, so expect about that times the hidden/visible test size ratio{cap}"
            if took is not None else f"often 1-9h{cap}")
+    minutes = int(limit * 60 + 60) if limit else 600
+    how = (f"run `{wait} --max-min {minutes}` in the background (it reads Kaggle's list once a minute)" if wait
+           else "check `kgkit ledger sync-lb --dry-run` every hour or so, not in a tight loop")
     return (f"This is a code submission: Kaggle reruns the notebook on the hidden test before scoring, so grading "
-            f"takes as long as that run ({est}). Poll {poll} in the background every ~30 minutes, not in a tight "
-            f"loop")
+            f"takes as long as that run ({est}): {how}")
 
 
 PUSHED_RE = re.compile(r"version\s+(\d+)\s+successfully pushed(?:[^\n]*?/code/([\w.-]+/[\w.-]+))?", re.IGNORECASE)
@@ -402,15 +409,14 @@ def _log_submission(payload: dict, root: Path, sub: dict, status: str, left: int
 
 
 def _logged_note(root: Path, st, sub: dict, rec: dict, label: str) -> str:
-    slug = sub.get("competition") or (st.slug if st else "<slug>")
     left, exp_id = rec["remaining_today"], rec["exp_id"]
     count = (f"Kaggle reports {left} left today for the team" if left is not None
              else f"{C.submissions_today(root)}/{st.daily_submissions if st else 5} today in the local log, UTC")
     unknown = "" if rec["status"] == "submitted" else ", outcome unknown: Kaggle's reply is not in this output"
     via = f" (made by {Path(sub['script']).name})" if sub.get("script") else ""
-    ctx = (f"kaggle-grandmaster: submission{label}{via} logged{unknown} ({count}). {_poll_hint(root, sub, st, slug)}; "
-           f"when the public score appears, run `kgkit ledger lb {exp_id or '<exp_id>'} <score>` and "
-           f"compare with CV.")
+    ctx = (f"kaggle-grandmaster: submission{label}{via} logged{unknown} ({count}). {_poll_hint(root, sub, st, exp_id)}; "
+           f"a score Kaggle shows elsewhere goes in by hand with `kgkit ledger lb {exp_id or '<exp_id>'} <score>`. "
+           f"Then compare it with CV.")
     if not exp_id:
         ctx += " (No ledger experiment id found in the message/file name — identify which experiment this was.)"
     return ctx
