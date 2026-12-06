@@ -1,7 +1,7 @@
 ---
 name: kg-grind
 description: "Autonomous improvement loop: picks backlog ideas, runs each as an experiment, keeps or discards it, within a time or experiment budget. Use to improve the score hands-off."
-argument-hint: "[resume | budget, e.g. 4h or 10 experiments] [focus area] [--sweep]"
+argument-hint: "[resume [once] | budget, e.g. 4h or 10 experiments] [focus area] [--sweep]"
 allowed-tools:
   - Read
   - Glob
@@ -32,8 +32,7 @@ disable-model-invocation: true
 # /kg-grind — autonomous grandmaster loop
 
 Run kgkit with the Bash tool as `kgkit <command>`: the plugin puts it on PATH, also on Windows (Git Bash),
-and this command pre-approves the kgkit calls it makes. Older text that says `python -m kgkit` means the same
-command. Submitting, pushing or publishing still asks.
+and this command pre-approves the kgkit calls it makes. Submitting, pushing or publishing still asks.
 
 Budget / focus: `$ARGUMENTS` (default: 6 experiments, no specific focus; `resume` continues the grind in progress).
 
@@ -49,32 +48,36 @@ conversation: a compaction or a new session continues it from there.
   a stopped one with the folds it names (a fold with a checkpoint resumes mid-schedule), collect a finished Kaggle
   run. It refuses while another session drove the grind in the last 30 min (`--takeover` only if the user says that
   session is gone).
-- **A new grind**: `kgkit grind start --session ${CLAUDE_SESSION_ID} --budget <4h | 10 | 4h,10> [--focus "<area>"]`.
-  It refuses while a grind is in progress: offer to resume it, or to end it with `kgkit grind stop`.
+- **A new grind**: `kgkit grind start --session ${CLAUDE_SESSION_ID} --budget <4h | 10 | 4h,10> [--focus "<area>"]
+  --gpu-hours <h> --submit yes|no --unaudited yes|no`, with the user's answers (below). It refuses while a grind is
+  in progress: offer to resume it, or to end it with `kgkit grind stop`.
 
 - **Seed noise**: when `kgkit status` says `seed noise: not measured`, run the re-run `kgkit ledger seed-noise`
-  prints before the first experiment (once per workspace): every verdict after it includes the training noise, so
-  a lucky seed stops passing as a gain.
+  prints before the first experiment (once per workspace), so a lucky seed stops passing as a gain.
 
-Ask everything the budget needs in one message, before the first experiment: whether remote GPU runs are authorised and for how many hours, and anything the focus leaves open. Then the loop runs without waiting on the user. If `kgkit status` prints a **Permissions** line, offer `kgkit permissions --write` first: otherwise every kgkit call after the user's reply, and in each `experiment-runner`, asks.
+Ask everything the budget needs in one message, before `grind start`: how many hours of remote GPU runs are
+authorised (0 for none), whether autonomous submissions are, whether `--unaudited` records are, and anything the
+focus leaves open. The answers go into `grind start` (kept across sessions and compactions); a push beyond the granted
+hours or an ungranted submit asks the user. Then the loop runs without waiting on the user; never ask the same question again. If `kgkit status` prints a **Permissions** line, offer `kgkit permissions --write` first: otherwise every kgkit call after the user's reply, and in each `experiment-runner`, asks.
 
 ## Guardrails
-- **Never submit to Kaggle** unless the user explicitly authorised autonomous submissions in this
-  request; prepare and validate submission files instead.
+- **Never submit to Kaggle** unless the grind's grants say `submissions yes` (`kgkit grind status`); prepare and
+  validate submission files instead.
 - Never modify `data/` or the frozen folds; never delete ledger entries, backlog items or artefacts.
 - Commit code at natural points (each record keeps the exact code it ran from either way); one hypothesis per
   experiment, behind a flag of the existing script, never a copy of it; everything logged and decided (a sweep at
   once: `kgkit ledger decide 12..20 discard "<why>"`); probes and logs in `work/`.
 - Every run that could be kept is audited to its tier before it is (Loop step 5); a LEAKING verdict is discarded,
-  and so is every run built on it. Never `--unaudited` unless the user allowed it for this loop.
+  and so is every run built on it. Never `--unaudited` unless the grants say `--unaudited yes`.
 - Stop early and report if: an audit says LEAKING on the accepted baseline's lineage, repeated crashes, disk/GPU
   memory issues, or the budget is spent.
 
 ## Loop
-1. **Orient**: `kgkit grind status --session ${CLAUDE_SESSION_ID}` (budget left, runs in flight; on BUDGET SPENT go
-   to the final report), `kgkit status` (accepted baseline, decisions on these folds, backlog top),
-   `kgkit ledger tracks` (each model line's baseline and gain per hour, and whether the ensemble is behind),
-   CLAUDE.md `## Current state`, `reports/` (recon, eda, error analyses, `journal.md`).
+1. **Orient**, in one call: `kgkit grind next --session ${CLAUDE_SESSION_ID}` (budget and grants, runs in flight
+   and what to do with each, the accepted baseline of each model line, the backlog top with each idea's challenge
+   tier, and the warnings this session has not had yet; on BUDGET SPENT go to the final report). Read `reports/`
+   (recon, eda, error analyses, `journal.md`) once, before the first iteration, not in every one. Run
+   `kgkit ledger tracks` only when deciding which model line gets the next hours (step 3).
 2. **Backlog**: `kgkit backlog list`. Refill it when fewer than ~5 open ideas by
    (a) dispatching `error-analyst` on the accepted baseline, (b) the domain skill's untried levers,
    (c) `solution-researcher` / `kgkit kernels pull` for prior art, (d) when runs are long or `gpu collect` reports
@@ -86,29 +89,31 @@ Ask everything the budget needs in one message, before the first experiment: whe
    highest (`kgkit ledger tracks`) and fewer to a plateaued one; when it says the ensemble is behind, re-blend
    first (the `kgkit blend` call it prints), a cheap experiment. When it starts a new direction (a model family, new data, ensembling), name the phase
    first: `kgkit ledger phase "<name>"`. Batch independent cheap experiments in parallel when hardware allows
-   (e.g. two GPUs → two `experiment-runner` agents). Without a local GPU, run GPU experiments
+   (e.g. two GPUs → two `experiment-runner` agents), but never two code changes at once in one working tree (a
+   record's code snapshot would catch the other's half-done change): implement and smoke-test them one after the
+   other and commit, then start the runners on the committed flags. Without a local GPU, run GPU experiments
    through `/kg-gpu` (1-fold screens, two per Kaggle session, with pruning). Pushing spends the
-   user's weekly quota, so it needs their authorisation for this loop.
+   user's weekly quota: only within the grind's granted GPU hours (`kgkit grind status`).
    **Challenge** the picked idea when it owes one (`kgkit challenge tier <n>`; `backlog set --status running`
    prints it too): `kgkit challenge dossier <n> --out work/challenge/<n>.md`, then the `data-detective` agent on
    that file (the /kg-experiment protocol). DROP: the idea is closed, pick the next. PROBE: run the test its KILL line
    names first (a screen) and promote only if KILL's result does not show. GO: run it. Pass `--backlog <n>` to
    `gpu push`.
-4. **Run** it via the `/kg-experiment` protocol (or delegate to `experiment-runner`). Before starting each training
-   run: `kgkit grind note --session ${CLAUDE_SESSION_ID} --started <run name> --cmd "<command>"`, so a later session
-   finds it. A local fold of more than ~30 min: add the template's `--checkpoint-every 1` (or every few epochs), so
-   a killed run resumes mid-fold. Parent = accepted
-   baseline (`--parent`), with `--change "<the one change>" --change-kind <kind>`: the template prints the paired
-   verdict against it when it logs, so there is no separate comparison call, and then the `audit:` line with its
-   tier. For a promoted screen, record both gains on the backlog item (`--screen-gain`,
-   `--full-gain`).
-5. **Audit**, before a run is kept: tier 0 needs nothing. Tier 1 or 2: `kgkit audit dossier <id> --out
-   work/audit/<id>.md`, then the `validation-auditor` agent on that file ("Audit the dossier work/audit/<id>.md and
-   end your report with the two lines it gives"); its verdict is recorded when it ends. LEAKING → discard;
-   SUSPICIOUS → keep only with the reason in the note. An `experiment-runner` runs the auditor itself and reports
-   the verdict. A discard or inconclusive needs no audit; a sweep's finalist is audited before its `exp finish` keep.
-6. **Update**, in one call: `kgkit exp finish <id> keep|discard|inconclusive "<gain, folds k/K>" --backlog <n>`
-   records the decision and closes the idea with its result (the learning goes there and in the decision's
+4. **Run** it in an `experiment-runner` agent: its code, logs and outputs stay out of this conversation, which
+   only reads its report. Give it the idea (`#<n>`, its text, the challenge's KILL line), the parent (the accepted
+   baseline), the one change and the run name, and say: "Iteration of /kg-grind; the grants are in `kgkit grind
+   status`. Before each training run: `kgkit grind note --session ${CLAUDE_SESSION_ID} --started <run name> --cmd
+   "<command>"`. Log with `--parent <id> --change "<the change>" --change-kind <kind>`, and record with `kgkit
+   exp finish <id> ... --backlog <n>`." A local fold over ~30 min: ask for the template's `--checkpoint-every 1`.
+   For a promoted screen, it records both gains on the idea (`--screen-gain`, `--full-gain`). A partial report (the agent hit its turn limit): continue that agent with SendMessage, not a new one. This
+   conversation only orients, picks, challenges, delegates and updates; no `/kg-experiment` per iteration. Run one inline only when the user asks to watch it.
+5. **Audit**, before a run is kept: the runner audits it to its tier (`validation-auditor`) and reports the
+   verdict: check it is in the report. LEAKING → discard; SUSPICIOUS → keep only with the reason in the note. A
+   discard or inconclusive needs no audit. A sweep's finalist (tier 1 or 2): `kgkit audit dossier <id> --out
+   work/audit/<id>.md`, then `validation-auditor` on that file ("Audit the dossier work/audit/<id>.md and end your
+   report with the two lines it gives") before its `exp finish` keep.
+6. **Update**: the runner's `kgkit exp finish <id> keep|discard|inconclusive "<gain, folds k/K>" --backlog <n>`
+   recorded the decision and closed the idea with its result (the learning goes there and in the decision's
    "why"; inconclusive keeps the idea running for a second seed), then commit. Rewrite CLAUDE.md `## Current state` only when it changed; never one line
    per experiment (it loads into every session). At the end of the loop: `kgkit backlog render`, and a dated
    entry in `reports/journal.md` for what the loop tried and learned.
@@ -123,6 +128,20 @@ Ask everything the budget needs in one message, before the first experiment: whe
    (`grandmaster-playbook`, "Guarding against overfitting the CV itself"). If `kgkit backlog fidelity` or
    `kgkit sweep fidelity` shows screens disagree with full runs, raise screen fidelity before promoting more ideas.
 9. Repeat until the budget is exhausted, then `kgkit grind stop --session ${CLAUDE_SESSION_ID} --reason "<budget spent | why it stopped>"`.
+   With `resume once`: after one iteration (steps 1-6), `kgkit grind yield --session ${CLAUDE_SESSION_ID}` and end
+   the turn with a two-line summary.
+
+## Running a long grind
+The grind's state is in `.kaggle-gm/grind.json`, so the conversation can be short-lived. Two ways:
+- **One conversation** (with `/goal` or auto-compact): the brief re-injects the grind after each compaction and
+  `grind next` gives what the iteration needs. Simplest; the context grows with every iteration. With
+  `KG_GRIND_KEEP_GOING=1` in the environment, a turn that ends mid-budget without a question to the user is sent on
+  to the next iteration (once per bit of progress, so it never loops).
+- **A fresh context per iteration**: `/clear`, then `/kg-grind resume once`; or unattended, after
+  `kgkit permissions --write`, a shell loop such as
+  `while kgkit grind status --json | grep -q '"spent": false'; do claude -p "/kaggle-grandmaster:kg-grind resume once"; done`.
+  Each iteration starts from the same small context. A session that ends releases the grind (a SessionEnd hook,
+  or `kgkit grind yield`), so the next one resumes it with no `--takeover`.
 
 ## Sweeps (`--sweep`, or an idea that is many values of one lever)
 Several values of one lever (learning rates, augmentation sets, backbones, loss weights, prompts) are one

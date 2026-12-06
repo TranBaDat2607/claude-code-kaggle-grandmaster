@@ -29,6 +29,7 @@ four sessions of LB fitting.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -145,6 +146,15 @@ COMPILED = [(name, re.compile(rx, re.IGNORECASE)) for name, rx in ROUTES]
 # researching it) take up to 2 of the 3 places ahead of the method, domain and Kaggle-mechanics routes, whose vocabulary
 # ("folds", "weights", "metric", "LightGBM") turns up in almost every competition prompt and, counted by hits, crowded
 # the one skill the prompt was about out of the top 3. The third place stays with those routes.
+def max_skills() -> int:
+    """Skills suggested per prompt: KG_ROUTER_MAX (1-3), default 3. Each is 2-3.5K tokens once per session; whether
+    the third earns its cost is measured with the evals (#196: evals/README.md, "Measuring the prompt router")."""
+    try:
+        return min(3, max(1, int(os.environ.get("KG_ROUTER_MAX", "3"))))
+    except ValueError:
+        return 3
+
+
 SITUATION = {"kg-postmortem", "kg-adopt", "cv-lb-debugging", "kg-experiment", "grandmaster-playbook",
              "final-submission-selection", "competition-recon", "competition-strategy"}
 
@@ -229,8 +239,10 @@ def route(prompt: str, in_workspace: bool, task: str = "", ended: bool = False) 
     ranked = [name for _, name in sorted(hits, key=lambda t: (-t[0], order[t[1]]))]
     situ = [n for n in ranked if n in SITUATION]
     rest = [n for n in ranked if n not in SITUATION]
-    top = situ[:2] + rest[:3 - len(situ[:2])]
-    top += situ[2:3 - len(top)]
+    cap = max_skills()
+    lead = situ[:max(1, cap - 1)]  # 3 places: up to 2 situation routes; fewer places: one fewer
+    top = lead + rest[:cap - len(lead)]
+    top += situ[len(lead):cap - len(top)]  # as before #196: the last place is the method routes'
     chosen = sorted(top, key=lambda n: order[n])
     if chosen or hints(prompt, in_workspace):  # a slash command to suggest is answer enough without the fallback
         return chosen

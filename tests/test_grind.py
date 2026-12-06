@@ -144,3 +144,91 @@ def test_stop_archives_the_grind_and_the_brief_shows_an_active_one(tmp_path):
     assert hist[-1]["stopped_reason"] == "budget spent" and hist[-1]["budget"] == {"hours": 4.0}
     GR.start(ws, "sess-b", experiments=5, now=T0 + 4000)  # a new grind after the last one stopped
     assert GR.load(ws)["budget"] == {"experiments": 5}
+
+
+def test_grants_are_kept_with_the_grind_and_shown(tmp_path, capsys, monkeypatch):
+    """#185: the user's answers (remote GPU hours, submissions, --unaudited) are state, not conversation."""
+    from kgkit import cli
+
+    ws = _ws(tmp_path)
+    g = GR.start(ws, "sess-a", hours=4, now=T0)
+    assert g["grants"] == {"gpu_hours": 0.0, "submit": False, "unaudited": False}  # nothing allowed until said
+    GR.start(ws, "sess-b", resume=True, takeover=True, grants={"gpu_hours": 6}, now=T0 + 60)
+    assert GR.load(ws)["grants"] == {"gpu_hours": 6.0, "submit": False, "unaudited": False}  # the others unchanged
+    s = GR.status(ws, "sess-b", now=T0 + 120)
+    assert s["grants_line"].startswith("grants: remote GPU 6 h (0.0 h used, 0.0 h reserved")
+    assert "submissions no, --unaudited no" in GR.format_status({**s, "runs": []})
+    assert "grants: remote GPU 6 h" in GR.brief_line(ws, now=T0 + 120)
+    GR.stop(ws, "sess-b", now=T0 + 180)
+
+    monkeypatch.chdir(ws)
+    cli.main(["grind", "start", "--session", "s1", "--budget", "2h", "--gpu-hours", "3", "--submit", "yes"])
+    assert "grants: remote GPU 3 h" in capsys.readouterr().out
+    assert GR.load(ws)["grants"] == {"gpu_hours": 3.0, "submit": True, "unaudited": False}
+    old = GR.load(ws)
+    del old["grants"]  # a grind started before #185
+    GR._save(ws, old)
+    assert GR.gpu_hours_left(ws, old) is None and "ask the user before a push" in GR.grants_line(ws, old)
+
+
+def test_next_gives_one_iteration_what_it_needs_and_each_warning_once(tmp_path, capsys, monkeypatch):
+    """#184: one orient call per iteration instead of grind status + status + ledger tracks + reports."""
+    from kgkit import backlog as B
+    from kgkit import cli
+
+    ws = _ws(tmp_path)
+    led = Ledger(ws)
+    led.log("base", 0.80)
+    led.decide("0001", "baseline", "first")
+    B.Backlog(ws).add("Add feature f3", gain=2, prob=0.5, cost=0.25)
+    GR.start(ws, "sess-a", hours=4, grants={"gpu_hours": 2}, now=T0)
+    GR.note_started(ws, "sess-a", "lr_f3", "python src/train.py --name lr_f3", now=T0 + 60)
+    lines = GR.next_lines(ws, "sess-a", now=T0 + 120, extra=("seed noise: not measured",))
+    text = "\n".join(lines)
+    assert lines[0].startswith("grind ") and "0 experiments, 0.0 h of 4 h active" in lines[0]
+    assert "grants: remote GPU 2 h" in text and "[unknown] lr_f3" in text
+    assert "accepted baseline: 0001_base CV 0.80000" in text and "backlog top: #1 Add feature f3" in text
+    assert "note: seed noise: not measured" in text and "note: Permissions:" in text
+    again = "\n".join(GR.next_lines(ws, "sess-a", now=T0 + 180, extra=("seed noise: not measured",)))
+    assert "note:" not in again and "accepted baseline" in again  # said once to this session
+    other = "\n".join(GR.next_lines(ws, "sess-b", now=T0 + 180, extra=("seed noise: not measured",)))
+    assert "note: seed noise" in other  # another session has not heard it
+    GR.forget_said(ws, "sess-a")  # a compaction: said again
+    assert "note: seed noise" in "\n".join(GR.next_lines(ws, "sess-a", now=T0 + 240,
+                                                          extra=("seed noise: not measured",)))
+    monkeypatch.chdir(ws)
+    cli.main(["grind", "next", "--session", "sess-c"])
+    assert "accepted baseline: 0001_base" in capsys.readouterr().out
+    GR.stop(ws, "sess-a", now=T0 + 300)
+    with pytest.raises(SystemExit, match="no grind in progress"):
+        cli.main(["grind", "next", "--session", "sess-c"])
+
+
+def test_a_released_grind_resumes_with_no_takeover_and_the_gap_does_not_count(tmp_path, capsys, monkeypatch):
+    """#186: a session that ends (or hands over to a fresh context) releases the grind."""
+    from kgkit import cli
+
+    ws = _ws(tmp_path)
+    GR.start(ws, "sess-a", hours=4, now=T0)
+    assert GR.yield_(ws, "sess-b", now=T0 + 600) is None  # not its grind
+    assert GR.yield_(ws, "sess-a", now=T0 + 600)["yielded"] == T0 + 600
+    GR.status(ws, "sess-a", now=T0 + 900)  # a heartbeat after the release counts nothing
+    s = GR.status(ws, None, now=T0 + 900)
+    assert s["active_hours"] == pytest.approx(600 / 3600) and "released by session sess-a" in s["driver"]
+    assert "released by session" in GR.brief_line(ws, now=T0 + 900)
+    GR.start(ws, "sess-b", resume=True, now=T0 + 1000)  # 400 s later: no --takeover needed
+    s = GR.status(ws, "sess-b", now=T0 + 1600)
+    assert s["owner"] == "sess-b" and "yielded" not in s and s["active_hours"] == pytest.approx(1200 / 3600)
+    GR.yield_(ws, "sess-b", now=T0 + 1600)
+    GR.start(ws, "sess-b", resume=True, now=T0 + 5000)  # the same session coming back: a new segment, gap not counted
+    assert GR.status(ws, "sess-b", now=T0 + 5000)["active_hours"] == pytest.approx(1200 / 3600)
+
+    monkeypatch.chdir(ws)
+    cli.main(["grind", "status", "--json"])
+    out = json.loads(capsys.readouterr().out)
+    assert out["owner"] == "sess-b" and out["spent"] is False and out["runs"] == [] and "said" not in out
+    cli.main(["grind", "yield", "--session", "sess-b"])
+    assert "released" in capsys.readouterr().out
+    GR.stop(ws, "sess-b")
+    cli.main(["grind", "status", "--json"])
+    assert capsys.readouterr().out.strip() == "null"

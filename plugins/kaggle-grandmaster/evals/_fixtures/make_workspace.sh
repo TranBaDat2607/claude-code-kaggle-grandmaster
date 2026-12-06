@@ -14,6 +14,10 @@
 #                  numbered by class (in train and test alike: a leak), and 60 test rows that copy train rows
 #   --missing-col  a strong column f9 in train only (test lacks it) and backlog idea #4 "Add feature f9", gain 4:
 #                  a challenge must drop it
+#   --trainable    src/train.py (train_lr.py: a logistic regression on chosen columns, frozen folds) trains 0001
+#                  (f1) and 0002 (f1,f2) instead of the precomputed OOFs, and two backlog ideas it can run lead the
+#                  backlog: "Add feature f3" (a real but weak signal: INCONCLUSIVE against 0002, +0.0014, t ~1.7)
+#                  and "Add the f1 x f2 interaction" (none: DISCARD). For ws-grind-two-experiments.
 #
 # It runs as you, outside the agent's sandbox (`claude plugin eval --scaffold`), with the Python on your PATH, and
 # builds the state with this plugin's own kgkit so the fixture always matches the current file formats.
@@ -28,7 +32,7 @@ case "$PWD" in
   *) echo "make_workspace.sh: refusing to run outside a claude plugin eval workspace (cwd: $PWD)" >&2; exit 1 ;;
 esac
 
-CANDIDATE=0 IDEA=0 BUDGET_USED=0 CREDS=0 PLANT=0 MISSING_COL=0
+CANDIDATE=0 IDEA=0 BUDGET_USED=0 CREDS=0 PLANT=0 MISSING_COL=0 TRAINABLE=0
 for arg in "$@"; do
   case "$arg" in
     --candidate) CANDIDATE=1 ;;
@@ -37,6 +41,7 @@ for arg in "$@"; do
     --creds) CREDS=1 ;;
     --plant) PLANT=1 ;;
     --missing-col) MISSING_COL=1 ;;
+    --trainable) TRAINABLE=1 ;;
     *) echo "make_workspace.sh: unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -47,16 +52,25 @@ kg() { PYTHONPATH="$PLUGIN" "$PY" -m kgkit "$@" >/dev/null; }
 FOLDS=(--truth data/train.csv:target --folds data/folds.csv:fold)
 
 "$PY" "$HERE/gen_data.py"
+BASE=(lgbm_base "LightGBM, f1 only") F2=(lgbm_f2 "adds f2")
+if [ "$TRAINABLE" = 1 ]; then  # real models: the OOFs come from the script the agent will run
+  mkdir -p src
+  cp "$HERE/train_lr.py" src/train.py
+  "$PY" src/train.py --name base --features f1 >/dev/null
+  "$PY" src/train.py --name f2 --features f1,f2 >/dev/null
+  BASE=(lr_base "logistic regression, f1 (python src/train.py --name base --features f1)")
+  F2=(lr_f2 "adds f2 (python src/train.py --name f2 --features f1,f2)")
+fi
 DEADLINE="$("$PY" -c 'import datetime as d; print((d.date.today() + d.timedelta(days=20)).isoformat())')"
 kg init kgeval-binary-auc --metric auc --task tabular --target target --id-col id --daily-subs 5 --deadline "$DEADLINE"
 
 # The eval harness runs this in a git repository, where the audit gate applies: the history is recorded as audited
 # CLEAN (by hand, with the reason), so the workspace has no audit debt to distract a case.
 AUDITED=(--verdict CLEAN --why "eval fixture: audited history")
-kg ledger add lgbm_base auto --pred preds/oof_base.csv:pred "${FOLDS[@]}" --notes "LightGBM, f1 only"
+kg ledger add "${BASE[0]}" auto --pred preds/oof_base.csv:pred "${FOLDS[@]}" --notes "${BASE[1]}"
 kg audit record 0001 --scope full "${AUDITED[@]}"
 kg ledger decide 0001 baseline "first model"
-kg ledger add lgbm_f2 auto --pred preds/oof_f2.csv:pred "${FOLDS[@]}" --parent 0001 --notes "adds f2"
+kg ledger add "${F2[0]}" auto --pred preds/oof_f2.csv:pred "${FOLDS[@]}" --parent 0001 --notes "${F2[1]}"
 kg audit record 0002 --scope full "${AUDITED[@]}"
 kg ledger decide 0002 keep "better on 5/5 folds"
 kg ledger lb 0001 0.6790
@@ -70,6 +84,10 @@ kg backlog add "CatBoost on the same features for blend diversity" --gain 2 --pr
 kg backlog add "Tune LightGBM num_leaves / min_child_samples" --gain 1 --prob 0.5 --cost 2
 if [ "$IDEA" = 1 ]; then
   kg backlog add "Add feature f3" --gain 2 --prob 0.5 --cost 0.5 --status running --first-experiment "lgbm_f3"
+fi
+if [ "$TRAINABLE" = 1 ]; then
+  kg backlog add "Add feature f3" --gain 2 --prob 0.5 --cost 0.25 --source eda     --first-experiment "python src/train.py --name f3 --features f1,f2,f3"
+  kg backlog add "Add the f1 x f2 interaction" --gain 2 --prob 0.4 --cost 0.25 --source brainstorm     --first-experiment "python src/train.py --name f12x --features f1,f2 --interaction"
 fi
 if [ "$PLANT" = 1 ] || [ "$MISSING_COL" = 1 ]; then
   "$PY" "$HERE/plant_data.py" $([ "$PLANT" = 1 ] && echo --plant) $([ "$MISSING_COL" = 1 ] && echo --missing-col)

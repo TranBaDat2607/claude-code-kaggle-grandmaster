@@ -32,7 +32,7 @@ kaggle competitions files <slug>                      # files
 kaggle competitions download <slug> -p data/          # all files (zip) ; -f <file> for one
 unzip -q -o data/<slug>.zip -d data/                  # (PowerShell: Expand-Archive data/<slug>.zip data/)
 kaggle competitions submit <slug> -f subs/x.csv -m "0007_lgbm_te | CV 0.81234"
-kaggle competitions submissions <slug> --format json  # history with public scores (poll after submitting)
+kaggle competitions submissions <slug> --format json  # history with public scores (to wait for one: kgkit ledger sync-lb --wait <id>)
 kaggle competitions submission-limits <slug> --json   # the team's count today and what is left (numAllowedNow)
 kaggle competitions leaderboard <slug> --show         # top 200 of the LB Kaggle shows (private after the end)
 kgkit standing                              # our rank, team count, medal cut-offs, ties (whole LB)

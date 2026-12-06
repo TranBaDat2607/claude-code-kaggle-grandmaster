@@ -9,6 +9,11 @@
   (since session_start.py marked it) that is not discarded and still owes its audit (the edge checks gave tier 1 or
   2 and no verdict is recorded), or was never checked, holds the turn once, naming the run and the call to make.
   Once per run and per agent, so it never loops.
+- Stop, opt-in (``KG_GRIND_KEEP_GOING=1``, #187): while this session drives a /kg-grind with budget left, a turn
+  that ends without asking the user anything is sent on to the next iteration. It lets the turn end when the last
+  message asks the user something, when a background command will wake the session (a run in flight with its
+  waiter), when nothing changed since the last time it held the turn (no new ledger record, no new run started:
+  the loop is stuck, or the model has a reason it gave), and once the budget is spent.
 
 Standard library only; never fails closed.
 """
@@ -16,6 +21,7 @@ Standard library only; never fails closed.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 
@@ -94,7 +100,7 @@ def _owed(root, g: D.Graph, rec: dict) -> str | None:
             f"--out work/audit/{node}.md`, then the validation-auditor agent on that file")
 
 
-def backstop(root, payload: dict) -> None:
+def backstop(root, payload: dict) -> bool:
     started = C.session_started(payload)
     if not started:
         return
@@ -112,6 +118,55 @@ def backstop(root, payload: dict) -> None:
         _block("Runs logged in this session still owe their audit before they can be kept (`kgkit exp finish` refuses "
                "keep until then; discard and inconclusive never wait). Do this before stopping, or say why not:\n- "
                + "\n- ".join(owed))
+    return bool(owed)
+
+
+ENDED_TASK = {"completed", "failed", "killed", "stopped", "done", "cancelled", "canceled"}
+
+
+def asks_the_user(message) -> bool:
+    """The turn ends on a question to the user: its last line that is not blank ends with a question mark."""
+    lines = [x.strip() for x in str(message or "").splitlines() if x.strip()]
+    return bool(lines) and lines[-1].rstrip("*_`) ").endswith("?")
+
+
+def waiting_on_background(payload: dict) -> bool:
+    """A background command still runs: when it ends, Claude Code wakes the session, so the loop goes on by itself."""
+    tasks = payload.get("background_tasks")
+    return isinstance(tasks, list) and any(
+        isinstance(t, dict) and str(t.get("status") or "running").lower() not in ENDED_TASK for t in tasks)
+
+
+def keep_going(root, payload: dict) -> None:
+    """KG_GRIND_KEEP_GOING=1: send a main-conversation turn on to the next grind iteration (see the module doc)."""
+    if os.environ.get("KG_GRIND_KEEP_GOING") != "1":
+        return
+    session = str(payload.get("session_id") or "")
+    if not session or asks_the_user(payload.get("last_assistant_message")) or waiting_on_background(payload):
+        return
+    from kgkit import grind as GR
+
+    g = GR.load(root)
+    if g is None or g.get("owner") != session or g.get("yielded"):
+        return
+    s = GR.status(root, None)
+    if s is None or s["spent"]:
+        return
+    # what changed since the last hold: records logged, runs started. The same as then: let the turn end.
+    mark = f"{g['id']}:{len(GR._ledger(root))}:{len(g.get('in_flight') or [])}"
+    p = C._session_file(payload, "keepgoing")
+    if p is None:
+        return
+    try:
+        if p.is_file() and p.read_text(encoding="utf-8") == mark:
+            return
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(mark, encoding="utf-8")
+    except OSError:
+        return  # without the mark it could hold every turn: never hold then
+    _block(f"The /kg-grind in progress has budget left ({GR._progress(s)}). Go on with the next iteration: "
+           f"`kgkit grind next --session {session}`. To stop instead, ask the user, end it with `kgkit grind stop` "
+           "(budget spent, a stop rule), or release it with `kgkit grind yield`. (KG_GRIND_KEEP_GOING=1)")
 
 
 def main() -> None:
@@ -124,7 +179,8 @@ def main() -> None:
     if event == "SubagentStop" and agent == AUDITOR:
         record_report(root, payload)
     elif event == "Stop" or (event == "SubagentStop" and agent == RUNNER):
-        backstop(root, payload)
+        if not backstop(root, payload) and event == "Stop":
+            keep_going(root, payload)
 
 
 if __name__ == "__main__":

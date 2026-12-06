@@ -46,7 +46,7 @@ def test_the_last_days_warn_whenever_no_selection_is_confirmed(tmp_path, monkeyp
     assert "With nothing selected, Kaggle takes the 2 best public scores: 0003_a2 0.95800, 0004_a3 0.95800" in warning
     assert "; 5 tie at the cut and Kaggle picks among them." in warning
     assert f"by {_utc_in(1)} 23:59 UTC: https://www.kaggle.com/competitions/demo/submissions" in warning
-    assert "then run `python -m kgkit final`" in warning and "Honest candidates: " in warning
+    assert "then run `kgkit final`" in warning and "Honest candidates: " in warning
     assert warning in _session_context(plugin_root, tmp_path).splitlines()
 
     st = S.load(tmp_path)  # confirmed on Kaggle: a note, no warning
@@ -203,6 +203,54 @@ def _ended_ws(root, days=-2, **state):
     return led
 
 
+def _scored(desc: str, score: float, ago: dt.timedelta) -> dict:
+    when = (dt.datetime.now(dt.timezone.utc) - ago).replace(tzinfo=None)  # the SDK's dates: naive UTC
+    return {"date": when.isoformat(), "description": desc, "file": "a.csv", "public_score": score,
+            "private_score": None, "digits": 4, "status": "COMPLETE"}
+
+
+def _reads(monkeypatch, *reads):
+    import time
+
+    it = iter(reads)
+    monkeypatch.setattr(FN, "live", lambda slug, **k: next(it))
+    sleeps = []  # a clock that only sleeping moves
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    monkeypatch.setattr(time, "monotonic", lambda: float(sum(sleeps)))
+    return sleeps
+
+
+def test_sync_lb_wait_reads_kaggle_in_process_until_the_record_is_scored(tmp_path, monkeypatch, capsys):
+    """#189: one background command instead of a model turn per poll. An older scored submission of the same record
+    (a resubmit) does not end the wait; a failed read is retried."""
+    _ended_ws(tmp_path, days=5)
+    monkeypatch.chdir(tmp_path)
+    old = _scored("0005_a17 first try", 0.9500, dt.timedelta(days=3))
+    new = _scored("0005_a17 resubmit", 0.9612, dt.timedelta(minutes=1))
+    sleeps = _reads(monkeypatch, ({"scored": [old], "selected": []}, None), (None, "timed out"),
+                    ({"scored": [new, old], "selected": []}, None))
+    cli.main(["ledger", "sync-lb", "--wait", "0005"])
+    out = capsys.readouterr().out
+    assert "0005_a17: Kaggle scored its submission." in out and sleeps == [cli.SYNC_WAIT_POLL_S] * 2
+    assert Ledger(tmp_path).get("0005")["lb_public"] == 0.9612 and S.kaggle_list(tmp_path).exists()
+
+
+def test_sync_lb_wait_gives_up_and_writes_nothing(tmp_path, monkeypatch, capsys):
+    _ended_ws(tmp_path, days=5)
+    monkeypatch.chdir(tmp_path)
+    reads = [({"scored": [], "selected": []}, None)] * 3
+    sleeps = _reads(monkeypatch, *reads)
+    with pytest.raises(SystemExit, match=r"0005_a17: no scored submission names it after 2 min; nothing written.*"
+                                         r"kaggle competitions submissions demo"):
+        cli.main(["ledger", "sync-lb", "--wait", "0005", "--max-min", "2"])
+    assert sleeps == [60, 60] and not S.kaggle_list(tmp_path).exists()  # read at 0, 60 and 120 s
+    _reads(monkeypatch, *[(None, "not authenticated")] * 3)  # Kaggle itself fails: said at once, not at the timeout
+    with pytest.raises(SystemExit, match=r"could not ask Kaggle for the submission list \(not authenticated\)"):
+        cli.main(["ledger", "sync-lb", "--wait", "0005", "--max-min", "60"])
+    with pytest.raises(SystemExit, match="--wait: "):
+        cli.main(["ledger", "sync-lb", "--wait", "nope"])
+
+
 def test_final_after_the_deadline_reports_the_outcome_when_nothing_was_selected(tmp_path, monkeypatch, capsys,
                                                                               fake_kaggle):
     _ended_ws(tmp_path)
@@ -229,7 +277,7 @@ def test_final_after_the_deadline_reports_the_outcome_when_nothing_was_selected(
             "them.") in out
     assert "Best private score of any submission: 0.94300 (0005_a17, 0006_a20). The finals reached it." in out
     assert "Selecting finals (only the website" not in out and "Deadline:" not in out  # no steps after the deadline
-    assert "next: `python -m kgkit ledger sync-lb`" in out
+    assert "next: `kgkit ledger sync-lb`" in out
     assert S.load(tmp_path).final_picks == []
 
 
@@ -296,7 +344,7 @@ def test_sync_lb_attaches_every_score_kaggle_lists(tmp_path, monkeypatch, capsys
     assert recs["0003_m3"]["lb_private"] == 0.926 and "0003_m3: 2 scored submissions name it" in out
     assert recs["0007_tilt"]["lb_private"] == 0.93  # fitted files keep their scores; predictiveness leaves them out
     assert "1 scored submission(s) name no ledger record:" in out and "blend v3 by hand" in out
-    assert out.count("CV-LB correlation") == 1 and "next: python -m kgkit ledger predictiveness" in out
+    assert out.count("CV-LB correlation") == 1 and "next: kgkit ledger predictiveness" in out
     saved = json.loads(S.kaggle_list(tmp_path).read_text(encoding="utf-8"))
     assert len(saved["scored"]) == 9 and saved["selected"] == [] and saved["competition"] == "demo"
 
@@ -307,7 +355,7 @@ def test_sync_lb_attaches_every_score_kaggle_lists(tmp_path, monkeypatch, capsys
 def test_predictiveness_ranks_the_signals_and_the_ways_of_picking(tmp_path, monkeypatch, capsys, fake_kaggle):
     _ended_ws(tmp_path)
     monkeypatch.chdir(tmp_path)
-    with pytest.raises(SystemExit, match="run `python -m kgkit ledger sync-lb` first"):
+    with pytest.raises(SystemExit, match="run `kgkit ledger sync-lb` first"):
         cli.main(["ledger", "predictiveness"])
     fake_kaggle()
     cli.main(["ledger", "sync-lb"])
@@ -341,7 +389,7 @@ def test_predictiveness_shows_what_fitting_cost_and_the_rank_of_each_pick(tmp_pa
     capsys.readouterr()
     cli.main(["ledger", "predictiveness", "--top", "3"])
     out = capsys.readouterr().out
-    assert "no private leaderboard cached, so no rank if picked: `python -m kgkit final`" in out
+    assert "no private leaderboard cached, so no rank if picked: `kgkit final`" in out
     cli.main(["final"])
     out = capsys.readouterr().out
     board = FN.load_board(tmp_path, "demo")
@@ -435,7 +483,7 @@ def test_predictiveness_calls_the_finals_stale_after_a_later_submission(tmp_path
                             "status": "complete"}) + "\n")
     assert _finals_row(capsys)[1] == (
         f"your finals: stale: the latest read of the selection ({day} 05:10 UTC by `kgkit ledger sync-lb`) predates "
-        f"a submission at {day} 08:00 UTC: `python -m kgkit ledger sync-lb` reads it again")
+        f"a submission at {day} 08:00 UTC: `kgkit ledger sync-lb` reads it again")
 
 
 def test_predictiveness_never_scores_intended_picks_as_finals(tmp_path, monkeypatch, capsys, fake_kaggle):
@@ -700,11 +748,11 @@ def test_the_brief_after_the_deadline_is_a_short_ended_checklist(tmp_path, monke
     lines = ctx.splitlines()
     head = lines.index("After the competition (the CV, submission and GPU checks are off):")
     assert lines[head + 1:head + 6] == [
-        "  - Final standing: not read yet: `python -m kgkit final` reads it once the private leaderboard is out.",
-        "  - Finals: not checked since the deadline: `python -m kgkit final` says what was selected, or what Kaggle "
+        "  - Final standing: not read yet: `kgkit final` reads it once the private leaderboard is out.",
+        "  - Finals: not checked since the deadline: `kgkit final` says what was selected, or what Kaggle "
         "auto-selected.",
         "  - Post-mortem: reports/postmortem.md not written yet: run /kg-postmortem.",
-        "  - Repo: not audited for competition data: `python -m kgkit audit-repo` before anything goes public "
+        "  - Repo: not audited for competition data: `kgkit audit-repo` before anything goes public "
         "(/kg-showcase runs it).",
         "  - Lessons: none for demo in ~/.kaggle-gm/lessons.md yet (/kg-postmortem appends them).",
     ]
@@ -783,7 +831,7 @@ def test_the_ended_brief_calls_finals_stale_after_a_later_selection_change(tmp_p
                        final_picks_confirmed="2026-11-30 07:02 UTC").save(ws)
     _cached_standing(ws, ["0153_hedge", "0152_stack"])
     line = ("  - Finals: stale: the cached standing (read 2026-11-30 05:10 UTC by `kgkit standing`) predates "
-            "Kaggle's selection as `kgkit final` read it at 2026-11-30 07:02 UTC: run `python -m kgkit final` for "
+            "Kaggle's selection as `kgkit final` read it at 2026-11-30 07:02 UTC: run `kgkit final` for "
             "the finals Kaggle has.")
     assert _finals_line(ws) == line
     assert line in _brief(plugin_root, ws, home).splitlines()
@@ -806,7 +854,7 @@ def test_the_ended_brief_calls_finals_stale_after_a_later_submission(tmp_path):
         f.write(json.dumps(sub) + "\n")
     assert _finals_line(tmp_path) == (
         "  - Finals: stale: the cached standing (read 2026-11-30 05:10 UTC by `kgkit standing`) predates a "
-        "submission at 2026-11-30 08:00 UTC: run `python -m kgkit final` for the finals Kaggle has.")
+        "submission at 2026-11-30 08:00 UTC: run `kgkit final` for the finals Kaggle has.")
 
 
 def _saved_list(ws, read_at, selected):
@@ -827,7 +875,7 @@ def test_the_ended_brief_calls_finals_stale_after_a_later_sync_lb_read(tmp_path)
     _saved_list(tmp_path, "2026-11-30T07:30:00Z", ["0217_blend | final", "0152_stack | lm5"])
     assert _finals_line(tmp_path) == (
         "  - Finals: stale: the cached standing (read 2026-11-30 05:10 UTC by `kgkit standing`) predates Kaggle's "
-        "selection as `kgkit ledger sync-lb` read it at 2026-11-30 07:30 UTC: run `python -m kgkit final` for the "
+        "selection as `kgkit ledger sync-lb` read it at 2026-11-30 07:30 UTC: run `kgkit final` for the "
         "finals Kaggle has.")
 
 
@@ -837,10 +885,10 @@ def test_the_ended_brief_reads_the_finals_from_sync_lb_without_a_standing(tmp_pa
                        final_picks_confirmed="2026-11-29 10:00 UTC").save(tmp_path)
     _saved_list(tmp_path, "2026-12-01T02:00:00Z", ["0217_blend | final", "0152_stack | lm5"])
     assert _finals_line(tmp_path) == ("  - Finals: 0217_blend, 0152_stack selected on Kaggle (read 2026-12-01 02:00 "
-                                      "UTC by `kgkit ledger sync-lb`): `python -m kgkit final` reports how they did.")
+                                      "UTC by `kgkit ledger sync-lb`): `kgkit final` reports how they did.")
     _saved_list(tmp_path, "2026-12-01T02:00:00Z", [])
     assert _finals_line(tmp_path) == ("  - Finals: none were selected (read 2026-12-01 02:00 UTC by `kgkit ledger "
-                                      "sync-lb`): `python -m kgkit final` says what Kaggle auto-selected.")
+                                      "sync-lb`): `kgkit final` says what Kaggle auto-selected.")
     _saved_list(tmp_path, "2026-11-28T02:00:00Z", ["0217_blend | final"])  # older than the confirmation
     assert "0153_hedge, 0152_stack selected on Kaggle (read 2026-11-29 10:00 UTC by `kgkit final`)" in _finals_line(
         tmp_path)
@@ -859,7 +907,7 @@ def test_the_ended_brief_never_shows_a_recommendation_as_kaggles_selection(tmp_p
     st.final_picks, st.final_picks_confirmed = ["0217_blend", "0152_stack"], "2026-11-30 07:02 UTC"
     st.save(tmp_path)
     assert _finals_line(tmp_path) == ("  - Finals: 0217_blend, 0152_stack selected on Kaggle (read 2026-11-30 07:02 "
-                                      "UTC by `kgkit final`): `python -m kgkit final` reports how they did.")
+                                      "UTC by `kgkit final`): `kgkit final` reports how they did.")
 
 
 def test_a_tie_across_a_medal_cut_off_is_named(tmp_path, monkeypatch, capsys, plugin_root, fake_kaggle):
@@ -946,7 +994,7 @@ def test_the_standing_before_the_private_leaderboard_is_out(tmp_path, monkeypatc
     capsys.readouterr()
     today = dt.datetime.now(dt.timezone.utc).date().isoformat()
     assert (f"  - Final standing: the private leaderboard was not out at the last check ({today}): run "
-            "`python -m kgkit final` again.") in _brief(plugin_root, ws, home).splitlines()
+            "`kgkit final` again.") in _brief(plugin_root, ws, home).splitlines()
 
 
 def test_the_router_after_the_deadline_falls_back_to_the_postmortem(tmp_path, plugin_root):
@@ -976,7 +1024,7 @@ def test_the_last_day_reminds_how_many_finals_are_selected(tmp_path, plugin_root
     ctx = _ask(plugin_root, ws, home, "make the plots prettier", session=sid)
     line = next(l for l in ctx.splitlines() if "Last day" in l)
     assert line.startswith(f"[kaggle-grandmaster] Last day (deadline {_utc_in(0)} 23:59 UTC): 0 of 2 finals selected "
-                           "on Kaggle (`python -m kgkit final`).")
+                           "on Kaggle (`kgkit final`).")
     assert "Intended picks (NOT confirmed on Kaggle): 0003_a, 0004_b." in line
     assert "https://www.kaggle.com/competitions/demo/submissions" in line
     again = _ask(plugin_root, ws, home, "and the colours too", session=sid)  # once per session

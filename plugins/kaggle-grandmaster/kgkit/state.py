@@ -210,7 +210,7 @@ def submissions_line(root: Path, st: CompetitionState, records: list[dict] | Non
     if at:
         return s + f"; checked against Kaggle's list at {at} UTC"
     return (s + "; local log only, not checked against Kaggle today (submits made by a script, on the website or "
-            "by a teammate may be missing): `python -m kgkit status` checks")
+            "by a teammate may be missing): `kgkit status` checks")
 
 
 def deadline_date(st: CompetitionState) -> dt.date | None:
@@ -231,7 +231,7 @@ def deadline_days(st: CompetitionState, today: dt.date | None = None) -> int | N
 def deadline_line(st: CompetitionState) -> str:
     """The deadline, days left and the endgame phase that applies."""
     if not st.deadline:
-        return "deadline: unknown (`python -m kgkit config deadline=YYYY-MM-DD`)"
+        return "deadline: unknown (`kgkit config deadline=YYYY-MM-DD`)"
     d, days = deadline_date(st), deadline_days(st)
     if d is None:
         return f"deadline: {st.deadline}"

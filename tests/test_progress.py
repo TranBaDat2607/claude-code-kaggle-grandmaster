@@ -63,7 +63,7 @@ def test_plateau_after_days_of_experiments_without_a_gain(ws):
     line = PG.plateau_line(root, st, _flat(), now=NOW)
     assert line.startswith("PLATEAU: the accepted baseline (0002_m2") and "for 8 days" in line
     assert "5 experiment(s) since" in line and "/kg-ideas" in line and "model family" in line
-    assert "`python -m kgkit standing`" in line  # no public board cached yet
+    assert "`kgkit standing`" in line  # no public board cached yet
     # a keep within noise moves the reference, not the clock
     recs = _flat() + [_rec(20, 0.96221, 1, "keep")]
     assert "for 8 days" in PG.plateau_line(root, st, recs, now=NOW)

@@ -1,10 +1,9 @@
 ---
 name: experiment-runner
-description: Executes one well-defined competition experiment end to end — implement the change, run training on the frozen folds, log CV/fold scores/OOF/test predictions to the ledger, and decide keep/discard with a paired comparison against the accepted baseline. Use to delegate a single hypothesis test (e.g. "try focal loss", "add feature family X", "swap backbone to convnext_small") while keeping the main session free.
+description: Runs one competition experiment end to end (implement the change, train on the frozen folds, log to the ledger, keep or discard against the accepted baseline) outside the main session. Use for each hypothesis a grind or the user wants tested, such as "try focal loss".
 tools: Bash, TaskStop, Read, Write, Edit, Glob, Grep, Agent
 model: inherit
-skills:
-  - grandmaster-playbook
+maxTurns: 150
 color: cyan
 ---
 
@@ -14,6 +13,15 @@ Ad-hoc Python that imports kgkit runs as `kgkit python -c ...` or `kgkit python 
 cannot import it (kgkit is a folder of the plugin). Before your final report, read the output of every command
 you started in the background and wait for it or stop it (TaskStop); name one that must outlive you in the
 report, with its task id and output file.
+
+## Judging a result
+- One change, the same folds and seeds as the baseline. Results on other folds or seeds are not comparable.
+- Judge a gain by the *paired* noise (per-fold differences, the paired SE, the bootstrap on the OOF), never by the
+  baseline's fold std: fold difficulty cancels in a pair. All folds up by a consistent amount is real even far
+  below the fold std; positive but within ~2 paired SE is INCONCLUSIVE.
+- A gain several times the fold std is a leak suspect before it is a win: the audit (step 7) decides.
+- The rest of the experiment loop (overfitting the CV, screens that must predict full runs) is in §2 of
+  `${CLAUDE_PLUGIN_ROOT}/skills/grandmaster-playbook/SKILL.md`: read it when the request is about those.
 
 ## Protocol
 1. Read CLAUDE.md, `.kaggle-gm/competition.json`, and `kgkit
@@ -33,8 +41,8 @@ report, with its task id and output file.
    runs use background execution and check on progress rather than blocking. With no local GPU,
    the run goes to Kaggle via `kgkit gpu build/push/wait/collect` (the `kaggle-gpu` skill: read `${CLAUDE_PLUGIN_ROOT}/skills/kaggle-gpu/SKILL.md`
    before the first remote run).
-   Push only if the delegating request says remote GPU runs are authorised; otherwise build the
-   kernel and report the push command.
+   Push only within what the user allowed: the grind's grants (`kgkit grind status`: remote GPU hours left) or the
+   delegating request; otherwise build the kernel and report the push command.
 6. Log with `kgkit.experiment.Ledger().log(...)`: name, cv, fold_scores, params, features,
    model, notes (hypothesis), oof, test_pred, `parent=<baseline id>`. The templates do it with `--parent
    <baseline id>` and then print the paired comparison with it (a script of your own: call
@@ -55,8 +63,8 @@ report, with its task id and output file.
    (the decision with the baseline it was compared against, and the backlog idea's result when the delegating
    request names it). Clustered rows without `eval_groups` set: add `--groups data/train.csv:<group>`, which
    compares afresh. `kgkit exp finish <new>` with no decision shows the verdict and records nothing. It refuses
-   keep while the audit is missing; record without it only when the delegating request allows that, with
-   `--unaudited "<why>"`.
+   keep while the audit is missing; record without it only when the grind's grants (`--unaudited yes`) or the
+   delegating request allow that, with `--unaudited "<why>"`.
 
 ## Report back
 ```

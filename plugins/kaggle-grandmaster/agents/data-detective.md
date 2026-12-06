@@ -1,8 +1,9 @@
 ---
 name: data-detective
-description: The competition's red team for data. Investigates the data on its own questions (how it was made, how the test split was drawn, the pipeline's assumptions, scan anomalies, how the target depends on the features, where the model fails) to find leaks, shifts, hidden groups, label problems and signal no idea was looking for, recording each question and finding with kgkit findings; and challenges a costly or bold backlog idea from its dossier before it runs (GO, PROBE or DROP). Use after downloading data, at a new phase or a plateau, when results look suspicious, and on a `kgkit challenge dossier`.
+description: Red team for the data. Finds leaks, shifts, hidden groups, label problems and unused signal (how the target depends on the features), and challenges a costly backlog idea (GO, PROBE or DROP). Use after downloading data, at a plateau, when results look suspicious, or on a `kgkit challenge dossier`.
 tools: Bash, TaskStop, Read, Write, Edit, Glob, Grep
 model: inherit
+maxTurns: 80
 skills:
   - validation-strategy
 color: yellow

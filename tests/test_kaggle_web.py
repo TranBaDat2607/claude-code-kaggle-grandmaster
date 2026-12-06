@@ -223,7 +223,7 @@ def test_solutions_lists_the_writeups_tab_by_rank(ws, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert 'source="kaggle-web"' in out and "| 1 | first | 0.93 | gold | 11 |" in out and "unranked" not in out
     assert "3 write-up(s) on the Writeups tab, ranked by the private leaderboard" in out
-    assert "python -m kgkit discussions writeup <rank>" in out
+    assert "kgkit discussions writeup <rank>" in out
 
 
 def test_solutions_falls_back_to_the_title_search(ws, monkeypatch, capsys):
@@ -478,7 +478,7 @@ def test_inputs_command_lists_then_downloads_within_the_limit(ws, monkeypatch, c
     cli.main(["kernels", "inputs", "me/nb"])
     out = capsys.readouterr().out
     assert "to download: 3 input(s), 9.0 GB" in out and "Ask the user before downloading" in out
-    assert "python -m kgkit kernels inputs me/nb --download --max-gb 10" in out
+    assert "kgkit kernels inputs me/nb --download --max-gb 10" in out
     with pytest.raises(SystemExit, match="--download needs --max-gb"):
         cli.main(["kernels", "inputs", "me/nb", "--download"])
     with pytest.raises(SystemExit, match="more than --max-gb 5: nothing downloaded"):

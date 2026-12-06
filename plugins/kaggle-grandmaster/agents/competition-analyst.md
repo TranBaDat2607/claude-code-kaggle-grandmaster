@@ -1,8 +1,10 @@
 ---
 name: competition-analyst
-description: Researches a Kaggle competition end to end — overview, evaluation metric, data description, rules, timeline, leaderboard, top public notebooks and discussion threads — and writes reports/recon.md plus a filled .kaggle-gm/competition.json. Use at the start of a competition or when joining one late.
+description: Researches a Kaggle competition (metric, data, rules, timeline, top notebooks and discussions) and writes reports/recon.md and .kaggle-gm/competition.json. Use at the start of a competition or when joining one late.
 tools: Bash, TaskStop, Read, Write, Edit, Glob, Grep, WebFetch, WebSearch
 model: sonnet
+maxTurns: 60
+effort: medium
 skills:
   - competition-recon
   - competition-strategy

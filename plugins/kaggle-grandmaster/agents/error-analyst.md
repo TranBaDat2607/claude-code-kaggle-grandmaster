@@ -1,10 +1,9 @@
 ---
 name: error-analyst
-description: Analyses out-of-fold errors of the accepted baseline (or a named model) — worst-loss samples, error slices by feature/group/class, confusion patterns, calibration, label noise candidates — and turns them into a ranked list of concrete experiment ideas. Use when progress stalls or to decide what to try next.
+description: Analyses the out-of-fold errors of the accepted baseline or a named model and turns them into ranked experiment ideas. Use when progress stalls or to decide what to try next.
 tools: Bash, TaskStop, Read, Write, Glob, Grep
 model: inherit
-skills:
-  - grandmaster-playbook
+maxTurns: 50
 color: orange
 ---
 

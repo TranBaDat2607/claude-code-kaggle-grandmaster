@@ -1,13 +1,13 @@
 """Study and reproduce public notebooks — the fastest prior art in any competition.
 
-    python -m kgkit kernels top -n 20                 # top-voted notebooks of this competition
-    python -m kgkit kernels top --sort-by scoreDescending   # best public score first
-    python -m kgkit kernels pull <owner>/<slug>       # pull + review + local script, under ref/<slug>/
-    python -m kgkit kernels versions <owner>/<slug>   # every version's public score (Kaggle's web API)
-    python -m kgkit kernels lineage -n 10             # which top notebooks derive from which (forks, inputs, links)
-    python -m kgkit kernels inputs <owner>/<slug>     # its datasets/models/notebook outputs: local or not, sizes
-    python -m kgkit kernels inputs <owner>/<slug> --download --max-gb 20    # after the user agreed to that size
-    python -m kgkit kernels pull <owner>/<slug> --best        # the best-scoring version, not the latest (or --version N)
+    kgkit kernels top -n 20                 # top-voted notebooks of this competition
+    kgkit kernels top --sort-by scoreDescending   # best public score first
+    kgkit kernels pull <owner>/<slug>       # pull + review + local script, under ref/<slug>/
+    kgkit kernels versions <owner>/<slug>   # every version's public score (Kaggle's web API)
+    kgkit kernels lineage -n 10             # which top notebooks derive from which (forks, inputs, links)
+    kgkit kernels inputs <owner>/<slug>     # its datasets/models/notebook outputs: local or not, sizes
+    kgkit kernels inputs <owner>/<slug> --download --max-gb 20    # after the user agreed to that size
+    kgkit kernels pull <owner>/<slug> --best        # the best-scoring version, not the latest (or --version N)
 
 ``top`` and the review show each notebook's public score as Kaggle records it: the best public score across its
 versions, from Kaggle's search API (``kgkit.kaggle_search``; ``kaggle kernels list`` has no score field). A score
@@ -21,7 +21,7 @@ allowed, and that you can access them), and ``ref/<slug>/<slug>_local.py``: the 
 script with Kaggle paths mapped to the local workspace (competition data -> ``data/``, other inputs
 -> ``data/ext/<name>``, ``/kaggle/working`` -> ``artifacts/ref/<slug>``) and shell/magic lines
 commented out. If it saves OOF predictions, bring them into the ledger on *our* folds with
-``python -m kgkit ledger import`` and they become one more ensemble candidate.
+``kgkit ledger import`` and they become one more ensemble candidate.
 
 A public notebook is someone else's code. On Kaggle it runs in a sandbox; the local script runs on this
 machine, next to the user's files and Kaggle credentials. The review lists the lines to read before

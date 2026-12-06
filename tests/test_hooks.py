@@ -131,6 +131,7 @@ def test_post_logs_and_budget_ask(plugin_root, ws):
                 "tool_response": {"stdout": "Successfully submitted to Demo"}, "cwd": str(ws)}
         out = hook(plugin_root, "post_tool.py", post)
         assert "ledger lb 0001_lgbm" in out["additionalContext"]
+        assert "Run `kgkit ledger sync-lb --wait 0001_lgbm` in the background" in out["additionalContext"]
     lines = (ws / ".kaggle-gm" / "submissions.jsonl").read_text().splitlines()
     assert len(lines) == 2 and json.loads(lines[0])["exp_id"] == "0001_lgbm"
     out = hook(plugin_root, "pre_tool.py", bash(cmd, ws))
@@ -150,7 +151,9 @@ def test_post_code_submit_success_and_slow_poll(plugin_root, ws):
     cmd = 'kaggle competitions submit demo -k me/infer -v 3 -f submission.csv -m "0002_cnn | CV 0.8"'
     ctx = hook(plugin_root, "post_tool.py", _post(cmd, "4 submissions remaining today.", ws))["additionalContext"]
     assert _sub_log(ws)[-1]["status"] == "submitted"
-    assert "reruns the notebook" in ctx and "1-9h" in ctx and "1-2 minutes" not in ctx
+    assert "reruns the notebook" in ctx and "1-9h" in ctx
+    # #189: one background waiter sized to a rerun, never a poll from the conversation
+    assert "`kgkit ledger sync-lb --wait 0002_cnn --max-min 600` in the background" in ctx and "Poll" not in ctx
     runs = ws / ".kaggle-gm" / "gpu_runs.jsonl"
     runs.write_text(json.dumps({"kernel": "me/infer", "version": 3, "pushed_at": "2026-01-01T00:00:00Z",
                                 "finished_at": "2026-01-01T02:30:00Z", "status": "complete"}) + "\n")
@@ -538,6 +541,43 @@ def test_post_script_that_stopped_before_submitting_logs_nothing(plugin_root, ws
     assert out is None and not (ws / ".kaggle-gm" / "submissions.jsonl").exists()
 
 
+def _starts_python(plugin_root, tmp_path, script, payload) -> bool:
+    """Whether hooks/run.sh starts Python for this payload: a python3 first on PATH that only leaves a mark."""
+    fake = tmp_path / "fakebin"
+    fake.mkdir(exist_ok=True)
+    mark = tmp_path / "started"
+    mark.unlink(missing_ok=True)
+    (fake / "python3").write_text(f'#!/bin/sh\n[ "$1" = -c ] || : > "{mark.as_posix()}"\nexit 0\n')
+    (fake / "python3").chmod(0o755)
+    env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
+    subprocess.run([SH, str(plugin_root / "hooks" / "run.sh"), script], input=json.dumps(payload), env=env,
+                   capture_output=True, text=True, timeout=60)
+    return mark.exists()
+
+
+def test_a_kaggle_folder_name_alone_starts_no_tool_hook(plugin_root, tmp_path):
+    """#195: the payload's own paths name the workspace (often ~/kaggle/<slug>): only the command and its output count."""
+    where = tmp_path / "kaggle" / "comp"
+    paths = {"cwd": str(where), "transcript_path": str(tmp_path / "kaggle" / "t.jsonl"),
+             "scratchpad_dir": str(where / "scratch")}
+    pre = {**bash("ls -la", where), **paths}
+    post = {**pre, "hook_event_name": "PostToolUse", "tool_response": {"stdout": "a.csv\nb.csv", "stderr": ""}}
+    assert not _starts_python(plugin_root, tmp_path, "pre_tool.py", pre)
+    assert not _starts_python(plugin_root, tmp_path, "post_tool.py", post)
+    for cmd in ["kaggle competitions list", "git commit -m x", 'python -c "import kgkit"', "bash go.sh a.csv"]:
+        assert _starts_python(plugin_root, tmp_path, "pre_tool.py", {**bash(cmd, where), **paths}), cmd
+    out = {**post, "tool_response": {"stdout": "3 submissions remaining today.", "stderr": ""}}
+    assert _starts_python(plugin_root, tmp_path, "post_tool.py", out)
+
+
+def test_wrapper_scripts_are_read_in_any_folder(plugin_root, ws):
+    """#195: before, `bash go.sh` reached pre_tool.py only when the folder or the command named kaggle or submit."""
+    S.CompetitionState(slug="demo", metric="auc", daily_submissions=0, deadline="2099-01-01").save(ws)
+    (ws / "go.sh").write_text('kaggle competitions submit demo -f subs/good.csv -m "$1"\n')
+    out = hook(plugin_root, "pre_tool.py", bash("bash go.sh 0003_x", ws))
+    assert out and out["permissionDecision"] == "ask" and "0/0 submissions" in out["permissionDecisionReason"]
+
+
 def test_post_script_variables_and_direct_run(plugin_root, ws):
     (ws / "go.sh").write_text('FILE=subs/good.csv\nkaggle competitions submit demo -f "$FILE" -m "$1"\n')
     (ws / "go.sh").chmod(0o755)
@@ -566,7 +606,7 @@ def test_post_logs_a_python_wrapper_submit_from_its_arguments(plugin_root, ws):
     assert rec["competition"] == "demo" and rec["file"] == "subs/good.csv" and rec["message"] == "0165_stack | CV 0.8"
     assert rec["sha256"] and rec["size"] and rec["exp_id"] == "0165_stack"
     assert "made by submit_wrapper.py" in ctx and "ledger lb 0165_stack" in ctx and "`" + " --format" not in ctx
-    assert "kaggle competitions submissions demo" in ctx
+    assert "`kgkit ledger sync-lb --wait 0165_stack` in the background" in ctx  # #189: no poll of the raw list
 
 
 def test_python_wrapper_names_unpacked_and_keyword_arguments(plugin_root, ws):
@@ -597,11 +637,11 @@ def test_a_wrapper_whose_arguments_cannot_be_read_falls_back_to_the_command_line
                                                   "Successfully submitted", ws))["additionalContext"]
     rec = _sub_log(ws)[-1]
     assert rec["file"] == "subs/good.csv" and rec["sha256"] and rec["exp_id"] == "0009_blend"
-    assert rec["competition"] is None and "kaggle competitions submissions demo" in ctx
+    assert rec["competition"] is None and "sync-lb --wait 0009_blend" in ctx
     (ws / "bad.sh").write_text('kaggle competitions submit "$COMP" -f "$1" -m "$2"\n')  # $COMP: set elsewhere
     ctx = hook(plugin_root, "post_tool.py", _post('bash bad.sh subs/good.csv 0010_x', "Successfully submitted",
                                                   ws))["additionalContext"]
-    assert _sub_log(ws)[-1]["competition"] is None and "kaggle competitions submissions demo" in ctx
+    assert _sub_log(ws)[-1]["competition"] is None and "sync-lb --wait 0010_x" in ctx and "$COMP" not in ctx
 
 
 def test_post_notes_a_reply_it_cannot_attribute(plugin_root, ws):
@@ -845,3 +885,92 @@ def test_inputs_download_asks_with_its_size(plugin_root, tmp_path):
     assert "no --max-gb given" in out["permissionDecisionReason"]
     # listing the sizes downloads nothing: no question
     assert hook(plugin_root, "pre_tool.py", bash("kgkit kernels inputs me/nb", tmp_path)) is None
+
+
+def test_router_cap_is_a_setting(plugin_root, monkeypatch):
+    """#196: KG_ROUTER_MAX (1-3, default 3) caps the skills suggested per prompt; a bad value keeps 3."""
+    sys.path.insert(0, str(plugin_root / "hooks"))
+    import prompt_router as PR
+
+    prompt = ("My Kaggle CV is 0.95 but the public LB is 0.81 with KFold on daily sales lag features; "
+              "how do I blend the OOF predictions and pick the final submissions?")
+    monkeypatch.delenv("KG_ROUTER_MAX", raising=False)
+    three = PR.route(prompt, True)
+    assert len(three) == 3
+    for value, n in (("2", 2), ("1", 1), ("9", 3), ("x", 3)):
+        monkeypatch.setenv("KG_ROUTER_MAX", value)
+        got = PR.route(prompt, True)
+        assert len(got) == n and set(got) <= set(three), (value, got)
+
+
+def test_a_grind_asks_before_a_push_or_submit_it_was_not_granted(plugin_root, ws):
+    """#185: what the user allowed a /kg-grind lives in grind.json, so a compaction or a new session cannot lose it."""
+    from kgkit import gpu as G
+    from kgkit import grind as GR
+
+    _gpu_kernel(ws, quota_h=20.0)
+    push = "kaggle kernels push -p kernels/x-train -t 10800"  # 3 h
+    sub = 'kaggle competitions submit demo -f subs/good.csv -m "0001_lgbm | CV 0.8"'
+    GR.start(ws, "sess-a", hours=4)  # no grants given: nothing is allowed
+    out = hook(plugin_root, "pre_tool.py", bash(push, ws))
+    assert out["permissionDecision"] == "ask" and "granted 0h of remote GPU" in out["permissionDecisionReason"]
+    out = hook(plugin_root, "pre_tool.py", bash(sub, ws))
+    assert out["permissionDecision"] == "ask" and "not granted submissions" in out["permissionDecisionReason"]
+
+    GR.start(ws, "sess-a", resume=True, grants={"gpu_hours": 4, "submit": True})
+    assert hook(plugin_root, "pre_tool.py", bash(push, ws)) is None
+    assert hook(plugin_root, "pre_tool.py", bash(sub, ws)) is None
+    # a run of the grind in flight reserves its cap: 4 h granted - 3 h reserved leaves 1 h, short of another 3 h push
+    G.log_run(ws, {"kernel": "me/y-train", "version": 1, "status": "running", "hours": 3, "accelerator": "NvidiaTeslaT4",
+                   "pushed_at": G._iso(G._now())})
+    out = hook(plugin_root, "pre_tool.py", bash(push, ws))
+    assert out["permissionDecision"] == "ask" and "all but 1.00h" in out["permissionDecisionReason"]
+    GR.stop(ws, "sess-a")  # no grind: the quota alone decides
+    assert hook(plugin_root, "pre_tool.py", bash(push, ws)) is None
+
+
+def test_session_end_releases_the_grind_the_session_drives(plugin_root, ws):
+    """#186: the next session resumes it at once, with no --takeover."""
+    from kgkit import grind as GR
+
+    GR.start(ws, "sess-a", hours=4)
+    end = {"hook_event_name": "SessionEnd", "session_id": "sess-b", "reason": "clear", "cwd": str(ws)}
+    assert hook(plugin_root, "session_end.py", end) is None
+    assert not GR.load(ws).get("yielded")  # another session's grind is left alone
+    assert hook(plugin_root, "session_end.py", {**end, "session_id": "sess-a"}) is None
+    assert GR.load(ws)["yielded"]
+    GR.start(ws, "sess-b", resume=True)  # would raise "driven by another session" without the release
+    assert hook(plugin_root, "session_end.py", {**end, "cwd": str(ws.parent)}) is None  # outside a workspace: nothing
+
+
+def _stop(plugin_root, payload: dict) -> dict | None:
+    r = subprocess.run([SH, str(plugin_root / "hooks" / "run.sh"), "audit_stop.py"], input=json.dumps(payload),
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout) if r.stdout.strip() else None
+
+
+def test_keep_going_sends_a_grind_turn_on_only_when_asked_and_never_loops(plugin_root, ws, monkeypatch):
+    """#187: opt-in (KG_GRIND_KEEP_GOING=1); a question to the user, a background waiter or no progress ends the turn."""
+    from kgkit import grind as GR
+    from kgkit.experiment import Ledger
+
+    import time
+
+    sid = f"keep-{time.time_ns()}"
+    stop = {"hook_event_name": "Stop", "session_id": sid, "cwd": str(ws),
+            "last_assistant_message": "Experiment 0001 logged. Next I will try f3."}
+    GR.start(ws, sid, experiments=5)
+    assert _stop(plugin_root, stop) is None  # not asked for: never holds
+    monkeypatch.setenv("KG_GRIND_KEEP_GOING", "1")
+    out = _stop(plugin_root, stop)
+    assert out["decision"] == "block" and f"kgkit grind next --session {sid}" in out["reason"]
+    assert _stop(plugin_root, stop) is None  # nothing changed since it held the turn: let it end
+    Ledger(ws).log("base", 0.8)  # progress: a new record
+    assert _stop(plugin_root, stop)["decision"] == "block"
+    Ledger(ws).log("f3", 0.81)
+    assert _stop(plugin_root, {**stop, "last_assistant_message": "Should I push it to Kaggle?"}) is None
+    assert _stop(plugin_root, {**stop, "background_tasks": [{"id": "b1", "type": "shell", "status": "running"}]}) is None
+    assert _stop(plugin_root, {**stop, "session_id": sid + "-other"}) is None  # not the session driving it
+    GR.yield_(ws, sid)
+    assert _stop(plugin_root, stop) is None  # released
