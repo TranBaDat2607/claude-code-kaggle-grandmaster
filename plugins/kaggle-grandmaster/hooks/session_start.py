@@ -277,22 +277,104 @@ def no_workspace(cwd: str) -> str:
             f"it bootstraps data, folds and a baseline from scratch.")
 
 
+# After a compaction Claude Code re-attaches the skills invoked in the session, newest first: each with its first
+# 5,000 tokens, 25,000 in all; the older ones are gone (#188). Its estimate: ~2.7 characters a token.
+REATTACH_EACH, REATTACH_ALL, CHARS_PER_TOKEN = 5_000, 25_000, 2.7
+PLUGIN_NAME = "kaggle-grandmaster"
+COMMAND_TAG = re.compile(r"<command-name>/?([\w:.-]+)</command-name>")
+
+
+def invoked_skills(transcript: str | os.PathLike) -> list[str] | None:
+    """The skills invoked in a session (the Skill tool, or a slash command), newest first, each once; plugin skills
+    by their bare name, others as named. None when the transcript cannot be read."""
+    import json
+
+    order: list[str] = []
+    try:
+        with open(transcript, encoding="utf-8") as f:
+            for line in f:
+                if '"Skill"' not in line and "<command-name>" not in line:
+                    continue
+                try:
+                    content = (json.loads(line).get("message") or {}).get("content")
+                except (ValueError, AttributeError):
+                    continue
+                items = content if isinstance(content, list) else [{"type": "text", "text": content or ""}]
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    if it.get("type") == "tool_use" and it.get("name") == "Skill":
+                        order.append(str((it.get("input") or {}).get("skill") or ""))
+                    elif it.get("type") == "text":
+                        order += COMMAND_TAG.findall(str(it.get("text") or ""))
+    except OSError:
+        return None
+    out: list[str] = []
+    for name in reversed(order):
+        name = name[len(PLUGIN_NAME) + 1:] if name.startswith(PLUGIN_NAME + ":") else name
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def _skill_tokens(name: str) -> int:
+    """A plugin skill's size in tokens, as Claude Code estimates it; another skill counts as the most that comes back."""
+    try:
+        return math.ceil(len((C.PLUGIN_ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8"))
+                         / CHARS_PER_TOKEN)
+    except (OSError, ValueError):
+        return REATTACH_EACH
+
+
+def dropped_skills(invoked: list[str]) -> list[str]:
+    """The plugin skills of ``invoked`` (newest first) that a compaction did not re-attach: past the 25,000 tokens."""
+    used, out = 0, []
+    for name in invoked:
+        used += min(_skill_tokens(name), REATTACH_EACH)
+        if used > REATTACH_ALL and (C.PLUGIN_ROOT / "skills" / name / "SKILL.md").is_file():
+            out.append(name)
+    return out
+
+
+def after_compaction(payload: dict) -> str:
+    """The brief's note after a compaction; the router forgets the skills it dropped, so it suggests them again."""
+    seen = C.router_seen_file(payload.get("session_id"))
+    invoked = invoked_skills(payload["transcript_path"]) if payload.get("transcript_path") else None
+    if invoked is None:  # no transcript to tell: as before #188, the router forgets them all
+        try:
+            if seen is not None:
+                seen.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return ("[kaggle-grandmaster] The conversation was compacted: plugin skills came back with only their first "
+                "~5,000 tokens, and the oldest may be gone. Before going on, load again with the Skill tool the "
+                "kaggle-grandmaster skills the current task needs.")
+    gone = dropped_skills(invoked)
+    if not gone:
+        return ""
+    try:
+        if seen is not None and seen.is_file():
+            import json
+
+            kept = [x for x in json.loads(seen.read_text(encoding="utf-8")) if x not in gone]
+            seen.write_text(json.dumps(kept), encoding="utf-8")
+    except (OSError, ValueError, TypeError):
+        pass
+    return ("[kaggle-grandmaster] The conversation was compacted and these skills did not come back (the most "
+            "recent come back, 25,000 tokens in all): " + ", ".join(gone) + ". Load again with the Skill tool those "
+            "the current task needs, and only those.")
+
+
 def main() -> None:
     payload = C.read_input()
     _export_env()
     C.mark_session_start(payload)  # the audit backstop (audit_stop.py) asks only about runs logged since
     parts = ["[kaggle-grandmaster] kgkit is a command on the Bash tool's PATH: run `kgkit <cmd>` with the Bash tool "
              f"(also on Windows; `kgkit --help` lists the commands). Templates in {KGKIT_HOME}/templates."]
-    if payload.get("source") == "compact":  # skills came back cut short: let the router suggest them again (#125)
-        seen = C.router_seen_file(payload.get("session_id"))
-        try:
-            if seen is not None:
-                seen.unlink(missing_ok=True)
-        except OSError:
-            pass
-        parts.append("[kaggle-grandmaster] The conversation was compacted: plugin skills came back with only their "
-                     "first ~5,000 tokens, and the oldest may be gone. Before going on, load again with the Skill tool "
-                     "the kaggle-grandmaster skills the current task needs.")
+    if payload.get("source") == "compact":  # skills that did not come back: suggested and loaded again (#125, #188)
+        note = after_compaction(payload)
+        if note:
+            parts.append(note)
     root = C.workspace(payload)
     if root is not None and payload.get("source") == "compact":
         try:  # `kgkit grind next` gives its warnings once per session: once more after the summary (#184)
