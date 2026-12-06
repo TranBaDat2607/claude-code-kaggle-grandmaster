@@ -28,7 +28,7 @@ SKILL_FIELDS = {
 }
 AGENT_FIELDS = {
     "name", "description", "tools", "disallowedTools", "model", "permissionMode", "mcpServers", "hooks",
-    "maxTurns", "skills", "initialPrompt", "memory", "effort", "background", "isolation", "color",
+    "maxTurns", "skills", "initialPrompt", "memory", "effort", "background", "isolation", "color", "omitClaudeMd",
 }
 NAME_MAX = 64  # F3 [BP]
 DESC_MAX = 1024  # D1 [BP]: the Agent Skills limit, stricter than Claude Code's 1,536 listing cut

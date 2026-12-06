@@ -490,6 +490,8 @@ def test_template_keeps_a_short_current_state_and_no_journal(tmp_path, capsys):
     assert "`reports/journal.md`" in state and "@reports" not in text  # an @import would load the journal at launch
     assert LY.dated_entries(text) == 0
     assert len(text.splitlines()) <= LY.CLAUDE_MD_MAX_LINES - 40  # room for Current state and the repo's own lines
+    # #191: it loads into every turn and most subagents; detail lives in the skills. 7,414 -> ~3,800 characters
+    assert len(text) <= 4_000, len(text)
     assert LY.claude_md_line(tmp_path) == ""
 
 
