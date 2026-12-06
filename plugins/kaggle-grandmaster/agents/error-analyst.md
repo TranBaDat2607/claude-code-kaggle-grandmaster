@@ -3,8 +3,6 @@ name: error-analyst
 description: Analyses the out-of-fold errors of the accepted baseline or a named model and turns them into ranked experiment ideas. Use when progress stalls or to decide what to try next.
 tools: Bash, TaskStop, Read, Write, Glob, Grep
 model: inherit
-skills:
-  - grandmaster-playbook
 color: orange
 ---
 

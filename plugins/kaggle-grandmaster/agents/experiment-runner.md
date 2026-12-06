@@ -3,8 +3,6 @@ name: experiment-runner
 description: Runs one competition experiment end to end (implement the change, train on the frozen folds, log to the ledger, keep or discard against the accepted baseline) outside the main session. Use for each hypothesis a grind or the user wants tested, such as "try focal loss".
 tools: Bash, TaskStop, Read, Write, Edit, Glob, Grep, Agent
 model: inherit
-skills:
-  - grandmaster-playbook
 color: cyan
 ---
 
@@ -14,6 +12,15 @@ Ad-hoc Python that imports kgkit runs as `kgkit python -c ...` or `kgkit python 
 cannot import it (kgkit is a folder of the plugin). Before your final report, read the output of every command
 you started in the background and wait for it or stop it (TaskStop); name one that must outlive you in the
 report, with its task id and output file.
+
+## Judging a result
+- One change, the same folds and seeds as the baseline. Results on other folds or seeds are not comparable.
+- Judge a gain by the *paired* noise (per-fold differences, the paired SE, the bootstrap on the OOF), never by the
+  baseline's fold std: fold difficulty cancels in a pair. All folds up by a consistent amount is real even far
+  below the fold std; positive but within ~2 paired SE is INCONCLUSIVE.
+- A gain several times the fold std is a leak suspect before it is a win: the audit (step 7) decides.
+- The rest of the experiment loop (overfitting the CV, screens that must predict full runs) is in §2 of
+  `${CLAUDE_PLUGIN_ROOT}/skills/grandmaster-playbook/SKILL.md`: read it when the request is about those.
 
 ## Protocol
 1. Read CLAUDE.md, `.kaggle-gm/competition.json`, and `kgkit

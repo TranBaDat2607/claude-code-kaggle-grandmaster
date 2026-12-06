@@ -20,9 +20,9 @@ PRELOAD = {
     "solution-researcher": ["competition-recon"],
     "data-detective": ["validation-strategy"],
     "validation-auditor": ["validation-strategy", "cv-lb-debugging"],
-    "error-analyst": ["grandmaster-playbook"],
+    "error-analyst": [],  # #192: its procedure is self-contained
     "feature-engineer": ["tabular-mastery"],
-    "experiment-runner": ["grandmaster-playbook"],
+    "experiment-runner": [],  # #192: the judging rules of the playbook's §2 are in its prompt
     "ensemble-architect": ["ensembling"],
     "kernel-packager": ["code-competitions"],
 }
@@ -31,7 +31,7 @@ MODEL = {  # sonnet: reading, summarising, assembling; inherit: judgement, train
     "validation-auditor": "inherit", "data-detective": "inherit", "error-analyst": "inherit", "ensemble-architect": "inherit",
     "experiment-runner": "inherit", "feature-engineer": "inherit",
 }
-PRELOAD_BUDGET = 20_000  # characters of preloaded SKILL.md per agent, paid every time it starts
+PRELOAD_BUDGET = 17_500  # characters of preloaded SKILL.md per agent, paid every time it starts
 
 
 def _agent(path: Path) -> tuple[dict, str]:
@@ -52,7 +52,7 @@ def test_every_agent_is_covered():
 @pytest.mark.parametrize("path", AGENTS, ids=lambda p: p.stem)
 def test_agent_preloads_its_skills_and_runs_on_its_model(path):
     fields, _ = _agent(path)
-    assert fields.get("skills") == PRELOAD[path.stem], f"{path.stem}: skills {fields.get('skills')!r}"
+    assert (fields.get("skills") or []) == PRELOAD[path.stem], f"{path.stem}: skills {fields.get('skills')!r}"
     assert fields.get("model") == MODEL[path.stem], f"{path.stem}: model {fields.get('model')!r}"
 
 
