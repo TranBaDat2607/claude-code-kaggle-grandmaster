@@ -136,7 +136,9 @@ ungranted submit asks the user. Then the loop runs without waiting on the user; 
 ## Running a long grind
 The grind's state is in `.kaggle-gm/grind.json`, so the conversation can be short-lived. Two ways:
 - **One conversation** (with `/goal` or auto-compact): the brief re-injects the grind after each compaction and
-  `grind next` gives what the iteration needs. Simplest; the context grows with every iteration.
+  `grind next` gives what the iteration needs. Simplest; the context grows with every iteration. With
+  `KG_GRIND_KEEP_GOING=1` in the environment, a turn that ends mid-budget without a question to the user is sent on
+  to the next iteration (once per bit of progress, so it never loops).
 - **A fresh context per iteration**: `/clear`, then `/kg-grind resume once`; or unattended, after
   `kgkit permissions --write`, a shell loop such as
   `while kgkit grind status --json | grep -q '"spent": false'; do claude -p "/kaggle-grandmaster:kg-grind resume once"; done`.

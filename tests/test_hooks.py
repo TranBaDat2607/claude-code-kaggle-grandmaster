@@ -941,3 +941,36 @@ def test_session_end_releases_the_grind_the_session_drives(plugin_root, ws):
     assert GR.load(ws)["yielded"]
     GR.start(ws, "sess-b", resume=True)  # would raise "driven by another session" without the release
     assert hook(plugin_root, "session_end.py", {**end, "cwd": str(ws.parent)}) is None  # outside a workspace: nothing
+
+
+def _stop(plugin_root, payload: dict) -> dict | None:
+    r = subprocess.run([SH, str(plugin_root / "hooks" / "run.sh"), "audit_stop.py"], input=json.dumps(payload),
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout) if r.stdout.strip() else None
+
+
+def test_keep_going_sends_a_grind_turn_on_only_when_asked_and_never_loops(plugin_root, ws, monkeypatch):
+    """#187: opt-in (KG_GRIND_KEEP_GOING=1); a question to the user, a background waiter or no progress ends the turn."""
+    from kgkit import grind as GR
+    from kgkit.experiment import Ledger
+
+    import time
+
+    sid = f"keep-{time.time_ns()}"
+    stop = {"hook_event_name": "Stop", "session_id": sid, "cwd": str(ws),
+            "last_assistant_message": "Experiment 0001 logged. Next I will try f3."}
+    GR.start(ws, sid, experiments=5)
+    assert _stop(plugin_root, stop) is None  # not asked for: never holds
+    monkeypatch.setenv("KG_GRIND_KEEP_GOING", "1")
+    out = _stop(plugin_root, stop)
+    assert out["decision"] == "block" and f"kgkit grind next --session {sid}" in out["reason"]
+    assert _stop(plugin_root, stop) is None  # nothing changed since it held the turn: let it end
+    Ledger(ws).log("base", 0.8)  # progress: a new record
+    assert _stop(plugin_root, stop)["decision"] == "block"
+    Ledger(ws).log("f3", 0.81)
+    assert _stop(plugin_root, {**stop, "last_assistant_message": "Should I push it to Kaggle?"}) is None
+    assert _stop(plugin_root, {**stop, "background_tasks": [{"id": "b1", "type": "shell", "status": "running"}]}) is None
+    assert _stop(plugin_root, {**stop, "session_id": sid + "-other"}) is None  # not the session driving it
+    GR.yield_(ws, sid)
+    assert _stop(plugin_root, stop) is None  # released
