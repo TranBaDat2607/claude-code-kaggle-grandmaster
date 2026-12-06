@@ -294,6 +294,13 @@ def main() -> None:
                      "first ~5,000 tokens, and the oldest may be gone. Before going on, load again with the Skill tool "
                      "the kaggle-grandmaster skills the current task needs.")
     root = C.workspace(payload)
+    if root is not None and payload.get("source") == "compact":
+        try:  # `kgkit grind next` gives its warnings once per session: once more after the summary (#184)
+            from kgkit import grind as GR
+
+            GR.forget_said(root, payload.get("session_id"))
+        except Exception:
+            pass
     if root is not None:
         C.RG.refresh_hooks(root)  # a plugin update moved kgkit: the git hooks follow it
         b = brief(root)

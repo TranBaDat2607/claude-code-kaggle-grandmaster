@@ -844,6 +844,20 @@ def cmd_grind(a):
             GR.note_started(root, a.session, a.started, a.cmd)
             print(f"in flight: {a.started}")
             return
+        elif a.action == "next":
+            if a.kaggle:
+                from . import gpu as G
+
+                G.refresh_runs(root)
+            from .experiment import Ledger
+
+            seed = _seed_noise_line(Ledger(root))
+            lines = GR.next_lines(root, a.session, extra=(seed,) if seed and "not measured" in seed else ())
+            if lines is None:
+                raise SystemExit("no grind in progress (`kgkit grind start --budget 4h|10 --session "
+                                 "${CLAUDE_SESSION_ID}`)")
+            print("\n".join(lines))
+            return
         elif a.action == "stop":
             g = GR.stop(root, a.session, a.reason)
             print("no grind in progress" if g is None else
@@ -4538,7 +4552,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("grind", help="a /kg-grind loop's budget, progress and runs, kept in .kaggle-gm/grind.json so "
                                      "a compacted or new session continues it (#125)")
-    s.add_argument("action", choices=["start", "status", "note", "stop"])
+    s.add_argument("action", choices=["start", "status", "next", "note", "stop"],
+                   help="next: what one iteration needs, in a few lines (budget, grants, runs in flight, baselines, "
+                        "backlog top, warnings not given to this session yet)")
     s.add_argument("--session", default="", help="the Claude Code session that drives it (${CLAUDE_SESSION_ID})")
     s.add_argument("--budget", help="start: 4h, 90m, 10 (experiments) or 4h,10")
     s.add_argument("--focus", default="")
@@ -4552,7 +4568,8 @@ def build_parser() -> argparse.ArgumentParser:
                                                               "in this grind (default no)")
     s.add_argument("--started", metavar="NAME", help="note: the run's name (its ledger / artifacts name)")
     s.add_argument("--cmd", default="", help="note --started: the command that runs it")
-    s.add_argument("--kaggle", action="store_true", help="status: ask Kaggle for the runs it still has in flight")
+    s.add_argument("--kaggle", action="store_true", help="status, next: ask Kaggle for the runs it still has in "
+                                                          "flight")
     s.add_argument("--reason", default="", help="stop: why it ended")
     s.set_defaults(fn=cmd_grind)
 

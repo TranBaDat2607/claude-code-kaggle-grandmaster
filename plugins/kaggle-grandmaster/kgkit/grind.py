@@ -445,3 +445,96 @@ def format_status(s: dict) -> str:
     for r in s.get("runs", []):
         lines.append(f"  [{r['state']}] {r['name']}: {r['detail']}" + (f" -> {r['resume']}" if r.get("resume") else ""))
     return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------------------------------- one orient call
+DECISIONS_WARN = {"kfold": 20, "holdout": 10}  # as `kgkit status`
+
+
+def _said_key(line: str) -> str:
+    """A warning's identity across calls: its words, not its numbers ("23 decisions" and "24 decisions" are one)."""
+    return "".join(c for c in line[:80] if not c.isdigit())
+
+
+def next_lines(root, session: str | None, now: float | None = None, extra: tuple = ()) -> list[str] | None:
+    """`kgkit grind next`: what one iteration of the loop needs, in a few lines, instead of `grind status` +
+    `kgkit status` + `ledger tracks` + reading reports every time (#184): the budget and grants, the runs in flight
+    and what to do with each, the accepted baseline of each model line, the top backlog ideas with their challenge
+    tier, and the warnings this session has not been given yet (each once; ``extra``: more of them, worked out by
+    the caller, such as the seed noise, which needs numpy). None without a grind in progress."""
+    from . import backlog as B
+    from . import challenge as CH
+    from . import evalset as E
+    from . import permissions as PM
+    from . import progress as PG
+
+    now = time.time() if now is None else now
+    s = status(root, session, now)
+    if s is None:
+        return None
+    out = [f"grind {s['id']}: {_progress(s)}" + (f", focus: {s['focus']}" if s.get("focus") else "")
+           + ("; BUDGET SPENT: finish the run in flight, write the report, then `kgkit grind stop`" if s["spent"] else "")]
+    if s.get("grants_line"):
+        out.append(s["grants_line"])
+    runs = [r for r in reconcile(root, s) if r["state"] != "done"]
+    for r in runs:
+        out.append(f"  [{r['state']}] {r['name']}: {r['detail']}" + (f" -> {r['resume']}" if r.get("resume") else ""))
+    st = S.load(root)
+    recs = []
+    p = Path(root) / S.STATE_DIR / "ledger.jsonl"
+    try:
+        for line in p.read_text(encoding="utf-8").splitlines():
+            try:
+                recs.append(json.loads(line))
+            except ValueError:
+                continue
+    except OSError:
+        pass
+    base = E.accepted_baseline(recs)
+    if base is not None:
+        cv = f"CV {base['cv']:.5f}" if isinstance(base.get("cv"), (int, float)) else "LB-only"
+        heads = [f"track {t} {h['id']}" for t, h in E.track_heads(recs).items() if h["id"] != base["id"]]
+        out.append(f"accepted baseline: {base['id']} {cv} (the parent of the next run)"
+                   + (f"; other lines: {', '.join(heads)}" if heads else ""))
+    else:
+        out.append("no accepted baseline: decide one before the loop goes on (`kgkit ledger decide <id> baseline`)")
+    holdout = bool(st and getattr(st, "holdout", False))
+    noise = E.recent_noise(root, E.current_key(root, st)) if st else None
+    if noise:
+        out.append(f"recent paired noise: {E.format_noise(noise)}")
+    out += CH.top_lines(root, B.Backlog(root).ranked()[:3], "backlog top") or [
+        "backlog: no open idea: refill it (loop step 2) before picking"]
+    warn = []
+    if st is not None:
+        warn += PG.lines(root, st, recs)
+        n_dec = E.decisions_on(recs, E.current_key(root, st), holdout)
+        if n_dec >= DECISIONS_WARN["holdout" if holdout else "kfold"]:
+            warn.append(f"{n_dec} decisions on this evaluation set: the CV is getting optimistic; recheck the "
+                        "accepted chain (loop step 8)")
+    warn += [w for w in extra if w]
+    perm = PM.status_line(Path(root))
+    if perm:
+        warn.append(perm)
+    with FL.locked(_path(root)):
+        g = load(root)
+        if g is not None:
+            said = g.setdefault("said", {})
+            mine = said.get(session or "", [])
+            new = [w for w in warn if _said_key(w) not in mine]
+            if session and new:
+                said[session] = mine + [_said_key(w) for w in new]
+                _save(root, g)
+            warn = new
+    out += [f"note: {w}" for w in warn]
+    return out
+
+
+def forget_said(root, session: str | None) -> None:
+    """After a compaction the warnings `next` gave this session may be gone from it: give them again."""
+    if not session:
+        return
+    with FL.locked(_path(root)):
+        g = load(root)
+        if g is not None and session in g.get("said", {}):
+            del g["said"][session]
+            _save(root, g)

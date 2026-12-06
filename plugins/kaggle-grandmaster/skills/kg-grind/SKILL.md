@@ -75,10 +75,11 @@ ungranted submit asks the user. Then the loop runs without waiting on the user; 
   memory issues, or the budget is spent.
 
 ## Loop
-1. **Orient**: `kgkit grind status --session ${CLAUDE_SESSION_ID}` (budget left, runs in flight; on BUDGET SPENT go
-   to the final report), `kgkit status` (accepted baseline, decisions on these folds, backlog top),
-   `kgkit ledger tracks` (each model line's baseline and gain per hour, and whether the ensemble is behind),
-   CLAUDE.md `## Current state`, `reports/` (recon, eda, error analyses, `journal.md`).
+1. **Orient**, in one call: `kgkit grind next --session ${CLAUDE_SESSION_ID}` (budget and grants, runs in flight
+   and what to do with each, the accepted baseline of each model line, the backlog top with each idea's challenge
+   tier, and the warnings this session has not had yet; on BUDGET SPENT go to the final report). Read `reports/`
+   (recon, eda, error analyses, `journal.md`) once, before the first iteration, not in every one. Run
+   `kgkit ledger tracks` only when deciding which model line gets the next hours (step 3).
 2. **Backlog**: `kgkit backlog list`. Refill it when fewer than ~5 open ideas by
    (a) dispatching `error-analyst` on the accepted baseline, (b) the domain skill's untried levers,
    (c) `solution-researcher` / `kgkit kernels pull` for prior art, (d) when runs are long or `gpu collect` reports
