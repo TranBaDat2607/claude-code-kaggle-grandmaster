@@ -1,6 +1,6 @@
 ---
 name: kernel-packager
-description: Packages a solution for a Kaggle code competition — builds the offline inference notebook/script, uploads model weights, code and wheels as Kaggle datasets, writes kernel-metadata.json with internet disabled, estimates runtime on the hidden test, and pushes/polls the kernel. Use when preparing or debugging a code-competition submission.
+description: Packages a solution for a Kaggle code competition (offline inference notebook, weights and wheels as datasets, runtime estimate, push) and follows the run. Use when preparing or debugging a code-competition submission.
 tools: Bash, TaskStop, Read, Write, Edit, Glob, Grep
 model: sonnet
 skills:

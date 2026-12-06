@@ -56,7 +56,7 @@ The description is what Claude uses to choose a skill from possibly 100+ others 
 | D4 | It says **what** the skill does and **when** to use it: a skill Claude may load on its own has a trigger clause (`Use when ...`, `when the user ...`, `before/after ...`) | BP | `test_skill_standard.py::test_description_says_when` |
 | D5 | The key use case and the words a user would type come **first**: the listing may cut the end | CC | review |
 | D6 | Specific terms (`OOF`, `adversarial validation`, `QWK`), not vague ones ("Helps with competitions") | BP | review |
-| D7 | No inventory of subtopics: the body holds those. One sentence on what, one on when, is the shape | BP, CC | review, and the budget below |
+| D7 | No inventory of subtopics: the body holds those. One sentence on what, one on when, is the shape. Agents too: the Agent tool lists every agent's description on every turn | BP, CC | review, and the budgets below |
 
 Good: `Diagnoses a gap between cross-validation and the public leaderboard. Use when CV and LB disagree, a score jumps
 unexpectedly, or a submission scores far from its CV.`
@@ -70,6 +70,7 @@ parity, distribution shift, LB noise estimation, ...` (a list, no trigger, and t
 |---|---|---|---|
 | B1 | The total listing text (`description` + `when_to_use`) of the skills Claude may load on its own stays under a cap that only goes **down** (5,850 characters after #130, from 11,116). On a 200K-context model the whole listing, every plugin and built-in skill included, gets about 2,000 tokens. A new skill pays for its description by shortening others, or is slash-only (B2) | CC | `test_skill_standard.py::test_listing_fits_the_budget` |
 | B2 | A command that the user always starts by name, and that neither the prompt router nor another skill loads, is a candidate for `disable-model-invocation: true`: it then costs no listing budget [CC]. Update `SIDE_EFFECTS` in `tests/test_skills.py` with it | CC | review |
+| B3 | The agents' descriptions together stay under a cap that only goes **down** (2,100 characters after #193, from 3,502): the Agent tool's listing sends them on every turn of the main conversation | CC | `test_skill_standard.py::test_agent_listing_fits_the_budget` |
 
 Check a real session with `/context` (the Skills row) or `/doctor` on a Sonnet model, not only the 1M-context one.
 

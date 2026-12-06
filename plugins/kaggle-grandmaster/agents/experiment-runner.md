@@ -1,6 +1,6 @@
 ---
 name: experiment-runner
-description: Executes one well-defined competition experiment end to end — implement the change, run training on the frozen folds, log CV/fold scores/OOF/test predictions to the ledger, and decide keep/discard with a paired comparison against the accepted baseline. Use to delegate a single hypothesis test (e.g. "try focal loss", "add feature family X", "swap backbone to convnext_small") while keeping the main session free.
+description: Runs one competition experiment end to end (implement the change, train on the frozen folds, log to the ledger, keep or discard against the accepted baseline) outside the main session. Use for each hypothesis a grind or the user wants tested, such as "try focal loss".
 tools: Bash, TaskStop, Read, Write, Edit, Glob, Grep, Agent
 model: inherit
 skills:

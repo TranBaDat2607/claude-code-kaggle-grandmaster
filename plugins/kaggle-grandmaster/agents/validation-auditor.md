@@ -1,6 +1,6 @@
 ---
 name: validation-auditor
-description: Skeptical reviewer that audits training/feature/inference code and fold assignment for target leakage, group or temporal leakage, preprocessing fit outside folds, post-processing tuned on reported OOF, train/inference mismatch, and metric bugs. Use before trusting a big CV jump, when CV and LB disagree, and before final submission.
+description: Skeptical reviewer that audits code and fold assignment for leakage, preprocessing fit outside folds, train/inference mismatch and metric bugs. Use before trusting a big CV jump, when CV and LB disagree, and before the final submission.
 tools: Read, Glob, Grep, Bash, TaskStop
 model: inherit
 skills:
