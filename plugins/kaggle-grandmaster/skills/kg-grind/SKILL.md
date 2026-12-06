@@ -1,7 +1,7 @@
 ---
 name: kg-grind
 description: "Autonomous improvement loop: picks backlog ideas, runs each as an experiment, keeps or discards it, within a time or experiment budget. Use to improve the score hands-off."
-argument-hint: "[resume | budget, e.g. 4h or 10 experiments] [focus area] [--sweep]"
+argument-hint: "[resume [once] | budget, e.g. 4h or 10 experiments] [focus area] [--sweep]"
 allowed-tools:
   - Read
   - Glob
@@ -130,6 +130,18 @@ ungranted submit asks the user. Then the loop runs without waiting on the user; 
    (`grandmaster-playbook`, "Guarding against overfitting the CV itself"). If `kgkit backlog fidelity` or
    `kgkit sweep fidelity` shows screens disagree with full runs, raise screen fidelity before promoting more ideas.
 9. Repeat until the budget is exhausted, then `kgkit grind stop --session ${CLAUDE_SESSION_ID} --reason "<budget spent | why it stopped>"`.
+   With `resume once`: after one iteration (steps 1-6), `kgkit grind yield --session ${CLAUDE_SESSION_ID}` and end
+   the turn with a two-line summary.
+
+## Running a long grind
+The grind's state is in `.kaggle-gm/grind.json`, so the conversation can be short-lived. Two ways:
+- **One conversation** (with `/goal` or auto-compact): the brief re-injects the grind after each compaction and
+  `grind next` gives what the iteration needs. Simplest; the context grows with every iteration.
+- **A fresh context per iteration**: `/clear`, then `/kg-grind resume once`; or unattended, after
+  `kgkit permissions --write`, a shell loop such as
+  `while kgkit grind status --json | grep -q '"spent": false'; do claude -p "/kaggle-grandmaster:kg-grind resume once"; done`.
+  Each iteration starts from the same small context. A session that ends releases the grind (a SessionEnd hook,
+  or `kgkit grind yield`), so the next one resumes it with no `--takeover`.
 
 ## Sweeps (`--sweep`, or an idea that is many values of one lever)
 Several values of one lever (learning rates, augmentation sets, backbones, loss weights, prompts) are one

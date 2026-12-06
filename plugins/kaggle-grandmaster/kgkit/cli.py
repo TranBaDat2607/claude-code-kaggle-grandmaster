@@ -858,6 +858,13 @@ def cmd_grind(a):
                                  "${CLAUDE_SESSION_ID}`)")
             print("\n".join(lines))
             return
+        elif a.action == "yield":
+            if GR.yield_(root, a.session) is None:
+                print("nothing to release: no grind in progress, or this session does not drive it")
+            else:
+                print("released: the grind stays in progress; `/kg-grind resume` (`kgkit grind start --resume`) "
+                      "continues it from any session, with no --takeover")
+            return
         elif a.action == "stop":
             g = GR.stop(root, a.session, a.reason)
             print("no grind in progress" if g is None else
@@ -872,9 +879,16 @@ def cmd_grind(a):
         G.refresh_runs(root)
     s = GR.status(root, a.session)
     if s is None:
+        if a.json:
+            print("null")
+            return
         print("no grind in progress (`kgkit grind start --budget 4h|10 --session ${CLAUDE_SESSION_ID}`)")
         return
     s["runs"] = GR.reconcile(root, s)
+    if a.json:  # for a script that drives the loop with a fresh context per iteration (`claude -p`, #186)
+        s.pop("said", None)
+        print(json.dumps(s, indent=1, default=str))
+        return
     print(GR.format_status(s))
 
 
@@ -4552,14 +4566,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("grind", help="a /kg-grind loop's budget, progress and runs, kept in .kaggle-gm/grind.json so "
                                      "a compacted or new session continues it (#125)")
-    s.add_argument("action", choices=["start", "status", "next", "note", "stop"],
+    s.add_argument("action", choices=["start", "status", "next", "note", "yield", "stop"],
                    help="next: what one iteration needs, in a few lines (budget, grants, runs in flight, baselines, "
-                        "backlog top, warnings not given to this session yet)")
+                        "backlog top, warnings not given to this session yet); yield: this session stops driving the "
+                        "grind and leaves it in progress (a resume needs no --takeover)")
     s.add_argument("--session", default="", help="the Claude Code session that drives it (${CLAUDE_SESSION_ID})")
     s.add_argument("--budget", help="start: 4h, 90m, 10 (experiments) or 4h,10")
     s.add_argument("--focus", default="")
     s.add_argument("--resume", action="store_true", help="start: continue the grind in progress from this session")
     s.add_argument("--takeover", action="store_true", help="start --resume: even if another session drove it lately")
+    s.add_argument("--json", action="store_true", help="status: the grind as JSON (null when none), for a script "
+                                                       "that runs one iteration per `claude -p`")
     s.add_argument("--gpu-hours", type=float, help="start: remote GPU/TPU hours the user allowed this grind (default 0: "
                                                    "a push asks); on --resume, changes it")
     s.add_argument("--submit", choices=["yes", "no"], help="start: whether the user allowed autonomous submissions "

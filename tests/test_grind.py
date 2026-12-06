@@ -202,3 +202,33 @@ def test_next_gives_one_iteration_what_it_needs_and_each_warning_once(tmp_path, 
     GR.stop(ws, "sess-a", now=T0 + 300)
     with pytest.raises(SystemExit, match="no grind in progress"):
         cli.main(["grind", "next", "--session", "sess-c"])
+
+
+def test_a_released_grind_resumes_with_no_takeover_and_the_gap_does_not_count(tmp_path, capsys, monkeypatch):
+    """#186: a session that ends (or hands over to a fresh context) releases the grind."""
+    from kgkit import cli
+
+    ws = _ws(tmp_path)
+    GR.start(ws, "sess-a", hours=4, now=T0)
+    assert GR.yield_(ws, "sess-b", now=T0 + 600) is None  # not its grind
+    assert GR.yield_(ws, "sess-a", now=T0 + 600)["yielded"] == T0 + 600
+    GR.status(ws, "sess-a", now=T0 + 900)  # a heartbeat after the release counts nothing
+    s = GR.status(ws, None, now=T0 + 900)
+    assert s["active_hours"] == pytest.approx(600 / 3600) and "released by session sess-a" in s["driver"]
+    assert "released by session" in GR.brief_line(ws, now=T0 + 900)
+    GR.start(ws, "sess-b", resume=True, now=T0 + 1000)  # 400 s later: no --takeover needed
+    s = GR.status(ws, "sess-b", now=T0 + 1600)
+    assert s["owner"] == "sess-b" and "yielded" not in s and s["active_hours"] == pytest.approx(1200 / 3600)
+    GR.yield_(ws, "sess-b", now=T0 + 1600)
+    GR.start(ws, "sess-b", resume=True, now=T0 + 5000)  # the same session coming back: a new segment, gap not counted
+    assert GR.status(ws, "sess-b", now=T0 + 5000)["active_hours"] == pytest.approx(1200 / 3600)
+
+    monkeypatch.chdir(ws)
+    cli.main(["grind", "status", "--json"])
+    out = json.loads(capsys.readouterr().out)
+    assert out["owner"] == "sess-b" and out["spent"] is False and out["runs"] == [] and "said" not in out
+    cli.main(["grind", "yield", "--session", "sess-b"])
+    assert "released" in capsys.readouterr().out
+    GR.stop(ws, "sess-b")
+    cli.main(["grind", "status", "--json"])
+    assert capsys.readouterr().out.strip() == "null"

@@ -927,3 +927,17 @@ def test_a_grind_asks_before_a_push_or_submit_it_was_not_granted(plugin_root, ws
     assert out["permissionDecision"] == "ask" and "all but 1.00h" in out["permissionDecisionReason"]
     GR.stop(ws, "sess-a")  # no grind: the quota alone decides
     assert hook(plugin_root, "pre_tool.py", bash(push, ws)) is None
+
+
+def test_session_end_releases_the_grind_the_session_drives(plugin_root, ws):
+    """#186: the next session resumes it at once, with no --takeover."""
+    from kgkit import grind as GR
+
+    GR.start(ws, "sess-a", hours=4)
+    end = {"hook_event_name": "SessionEnd", "session_id": "sess-b", "reason": "clear", "cwd": str(ws)}
+    assert hook(plugin_root, "session_end.py", end) is None
+    assert not GR.load(ws).get("yielded")  # another session's grind is left alone
+    assert hook(plugin_root, "session_end.py", {**end, "session_id": "sess-a"}) is None
+    assert GR.load(ws)["yielded"]
+    GR.start(ws, "sess-b", resume=True)  # would raise "driven by another session" without the release
+    assert hook(plugin_root, "session_end.py", {**end, "cwd": str(ws.parent)}) is None  # outside a workspace: nothing

@@ -114,15 +114,16 @@ def start(root, session: str, hours: float | None = None, experiments: int | Non
         if g is None and resume:
             raise GrindError("no grind in progress to resume: start one with `kgkit grind start --budget <4h|10>`")
         if g is not None:  # resume
-            if g["owner"] == session:
+            if g["owner"] == session and not g.get("yielded"):
                 g["segments"][-1]["last"] = now
             else:
                 idle = now - g["segments"][-1]["last"]
-                if idle < STALE_S and not takeover:
+                if idle < STALE_S and not takeover and not g.get("yielded"):
                     raise GrindError(f"the grind is driven by another session ({g['owner'][:12]}, active "
                                      f"{_ago(idle)}): two loops would race each other. If that session is gone, "
                                      "resume with --takeover")
                 g["owner"] = session
+                g.pop("yielded", None)
                 g["segments"].append({"session": session, "start": now, "last": now})
             if grants or "grants" not in g:
                 _granted(g, grants)
@@ -144,7 +145,7 @@ def start(root, session: str, hours: float | None = None, experiments: int | Non
 
 
 def _beat(g: dict, session: str | None, now: float) -> bool:
-    if session and g["owner"] == session:
+    if session and g["owner"] == session and not g.get("yielded"):
         g["segments"][-1]["last"] = max(g["segments"][-1]["last"], now)
         return True
     return False
@@ -374,11 +375,29 @@ def status(root, session: str | None = None, now: float | None = None) -> dict |
         out["experiments_left"] = max(0, g["budget"]["experiments"] - out["experiments_done"])
     out["spent"] = out.get("hours_left", 1) <= 0 or out.get("experiments_left", 1) <= 0
     out["idle_s"] = now - g["segments"][-1]["last"]
+    out["driver"] = (f"released by session {g['owner'][:12]} {_ago(now - g['yielded'])}: `--resume` needs no "
+                     "--takeover" if g.get("yielded") else
+                     f"driven by session {g['owner'][:12]}, last active {_ago(out['idle_s'])}")
     try:
         out["grants_line"] = grants_line(root, g)
     except (OSError, ValueError, KeyError):
         out["grants_line"] = ""
     return out
+
+
+def yield_(root, session: str | None, now: float | None = None) -> dict | None:
+    """``session`` stops driving the grind but leaves it in progress (it ends, or hands over to a fresh context): the
+    time until another session resumes it does not count, and that one needs no ``--takeover`` (#186). None when
+    there is no grind or ``session`` does not drive it."""
+    now = time.time() if now is None else now
+    with FL.locked(_path(root)):
+        g = load(root)
+        if g is None or not session or g["owner"] != session or g.get("yielded"):
+            return None
+        _beat(g, session, now)
+        g["yielded"] = now
+        _save(root, g)
+        return g
 
 
 def stop(root, session: str | None = None, reason: str = "", now: float | None = None) -> dict | None:
@@ -423,8 +442,7 @@ def brief_line(root, now: float | None = None) -> str:
     for r in runs:
         counts[r["state"]] = counts.get(r["state"], 0) + 1
     flight = ", ".join(f"{n} {k}" for k, n in counts.items() if k != "done")
-    return (f"Grind in progress since {_when(s['started'])} (session {s['owner'][:12]}, last active "
-            f"{_ago(s['idle_s'])}): {_progress(s)}" + ("; BUDGET SPENT" if s["spent"] else "")
+    return (f"Grind in progress since {_when(s['started'])} ({s['driver']}): {_progress(s)}" + ("; BUDGET SPENT" if s["spent"] else "")
             + (f"; runs it started: {flight}" if flight else "")
             + (f"; {s['grants_line']}" if s.get("grants_line") else "")
             + ". Continue it with `/kg-grind resume` (`kgkit grind status` lists each run and how to pick it up); "
@@ -433,7 +451,7 @@ def brief_line(root, now: float | None = None) -> str:
 
 def format_status(s: dict) -> str:
     lines = [f"grind {s['id']}: {_progress(s)}" + (f", focus: {s['focus']}" if s.get("focus") else ""),
-             f"driven by session {s['owner'][:12]}, last active {_ago(s['idle_s'])}; {len(s['segments'])} session(s)"]
+             f"{s['driver']}; {len(s['segments'])} session(s)"]
     if "hours_left" in s:
         lines.append(f"hours left: {s['hours_left']:.2f}")
     if "experiments_left" in s:
