@@ -834,8 +834,10 @@ def cmd_grind(a):
     try:
         if a.action == "start":
             b = GR.parse_budget(a.budget) if a.budget else {}
+            yes = {"yes": True, "no": False, None: None}
+            grants = {"gpu_hours": a.gpu_hours, "submit": yes[a.submit], "unaudited": yes[a.unaudited]}
             GR.start(root, a.session, hours=b.get("hours"), experiments=b.get("experiments"), focus=a.focus,
-                     resume=a.resume, takeover=a.takeover)
+                     resume=a.resume, takeover=a.takeover, grants={k: v for k, v in grants.items() if v is not None})
         elif a.action == "note":
             if not a.started:
                 raise SystemExit("grind note needs --started <name> --cmd \"<command>\"")
@@ -4542,6 +4544,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--focus", default="")
     s.add_argument("--resume", action="store_true", help="start: continue the grind in progress from this session")
     s.add_argument("--takeover", action="store_true", help="start --resume: even if another session drove it lately")
+    s.add_argument("--gpu-hours", type=float, help="start: remote GPU/TPU hours the user allowed this grind (default 0: "
+                                                   "a push asks); on --resume, changes it")
+    s.add_argument("--submit", choices=["yes", "no"], help="start: whether the user allowed autonomous submissions "
+                                                           "(default no: a submit asks)")
+    s.add_argument("--unaudited", choices=["yes", "no"], help="start: whether the user allowed `exp finish --unaudited` "
+                                                              "in this grind (default no)")
     s.add_argument("--started", metavar="NAME", help="note: the run's name (its ledger / artifacts name)")
     s.add_argument("--cmd", default="", help="note --started: the command that runs it")
     s.add_argument("--kaggle", action="store_true", help="status: ask Kaggle for the runs it still has in flight")

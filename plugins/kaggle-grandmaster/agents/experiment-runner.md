@@ -41,8 +41,8 @@ report, with its task id and output file.
    runs use background execution and check on progress rather than blocking. With no local GPU,
    the run goes to Kaggle via `kgkit gpu build/push/wait/collect` (the `kaggle-gpu` skill: read `${CLAUDE_PLUGIN_ROOT}/skills/kaggle-gpu/SKILL.md`
    before the first remote run).
-   Push only if the delegating request says remote GPU runs are authorised; otherwise build the
-   kernel and report the push command.
+   Push only within what the user allowed: the grind's grants (`kgkit grind status`: remote GPU hours left) or the
+   delegating request; otherwise build the kernel and report the push command.
 6. Log with `kgkit.experiment.Ledger().log(...)`: name, cv, fold_scores, params, features,
    model, notes (hypothesis), oof, test_pred, `parent=<baseline id>`. The templates do it with `--parent
    <baseline id>` and then print the paired comparison with it (a script of your own: call
@@ -63,8 +63,8 @@ report, with its task id and output file.
    (the decision with the baseline it was compared against, and the backlog idea's result when the delegating
    request names it). Clustered rows without `eval_groups` set: add `--groups data/train.csv:<group>`, which
    compares afresh. `kgkit exp finish <new>` with no decision shows the verdict and records nothing. It refuses
-   keep while the audit is missing; record without it only when the delegating request allows that, with
-   `--unaudited "<why>"`.
+   keep while the audit is missing; record without it only when the grind's grants (`--unaudited yes`) or the
+   delegating request allow that, with `--unaudited "<why>"`.
 
 ## Report back
 ```

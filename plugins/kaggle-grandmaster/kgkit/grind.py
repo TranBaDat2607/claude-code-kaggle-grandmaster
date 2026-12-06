@@ -16,6 +16,10 @@ local training process sometimes. So the grind lives in ``.kaggle-gm/grind.json`
   alive on this machine? which folds are done, which resume from a checkpoint?) and the Kaggle run log (running,
   finished and waiting for ``gpu collect``, or collected).
 
+- **What the user allowed is kept with it** (``grants``: remote GPU hours, autonomous submissions, ``--unaudited``),
+  not only in the conversation, where a compaction can blur it and a new session never sees it (#185). The tool
+  hooks check pushes and submits against it while the grind is in progress.
+
 ``stop`` appends the grind to ``.kaggle-gm/grinds.jsonl`` and removes the state. Standard library only: the
 session brief reads it.
 """
@@ -35,6 +39,8 @@ from . import state as S
 STATE_FILE = "grind.json"
 HISTORY_FILE = "grinds.jsonl"
 STALE_S = 1800  # a session silent for longer no longer drives the grind: another may resume it
+# what a grind may do without asking: nothing until the user says so at its start (`grind start --gpu-hours ...`)
+NO_GRANTS = {"gpu_hours": 0.0, "submit": False, "unaudited": False}
 
 
 class GrindError(Exception):
@@ -85,9 +91,19 @@ def parse_budget(text: str) -> dict:
     return out
 
 
+def _granted(g: dict, grants: dict | None) -> None:
+    """Set the grants given (keys of NO_GRANTS; a None value leaves that one as it is)."""
+    cur = {**NO_GRANTS, **(g.get("grants") or {})}
+    for k, v in (grants or {}).items():
+        if k in NO_GRANTS and v is not None:
+            cur[k] = float(v) if k == "gpu_hours" else bool(v)
+    g["grants"] = cur
+
+
 def start(root, session: str, hours: float | None = None, experiments: int | None = None, focus: str = "",
-          resume: bool = False, takeover: bool = False, now: float | None = None) -> dict:
-    """Start a grind, or with ``resume`` continue the one in progress from ``session``."""
+          resume: bool = False, takeover: bool = False, now: float | None = None, grants: dict | None = None) -> dict:
+    """Start a grind, or with ``resume`` continue the one in progress from ``session``. ``grants``: what the user
+    allowed for it (``gpu_hours``, ``submit``, ``unaudited``); on a resume only the ones given change."""
     now = time.time() if now is None else now
     with FL.locked(_path(root)):
         g = load(root)
@@ -108,6 +124,8 @@ def start(root, session: str, hours: float | None = None, experiments: int | Non
                                      "resume with --takeover")
                 g["owner"] = session
                 g["segments"].append({"session": session, "start": now, "last": now})
+            if grants or "grants" not in g:
+                _granted(g, grants)
             _save(root, g)
             return g
         budget = {}
@@ -120,6 +138,7 @@ def start(root, session: str, hours: float | None = None, experiments: int | Non
         g = {"id": time.strftime("%Y%m%d-%H%M%S", time.localtime(now)), "started": now, "owner": session,
              "budget": budget, "focus": focus or "", "segments": [{"session": session, "start": now, "last": now}],
              "in_flight": []}
+        _granted(g, grants)
         _save(root, g)
         return g
 
@@ -288,6 +307,46 @@ def _kaggle(root, g: dict) -> list[dict]:
     return out
 
 
+def accel_hours(root, g: dict) -> tuple[float, float]:
+    """The remote accelerator hours (GPU and TPU) of the runs pushed since the grind began: (used by the runs that
+    ended, still reserved by the runs in flight, each by its cap less what it has run)."""
+    from . import gpu as G  # standard library only too
+
+    used = reserved = 0.0
+    for r in G.runs(root):
+        t = G._parse_time(r.get("pushed_at"))
+        if t is None or t.timestamp() < g["started"] - 5 or G.run_resource(r) not in ("GPU", "TPU"):
+            continue
+        if r.get("status") in G.ACTIVE or r.get("status") == G.PENDING:
+            reserved += G.reserved_hours(r)
+        elif r.get("status") not in (G.DELETED, "superseded"):
+            used += G.used_hours(r) or 0.0
+    return used, reserved
+
+
+def gpu_hours_left(root, g: dict) -> float | None:
+    """Granted remote GPU hours not yet used or reserved by the grind's runs; None for a grind with no grants (one
+    started before #185)."""
+    if not g.get("grants"):
+        return None
+    used, reserved = accel_hours(root, g)
+    return max(0.0, float(g["grants"].get("gpu_hours") or 0) - used - reserved)
+
+
+def grants_line(root, g: dict) -> str:
+    gr = g.get("grants")
+    if not gr:
+        return "grants: not recorded (a grind started before kgkit kept them): ask the user before a push or a submit"
+    gpu = float(gr.get("gpu_hours") or 0)
+    if gpu:
+        used, reserved = accel_hours(root, g)
+        gpu_text = f"remote GPU {gpu:g} h ({used:.1f} h used, {reserved:.1f} h reserved by runs in flight)"
+    else:
+        gpu_text = "remote GPU none"
+    return (f"grants: {gpu_text}, submissions {'yes' if gr.get('submit') else 'no'}, "
+            f"--unaudited {'yes' if gr.get('unaudited') else 'no'}")
+
+
 def reconcile(root, g: dict) -> list[dict]:
     """Every run the grind started, and the Kaggle runs pushed since it began: done, running, stopped (with how to
     resume), finished on Kaggle (to collect) or unknown."""
@@ -315,6 +374,10 @@ def status(root, session: str | None = None, now: float | None = None) -> dict |
         out["experiments_left"] = max(0, g["budget"]["experiments"] - out["experiments_done"])
     out["spent"] = out.get("hours_left", 1) <= 0 or out.get("experiments_left", 1) <= 0
     out["idle_s"] = now - g["segments"][-1]["last"]
+    try:
+        out["grants_line"] = grants_line(root, g)
+    except (OSError, ValueError, KeyError):
+        out["grants_line"] = ""
     return out
 
 
@@ -363,6 +426,7 @@ def brief_line(root, now: float | None = None) -> str:
     return (f"Grind in progress since {_when(s['started'])} (session {s['owner'][:12]}, last active "
             f"{_ago(s['idle_s'])}): {_progress(s)}" + ("; BUDGET SPENT" if s["spent"] else "")
             + (f"; runs it started: {flight}" if flight else "")
+            + (f"; {s['grants_line']}" if s.get("grants_line") else "")
             + ". Continue it with `/kg-grind resume` (`kgkit grind status` lists each run and how to pick it up); "
               "end it with `kgkit grind stop`.")
 
@@ -374,6 +438,8 @@ def format_status(s: dict) -> str:
         lines.append(f"hours left: {s['hours_left']:.2f}")
     if "experiments_left" in s:
         lines.append(f"experiments left: {s['experiments_left']}")
+    lines.append(s.get("grants_line") or "")
+    lines = [x for x in lines if x]
     if s["spent"]:
         lines.append("BUDGET SPENT: finish the run in flight, write the report, then `kgkit grind stop`")
     for r in s.get("runs", []):

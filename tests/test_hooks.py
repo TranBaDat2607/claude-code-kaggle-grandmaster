@@ -901,3 +901,29 @@ def test_router_cap_is_a_setting(plugin_root, monkeypatch):
         monkeypatch.setenv("KG_ROUTER_MAX", value)
         got = PR.route(prompt, True)
         assert len(got) == n and set(got) <= set(three), (value, got)
+
+
+def test_a_grind_asks_before_a_push_or_submit_it_was_not_granted(plugin_root, ws):
+    """#185: what the user allowed a /kg-grind lives in grind.json, so a compaction or a new session cannot lose it."""
+    from kgkit import gpu as G
+    from kgkit import grind as GR
+
+    _gpu_kernel(ws, quota_h=20.0)
+    push = "kaggle kernels push -p kernels/x-train -t 10800"  # 3 h
+    sub = 'kaggle competitions submit demo -f subs/good.csv -m "0001_lgbm | CV 0.8"'
+    GR.start(ws, "sess-a", hours=4)  # no grants given: nothing is allowed
+    out = hook(plugin_root, "pre_tool.py", bash(push, ws))
+    assert out["permissionDecision"] == "ask" and "granted 0h of remote GPU" in out["permissionDecisionReason"]
+    out = hook(plugin_root, "pre_tool.py", bash(sub, ws))
+    assert out["permissionDecision"] == "ask" and "not granted submissions" in out["permissionDecisionReason"]
+
+    GR.start(ws, "sess-a", resume=True, grants={"gpu_hours": 4, "submit": True})
+    assert hook(plugin_root, "pre_tool.py", bash(push, ws)) is None
+    assert hook(plugin_root, "pre_tool.py", bash(sub, ws)) is None
+    # a run of the grind in flight reserves its cap: 4 h granted - 3 h reserved leaves 1 h, short of another 3 h push
+    G.log_run(ws, {"kernel": "me/y-train", "version": 1, "status": "running", "hours": 3, "accelerator": "NvidiaTeslaT4",
+                   "pushed_at": G._iso(G._now())})
+    out = hook(plugin_root, "pre_tool.py", bash(push, ws))
+    assert out["permissionDecision"] == "ask" and "all but 1.00h" in out["permissionDecisionReason"]
+    GR.stop(ws, "sess-a")  # no grind: the quota alone decides
+    assert hook(plugin_root, "pre_tool.py", bash(push, ws)) is None

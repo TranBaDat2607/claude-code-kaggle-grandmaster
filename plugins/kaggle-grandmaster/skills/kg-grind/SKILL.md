@@ -48,24 +48,29 @@ conversation: a compaction or a new session continues it from there.
   a stopped one with the folds it names (a fold with a checkpoint resumes mid-schedule), collect a finished Kaggle
   run. It refuses while another session drove the grind in the last 30 min (`--takeover` only if the user says that
   session is gone).
-- **A new grind**: `kgkit grind start --session ${CLAUDE_SESSION_ID} --budget <4h | 10 | 4h,10> [--focus "<area>"]`.
-  It refuses while a grind is in progress: offer to resume it, or to end it with `kgkit grind stop`.
+- **A new grind**: `kgkit grind start --session ${CLAUDE_SESSION_ID} --budget <4h | 10 | 4h,10> [--focus "<area>"]
+  --gpu-hours <h> --submit yes|no --unaudited yes|no`, with the user's answers (below). It refuses while a grind is
+  in progress: offer to resume it, or to end it with `kgkit grind stop`.
 
 - **Seed noise**: when `kgkit status` says `seed noise: not measured`, run the re-run `kgkit ledger seed-noise`
   prints before the first experiment (once per workspace): every verdict after it includes the training noise, so
   a lucky seed stops passing as a gain.
 
-Ask everything the budget needs in one message, before the first experiment: whether remote GPU runs are authorised and for how many hours, and anything the focus leaves open. Then the loop runs without waiting on the user. If `kgkit status` prints a **Permissions** line, offer `kgkit permissions --write` first: otherwise every kgkit call after the user's reply, and in each `experiment-runner`, asks.
+Ask everything the budget needs in one message, before `grind start`: how many hours of remote GPU runs are
+authorised (0 for none), whether autonomous submissions are, whether `--unaudited` records are, and anything the
+focus leaves open. The answers go into `grind start` (`--gpu-hours`, `--submit`, `--unaudited`): `grind status` and
+the session brief show them in every later session and after a compaction, and a push beyond the granted hours or an
+ungranted submit asks the user. Then the loop runs without waiting on the user; never ask the same question again. If `kgkit status` prints a **Permissions** line, offer `kgkit permissions --write` first: otherwise every kgkit call after the user's reply, and in each `experiment-runner`, asks.
 
 ## Guardrails
-- **Never submit to Kaggle** unless the user explicitly authorised autonomous submissions in this
-  request; prepare and validate submission files instead.
+- **Never submit to Kaggle** unless the grind's grants say `submissions yes` (`kgkit grind status`); prepare and
+  validate submission files instead.
 - Never modify `data/` or the frozen folds; never delete ledger entries, backlog items or artefacts.
 - Commit code at natural points (each record keeps the exact code it ran from either way); one hypothesis per
   experiment, behind a flag of the existing script, never a copy of it; everything logged and decided (a sweep at
   once: `kgkit ledger decide 12..20 discard "<why>"`); probes and logs in `work/`.
 - Every run that could be kept is audited to its tier before it is (Loop step 5); a LEAKING verdict is discarded,
-  and so is every run built on it. Never `--unaudited` unless the user allowed it for this loop.
+  and so is every run built on it. Never `--unaudited` unless the grants say `--unaudited yes`.
 - Stop early and report if: an audit says LEAKING on the accepted baseline's lineage, repeated crashes, disk/GPU
   memory issues, or the budget is spent.
 
@@ -89,7 +94,7 @@ Ask everything the budget needs in one message, before the first experiment: whe
    edit the same script, and a record's code snapshot would catch the other's half-done change. Implement and
    smoke-test the changes one after the other and commit, then start the runners on the committed flags. Without a local GPU, run GPU experiments
    through `/kg-gpu` (1-fold screens, two per Kaggle session, with pruning). Pushing spends the
-   user's weekly quota, so it needs their authorisation for this loop.
+   user's weekly quota: only within the grind's granted GPU hours (`kgkit grind status`).
    **Challenge** the picked idea when it owes one (`kgkit challenge tier <n>`; `backlog set --status running`
    prints it too): `kgkit challenge dossier <n> --out work/challenge/<n>.md`, then the `data-detective` agent on
    that file (the /kg-experiment protocol). DROP: the idea is closed, pick the next. PROBE: run the test its KILL line

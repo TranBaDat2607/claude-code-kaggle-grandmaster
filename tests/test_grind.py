@@ -144,3 +144,28 @@ def test_stop_archives_the_grind_and_the_brief_shows_an_active_one(tmp_path):
     assert hist[-1]["stopped_reason"] == "budget spent" and hist[-1]["budget"] == {"hours": 4.0}
     GR.start(ws, "sess-b", experiments=5, now=T0 + 4000)  # a new grind after the last one stopped
     assert GR.load(ws)["budget"] == {"experiments": 5}
+
+
+def test_grants_are_kept_with_the_grind_and_shown(tmp_path, capsys, monkeypatch):
+    """#185: the user's answers (remote GPU hours, submissions, --unaudited) are state, not conversation."""
+    from kgkit import cli
+
+    ws = _ws(tmp_path)
+    g = GR.start(ws, "sess-a", hours=4, now=T0)
+    assert g["grants"] == {"gpu_hours": 0.0, "submit": False, "unaudited": False}  # nothing allowed until said
+    GR.start(ws, "sess-b", resume=True, takeover=True, grants={"gpu_hours": 6}, now=T0 + 60)
+    assert GR.load(ws)["grants"] == {"gpu_hours": 6.0, "submit": False, "unaudited": False}  # the others unchanged
+    s = GR.status(ws, "sess-b", now=T0 + 120)
+    assert s["grants_line"].startswith("grants: remote GPU 6 h (0.0 h used, 0.0 h reserved")
+    assert "submissions no, --unaudited no" in GR.format_status({**s, "runs": []})
+    assert "grants: remote GPU 6 h" in GR.brief_line(ws, now=T0 + 120)
+    GR.stop(ws, "sess-b", now=T0 + 180)
+
+    monkeypatch.chdir(ws)
+    cli.main(["grind", "start", "--session", "s1", "--budget", "2h", "--gpu-hours", "3", "--submit", "yes"])
+    assert "grants: remote GPU 3 h" in capsys.readouterr().out
+    assert GR.load(ws)["grants"] == {"gpu_hours": 3.0, "submit": True, "unaudited": False}
+    old = GR.load(ws)
+    del old["grants"]  # a grind started before #185
+    GR._save(ws, old)
+    assert GR.gpu_hours_left(ws, old) is None and "ask the user before a push" in GR.grants_line(ws, old)
