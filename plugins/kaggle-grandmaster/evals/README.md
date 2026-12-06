@@ -153,6 +153,12 @@ off.json`. On Haiku (2026-11-28, 45 `portable` cases, 3 runs each) the expected 
 router and 7% without it, and the result score was 0.875 against 0.721. On Sonnet (1 run each) it was 98% against
 50%, and 0.948 against 0.891. Keep routing, and re-measure when a new model comes out.
 
+How many skills a prompt gets is a setting: `KG_ROUTER_MAX` (1-3, default 3), read by the hook from the environment
+Claude Code runs in. Each suggested skill is 2-3.5K tokens once per session. To see whether the third earns its cost,
+run the `portable` cases twice with `--ablation none`, once as is and once with `KG_ROUTER_MAX=2` exported before
+`claude plugin eval`, and compare: `python scripts/eval_table.py <max2>/aggregate-result.json --baseline
+<max3>/aggregate-result.json` (score, $/run and turns per case). Lower the default only if the scores hold.
+
 ## Adding a case
 
 1. `mkdir evals/<name>/graders` with a `prompt.md` (frontmatter `description`, `tags`, `max_turns`,

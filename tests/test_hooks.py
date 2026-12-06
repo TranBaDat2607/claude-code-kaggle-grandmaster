@@ -885,3 +885,19 @@ def test_inputs_download_asks_with_its_size(plugin_root, tmp_path):
     assert "no --max-gb given" in out["permissionDecisionReason"]
     # listing the sizes downloads nothing: no question
     assert hook(plugin_root, "pre_tool.py", bash("kgkit kernels inputs me/nb", tmp_path)) is None
+
+
+def test_router_cap_is_a_setting(plugin_root, monkeypatch):
+    """#196: KG_ROUTER_MAX (1-3, default 3) caps the skills suggested per prompt; a bad value keeps 3."""
+    sys.path.insert(0, str(plugin_root / "hooks"))
+    import prompt_router as PR
+
+    prompt = ("My Kaggle CV is 0.95 but the public LB is 0.81 with KFold on daily sales lag features; "
+              "how do I blend the OOF predictions and pick the final submissions?")
+    monkeypatch.delenv("KG_ROUTER_MAX", raising=False)
+    three = PR.route(prompt, True)
+    assert len(three) == 3
+    for value, n in (("2", 2), ("1", 1), ("9", 3), ("x", 3)):
+        monkeypatch.setenv("KG_ROUTER_MAX", value)
+        got = PR.route(prompt, True)
+        assert len(got) == n and set(got) <= set(three), (value, got)
