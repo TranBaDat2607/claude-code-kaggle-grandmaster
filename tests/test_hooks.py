@@ -538,6 +538,43 @@ def test_post_script_that_stopped_before_submitting_logs_nothing(plugin_root, ws
     assert out is None and not (ws / ".kaggle-gm" / "submissions.jsonl").exists()
 
 
+def _starts_python(plugin_root, tmp_path, script, payload) -> bool:
+    """Whether hooks/run.sh starts Python for this payload: a python3 first on PATH that only leaves a mark."""
+    fake = tmp_path / "fakebin"
+    fake.mkdir(exist_ok=True)
+    mark = tmp_path / "started"
+    mark.unlink(missing_ok=True)
+    (fake / "python3").write_text(f'#!/bin/sh\n[ "$1" = -c ] || : > "{mark.as_posix()}"\nexit 0\n')
+    (fake / "python3").chmod(0o755)
+    env = {**os.environ, "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}
+    subprocess.run([SH, str(plugin_root / "hooks" / "run.sh"), script], input=json.dumps(payload), env=env,
+                   capture_output=True, text=True, timeout=60)
+    return mark.exists()
+
+
+def test_a_kaggle_folder_name_alone_starts_no_tool_hook(plugin_root, tmp_path):
+    """#195: the payload's own paths name the workspace (often ~/kaggle/<slug>): only the command and its output count."""
+    where = tmp_path / "kaggle" / "comp"
+    paths = {"cwd": str(where), "transcript_path": str(tmp_path / "kaggle" / "t.jsonl"),
+             "scratchpad_dir": str(where / "scratch")}
+    pre = {**bash("ls -la", where), **paths}
+    post = {**pre, "hook_event_name": "PostToolUse", "tool_response": {"stdout": "a.csv\nb.csv", "stderr": ""}}
+    assert not _starts_python(plugin_root, tmp_path, "pre_tool.py", pre)
+    assert not _starts_python(plugin_root, tmp_path, "post_tool.py", post)
+    for cmd in ["kaggle competitions list", "git commit -m x", 'python -c "import kgkit"', "bash go.sh a.csv"]:
+        assert _starts_python(plugin_root, tmp_path, "pre_tool.py", {**bash(cmd, where), **paths}), cmd
+    out = {**post, "tool_response": {"stdout": "3 submissions remaining today.", "stderr": ""}}
+    assert _starts_python(plugin_root, tmp_path, "post_tool.py", out)
+
+
+def test_wrapper_scripts_are_read_in_any_folder(plugin_root, ws):
+    """#195: before, `bash go.sh` reached pre_tool.py only when the folder or the command named kaggle or submit."""
+    S.CompetitionState(slug="demo", metric="auc", daily_submissions=0, deadline="2099-01-01").save(ws)
+    (ws / "go.sh").write_text('kaggle competitions submit demo -f subs/good.csv -m "$1"\n')
+    out = hook(plugin_root, "pre_tool.py", bash("bash go.sh 0003_x", ws))
+    assert out and out["permissionDecision"] == "ask" and "0/0 submissions" in out["permissionDecisionReason"]
+
+
 def test_post_script_variables_and_direct_run(plugin_root, ws):
     (ws / "go.sh").write_text('FILE=subs/good.csv\nkaggle competitions submit demo -f "$FILE" -m "$1"\n')
     (ws / "go.sh").chmod(0o755)
