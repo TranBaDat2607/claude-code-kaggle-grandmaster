@@ -101,6 +101,8 @@ tr.end("done")
 - `TrainBudget(..., metric="auc", select="holdout")` writes it with the pruning curve, one `end_epoch` per epoch.
   A GBDT: `CV.from_boosting(model, "lgbm", out_dir, k, score_fn=..., greater_is_better=True, metric="auc",
   X_val=X_scored_fold)` after the fit (`xgb`, `cat` too), with the scored fold never in `eval_set`.
+- HF Trainer, Lightning, Keras: one callback writes it, `from kgkit.curve_adapters import hf_callback`
+  (`lightning_callback`, `keras_callback`; `out_dir, fold=k, metric="auc"`): `eval_*` / `val_*` metrics become `val`.
 - `Ledger().log(..., curves=out_dir)` keeps them with the record, diagnosed against the parent; `kgkit curves <id>`
   prints the digest. Only the main process writes under DDP.
 

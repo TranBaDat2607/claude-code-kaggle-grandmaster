@@ -1,10 +1,15 @@
-"""Training curves of code that writes no trace: the fallback log parser."""
+"""Training curves of code that writes no trace: the fallback log parser, and the HF / Lightning / Keras adapters."""
 
 import json
+import math
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
+import pytest
+
+from kgkit import curve_adapters as A
 from kgkit import curves as C
 
 HF_LOG = "\n".join([
@@ -138,3 +143,93 @@ def test_a_pulled_notebook_review_shows_its_parsed_curves_wrapped(tmp_path):
     assert "**Training curves** (parsed from the notebook's saved output" in review
     assert "<untrusted" in review.split("**Training curves**", 1)[1] and "parsed from a log" in review
     assert len(C.find(d)) == 1
+
+
+# ----------------------------------------------------------------------------- framework adapters (logic)
+def test_hf_adapter_logic(tmp_path, capsys):
+    hf = A.HFCurves(tmp_path, fold=2)
+    args = SimpleNamespace(metric_for_best_model="eval_auc", greater_is_better=True, max_steps=-1, num_train_epochs=3,
+                           load_best_model_at_end=True)
+    state = SimpleNamespace(is_world_process_zero=True, global_step=0, epoch=0.0, best_model_checkpoint=None,
+                            log_history=[])
+    hf.begin(args, state)
+    for step, logs in ((10, {"loss": 0.69, "learning_rate": 2e-5, "epoch": 0.5}),
+                       (20, {"eval_loss": 0.6, "eval_auc": 0.8, "eval_runtime": 1.0, "epoch": 1.0}),
+                       (30, {"loss": 0.5, "learning_rate": 1e-5, "epoch": 1.5}),
+                       (40, {"eval_loss": 0.55, "eval_auc": 0.84, "epoch": 2.0})):
+        state.global_step = step
+        hf.log(state, logs)
+    state.best_model_checkpoint = "out/checkpoint-40"
+    state.log_history = [{"step": 40, "epoch": 2.0, "eval_auc": 0.84}]
+    hf.end(state)
+    (tr,) = C.find(tmp_path)
+    assert tr["meta"]["metric"] == {"name": "auc", "greater_is_better": True} and tr["meta"]["select"] == "best"
+    assert _val(tr, "auc") == [(1.0, 0.8), (2.0, 0.84)] and tr["points"][-1]["opt"] == {"lr": 1e-5}
+    assert tr["points"][-1]["train"]["loss"] == 0.5 and "runtime" not in tr["points"][0]["val"]
+    assert [e for e in tr["events"] if e["event"] == "kept"][0]["x"] == 2.0 and tr["status"] == "done"
+    assert "[kgcurve]" in capsys.readouterr().out
+
+
+def test_lightning_adapter_logic(tmp_path):
+    lt = A.LightningCurves(tmp_path, fold=0, metric="auc")
+    trainer = SimpleNamespace(max_epochs=2, is_global_zero=True, sanity_checking=True, current_epoch=0,
+                              callback_metrics={"val_auc": 0.5}, global_step=0, num_training_batches=4,
+                              optimizers=[SimpleNamespace(param_groups=[{"lr": 1e-3}])])
+    lt.begin(trainer)
+    lt.validation_end(trainer)  # the sanity check is no evaluation
+    trainer.sanity_checking = False
+    for e in range(2):
+        for _ in range(4):
+            lt.batch({"loss": 0.7 - 0.1 * e})
+        trainer.current_epoch, trainer.global_step = e, 4 * (e + 1)
+        trainer.callback_metrics = {"val_auc": 0.8 + 0.05 * e, "val/loss": 0.5, "train_loss": 9.9}
+        lt.validation_end(trainer)
+    lt.end()
+    (tr,) = C.find(tmp_path)
+    assert _val(tr, "auc") == [(1.0, 0.8), (2.0, 0.85)] and tr["points"][0]["val"]["loss"] == 0.5
+    assert tr["points"][1]["train"]["loss"] == pytest.approx(0.6) and tr["points"][0]["opt"] == {"lr": 1e-3}
+
+
+def test_keras_adapter_logic(tmp_path):
+    kc = A.KerasCurves(tmp_path, fold=1, metric="auc")
+    kc.begin({"epochs": 3})
+    for e in range(2):
+        for _ in range(3):
+            kc.batch({"loss": 0.6 - 0.1 * e})
+        kc.epoch_end(e, {"loss": 0.6, "auc": 0.7 + e / 10, "val_loss": 0.5, "val_auc": 0.75 + e / 10}, lr=1e-3)
+    kc.batch({"loss": float("nan")})
+    kc.epoch_end(2, {"val_auc": float("nan")})
+    kc.end()
+    (tr,) = C.find(tmp_path)
+    assert tr["meta"]["total"] == 3 and _val(tr, "auc") == [(1.0, 0.75), (2.0, 0.85)]
+    assert tr["points"][0]["train"] == {"loss": 0.6, "auc": 0.7}
+    assert "nan" in C.diagnose([tr])["health"][0]
+
+
+def test_adapters_import_their_framework_only_when_called(plugin_root):
+    import ast
+
+    tree = ast.parse((plugin_root / "kgkit" / "curve_adapters.py").read_text(encoding="utf-8"))
+    top = set()
+    for node in tree.body:  # module level only: the frameworks are imported inside the functions
+        if isinstance(node, ast.Import):
+            top |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            top.add(node.module.split(".")[0])
+    assert top <= set(sys.stdlib_module_names) | {"__future__"}, top
+
+
+def test_hf_callback_is_a_trainer_callback(tmp_path):
+    transformers = pytest.importorskip("transformers")
+    cb = A.hf_callback(tmp_path, fold=0, metric="auc")
+    assert isinstance(cb, transformers.TrainerCallback)
+    args = SimpleNamespace(metric_for_best_model=None, greater_is_better=None, max_steps=8, num_train_epochs=1,
+                           load_best_model_at_end=False)
+    state = SimpleNamespace(is_world_process_zero=True, global_step=4, epoch=0.5, best_model_checkpoint=None,
+                            log_history=[])
+    cb.on_train_begin(args, state, None)
+    cb.on_log(args, state, None, logs={"eval_auc": 0.7, "epoch": 0.5})
+    cb.on_train_end(args, state, None)
+    (tr,) = C.find(tmp_path)
+    assert tr["meta"]["unit"] == "step" and tr["meta"]["total"] == 8 and _val(tr, "auc") == [(4.0, 0.7)]
+    assert math.isclose(tr["points"][0]["val"]["auc"], 0.7)
