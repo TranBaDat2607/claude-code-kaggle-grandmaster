@@ -509,3 +509,60 @@ def test_ledger_without_curves_and_with_broken_ones(tmp_path, capsys):
     (tmp_path / "bad" / "curves").mkdir(parents=True)
     (tmp_path / "bad" / "curves" / "fold0.jsonl").write_text("not json\n", encoding="utf-8")
     assert "curves" not in led.log("b", 0.5, curves=tmp_path / "bad")
+
+
+# ----------------------------------------------------------------------------- kgkit curves
+def _cli(args, cwd, plugin_root):
+    import os
+    import subprocess
+
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(plugin_root), os.environ.get("PYTHONPATH", "")]))
+    return subprocess.run([sys.executable, "-m", "kgkit", "curves", *args], cwd=cwd, env=env, capture_output=True,
+                          text=True, timeout=120)
+
+
+def test_cli_digest_raw_json_and_dir(tmp_path, plugin_root):
+    from kgkit.experiment import Ledger
+
+    led = Ledger(tmp_path)
+    _run(tmp_path / "artifacts" / "base", "rise", seed=1)
+    base = led.log("base", 0.9, metric="auc", curves=tmp_path / "artifacts" / "base")
+    _run(tmp_path / "artifacts" / "new", "peak")
+    rec = led.log("new", 0.9, metric="auc", parent=base["id"], curves=tmp_path / "artifacts" / "new")
+    r = _cli([rec["id"]], tmp_path, plugin_root)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.startswith(f"curves {rec['id']} |") and "peaked, then declined" in r.stdout
+    assert f"parent {base['id']}" in r.stdout and r.stdout.isascii()
+    r = _cli([rec["id"], "--fold", "2", "--series", "val/loss"], tmp_path, plugin_root)
+    assert r.stdout.splitlines()[1] == "x\tt\tval/loss" and len(r.stdout.splitlines()) == 12
+    r = _cli([rec["id"], "--json", "--vs", rec["id"]], tmp_path, plugin_root)
+    assert json.loads(r.stdout)["vs_parent"]["end_gain"] == 0
+    r = _cli(["artifacts/base"], tmp_path, plugin_root)
+    assert r.stdout.startswith("curves base |") and "still rising" in r.stdout
+
+
+def test_cli_without_curves_and_unknown_records(tmp_path, plugin_root):
+    from kgkit.experiment import Ledger
+
+    rec = Ledger(tmp_path).log("plain", 0.5)
+    r = _cli([rec["id"]], tmp_path, plugin_root)
+    assert r.returncode == 0 and r.stdout.startswith(f"no training curves for {rec['id']}")
+    r = _cli(["nope"], tmp_path, plugin_root)
+    assert r.returncode != 0 and "not found" in r.stderr
+
+
+def test_cli_plot_and_showcase(tmp_path, plugin_root):
+    pytest.importorskip("matplotlib")
+    from kgkit.experiment import Ledger
+
+    led = Ledger(tmp_path)
+    ids = []
+    for i, off in enumerate((0.0, 0.01, 0.02)):
+        _run(tmp_path / "artifacts" / f"r{i}", "rise", off=off, seed=i)
+        ids.append(led.log(f"r{i}", 0.9 + off, metric="auc", curves=tmp_path / "artifacts" / f"r{i}")["id"])
+    r = _cli([ids[1], "--plot", "figs"], tmp_path, plugin_root)
+    assert r.returncode == 0 and (tmp_path / "figs" / "curves.png").is_file()
+    r = _cli(["--showcase", ",".join(ids), "--plot", "reports/figures"], tmp_path, plugin_root)
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "reports" / "figures" / "learning_curves.png").is_file()
+    assert f"alt text: {ids[2]} leads {ids[0]} at every point of the schedule" in r.stdout

@@ -3451,6 +3451,68 @@ def cmd_pages(a):
         print(f"(cut at {a.max_chars} of {len(text)} characters: --max-chars {len(text)} for all of it)")
 
 
+def cmd_curves(a):
+    """The training curves of a record (or a run's output folder): the digest, raw points, the JSON diagnosis, the
+    figure, or the journey figure of several records for the showcase."""
+    from . import curves as C
+    from .experiment import Ledger
+
+    led = Ledger()
+
+    def resolve(ref):
+        p = Path(ref)
+        if p.is_dir():
+            return p.name, C.find(p), None
+        try:
+            rec = led.get(ref)
+        except KeyError as e:
+            raise SystemExit(str(e).strip("'\"")) from None
+        return rec["id"], led.load_curves(rec), rec
+
+    if a.showcase:
+        from . import curveplot as CP
+
+        try:
+            ids = led.ids(a.showcase)
+        except KeyError as e:
+            raise SystemExit(str(e).strip("'\"")) from None
+        runs = [(f"{r['id']}", led.load_curves(r)) for r in (led.get(i) for i in ids)]
+        missing = [label for label, tr in runs if not tr]
+        if missing:
+            print(f"no training curves for {', '.join(missing)}: left out")
+        out = Path(a.plot or "reports/figures") / "learning_curves.png"
+        path, alt, why = CP.journey_figure([r for r in runs if r[1]], out)
+        if path is None:
+            raise SystemExit(f"learning_curves.png not drawn: {why}")
+        print(f"wrote {path}\nalt text: {alt}")
+        return
+    if not a.ref:
+        raise SystemExit("name a record (id or name) or a run's output folder, or give --showcase IDS")
+    label, traces, rec = resolve(a.ref)
+    if not traces:
+        print(f"no training curves for {label}: the templates write them (TrainBudget with metric=, "
+              "kgkit.curves.Trace in a loop of your own, kgkit.curves.from_boosting for GBDT); Ledger.log(curves="
+              "<out_dir>) keeps them with the record")
+        return
+    parent, parent_id = [], a.vs or (rec or {}).get("parent")
+    if parent_id:
+        _, parent, _ = resolve(parent_id)
+    if a.fold is not None or a.series or a.stage:
+        print(C.raw(traces, a.fold, a.series, a.stage), end="")
+        return
+    d = C.diagnose(traces, parent or None)
+    if a.plot is not None:
+        from . import curveplot as CP
+
+        where = Path(a.plot) if a.plot else (led.curves_dir(rec) if rec else Path(a.ref))
+        path, why = CP.run_figure(traces, where / "curves.png", parent or None, title=label, diag=d)
+        d["plot"] = str(path) if path else f"skipped ({why})"
+    if a.json:
+        print(json.dumps(d, indent=2))
+    else:
+        print(C.digest(traces, d, parent or None, title=label, parent_id=parent_id if parent else None), end="")
+
+
 def cmd_recheck(a):
     from .recheck import main_recheck
 
@@ -4375,6 +4437,27 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--save", metavar="DIR", help="write every page to DIR/<name>.md")
     s.add_argument("--max-chars", type=int, default=20000)
     s.set_defaults(fn=cmd_pages)
+
+    s = sub.add_parser("curves", help="a run's training curves: the diagnosis and one table (the digest), raw "
+                                      "points, the figure",
+                       description="The training curves a run wrote (kgkit.curves): its shape (still rising, plateau, "
+                                   "peaked and declined), the train/val gap, health (NaN, divergence, a loss that "
+                                   "never moves), whether the selection slice tracks the scored folds, and the run "
+                                   "against its parent at the same fractions of their schedules, then one table by "
+                                   "fraction of the schedule. --fold / --series / --stage print raw points instead.")
+    s.add_argument("ref", nargs="?", help="ledger id or name, or a run's output folder (artifacts/<name>)")
+    s.add_argument("--vs", metavar="ID", help="compare with this record instead of the parent")
+    s.add_argument("--fold", type=int, help="raw points of this fold")
+    s.add_argument("--series", help="raw points of this series only (val/loss, train/loss, select/auc, opt/lr, ...)")
+    s.add_argument("--stage", help="raw points of this stage (a multi-stage pipeline)")
+    s.add_argument("--json", action="store_true", help="the diagnosis as JSON")
+    s.add_argument("--plot", nargs="?", const="", metavar="DIR",
+                   help="draw curves.png (needs matplotlib): into DIR, default the record's curves folder; with "
+                        "--showcase, learning_curves.png into DIR (default reports/figures)")
+    s.add_argument("--showcase", metavar="IDS",
+                   help="the journey figure: the records' median curves on one axis, first baseline to final model "
+                        "(comma list or a range 3..42), with its alt text")
+    s.set_defaults(fn=cmd_curves)
 
     s = sub.add_parser("recheck", help="does the baseline's gain survive a re-drawn fold split?")
     s.add_argument("--seed", type=int, default=7, help="seed for the re-drawn split")
