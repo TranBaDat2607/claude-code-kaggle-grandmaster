@@ -42,14 +42,34 @@ loop: it has the measurement, the per-domain how-to and what runs on which GPU.
   on T4/P100. Remote runs, quota, the two regimes and resume: skill `kaggle-gpu`.
 - Lower resolution / shorter max_len / subset of data for exploration; scale for finals.
 
+## Reading the training curves (what the next run changes)
+
+Every template run keeps its curves with the record. Read them before choosing the next run on a model: `kgkit
+curves <id>` prints the digest (about 25 lines: shape, train/val gap, health, the selection slice, the parent, a
+table by fraction of the schedule) and the backlog idea it suggests. `curves.png` beside it is for people; read the
+digest. `kgkit curves <id> --fold K --series val/loss` gives raw points when a line needs checking.
+
+| The digest says | Next run (one change) |
+|---|---|
+| still rising at the end, gap none | Longer: 1.5x the epochs with the LR schedule stretched over them (a cosine that already reached 0 cannot be continued). Not more regularization |
+| peaked, then declined; gap overfit | Overfits after the peak: stronger augmentation or regularization, a lower LR, or the schedule cut to about the peak. The peak is read off the scored folds: use it to fix the next run's length, never to report or pick this run's epoch |
+| plateau from early on | A shorter schedule costs nothing and makes every later run cheaper; the next gain is elsewhere (data, resolution, backbone) |
+| health nan / diverged / dead | A bug or an instability: fix it (checklist below) before comparing anything |
+| folds disagree | Look at the split and the folds' data before tuning |
+| select: the held-out slice misses the peak | A larger stopping slice, or stop on the competition metric |
+
+A difference smaller than the digest's jitter, or than twice the seed sd when folds ran several seeds, is noise.
+Against the parent, the digest says from where the run leads and its compute (`time`): a gain bought only by
+training longer shows a time ratio above 1, and the longer parent is then the fair comparison.
+
 ## Debugging checklist (when the score is bad)
 
 1. Overfit a single batch to ~0 loss. If impossible → bug in labels, loss, or model output shape.
 2. Visualise inputs *after* augmentation and normalisation; check label alignment.
 3. Check train vs val transforms, `model.eval()` + `torch.inference_mode()` at validation,
    BatchNorm with tiny batches (use GroupNorm/freeze BN), dropout off at eval.
-4. Learning rate too high (loss spikes/NaN) or too low (flat). Re-check warmup and scheduler
-   stepping (per step vs per epoch).
+4. Learning rate too high (loss spikes/NaN: the digest's `health` line) or too low (flat). Re-check warmup and
+   scheduler stepping (per step vs per epoch).
 5. Loss/metric mismatch: e.g. sigmoid applied twice, softmax + CrossEntropyLoss, wrong
    `pos_weight`, logits vs probabilities in metric.
 6. Data leakage between train/val (too-good val) or distribution mismatch (val ≫ LB).
@@ -62,7 +82,8 @@ loop: it has the measurement, the per-domain how-to and what runs on which GPU.
 - Config as a dict/dataclass dumped next to checkpoints; one script = one experiment family with
   flags, not copy-pasted notebooks.
 - Save OOF predictions (per fold, then concatenated) and test predictions for ensembling.
-- Weights & Biases / CSV logs for curves; the ledger for decisions.
+- Curves: `kgkit.curves` (the templates write it; a loop of your own: kg-experiment `training-contract.md`, Curves), W&B
+  on top if you like; the ledger for decisions.
 
 ## Regularisation menu
 

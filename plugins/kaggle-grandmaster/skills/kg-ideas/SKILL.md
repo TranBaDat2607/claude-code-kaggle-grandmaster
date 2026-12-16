@@ -9,6 +9,7 @@ allowed-tools:
   - Agent
   - 'Bash(kgkit backlog *)'
   - 'Bash(kgkit challenge tier *)'
+  - 'Bash(kgkit curves *)'
   - 'Bash(kgkit findings *)'
   - 'Bash(kgkit discussions *)'
   - 'Bash(kgkit kernels top *)'
@@ -44,6 +45,9 @@ Workspace state and backlog when this command loaded:
    family already in the stack gain 1, whatever their CV in isolation. Spend the GPU quota left before the
    deadline on that kind of idea first. Read the findings above (`kgkit findings list`): a confirmed finding can
    suggest an idea, or rule one out; an open question on validation comes before ideas that rely on the CV.
+   Read the training curves of the accepted baseline and of each track's head (`kgkit curves <id>`): an
+   undertrained model (still rising), one that overfits past its peak, or one flat from early on each points to a
+   different next step, and the digest ends with the idea it suggests (`--source curves:<id>`).
 2. In parallel: `error-analyst` agent on the accepted baseline (`kgkit ledger baseline`). It needs
    per-row predictions with labels: OOF in a K-fold workspace; in a `holdout+lb` workspace (`kgkit status`
    shows the validation mode) give it the holdout predictions of each leg instead, and say how many rows
@@ -63,7 +67,7 @@ Workspace state and backlog when this command loaded:
    those ideas `--source brainstorm`.
 4. Add each idea: `kgkit backlog add "<idea>" --gain <1-5> --prob <0-1> --cost <hands-on hours>
    [--gpu-hours <unattended Kaggle GPU hours>] --evidence "<slice/metric numbers, thread, notebook>"
-   --source <error-analysis|forum|notebook|prior-art|domain|brainstorm|detective> --first-experiment "<smallest
+   --source <error-analysis|forum|notebook|prior-art|domain|brainstorm|detective|curves:<id>> --first-experiment "<smallest
    test>"`.
    Gain scale: 1 = within noise, 3 = solid step, 5 = leak or new data source. Mark cheap high-information
    experiments by giving them a low cost. Put background GPU time in `--gpu-hours`, not `--cost`: hours that
