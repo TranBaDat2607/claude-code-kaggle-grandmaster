@@ -2730,6 +2730,12 @@ def _import_ledger(root: Path, out: Path, report: dict, kernel: str, version: in
         for k in ("oof_path", "test_path", "holdout_path", "vault_path"):
             if rec.get(k):
                 rec[k] = rec[k].replace(f"artifacts/{old_id}/", f"artifacts/{new_id}/")
+        cur = rec.get("curves")
+        if isinstance(cur, dict):  # the training curves came with the artifacts (kgkit.curves)
+            for k in ("path", "plot"):
+                if isinstance(cur.get(k), str):
+                    cur[k] = cur[k].replace(f"artifacts/{old_id}/", f"artifacts/{new_id}/").replace(
+                        f"artifacts/{old_id}", f"artifacts/{new_id}")
         if rec.get("submission"):
             src_sub = out / "subs" / f"{old_id}.csv"
             if src_sub.is_file():
