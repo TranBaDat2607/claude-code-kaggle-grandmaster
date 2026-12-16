@@ -5,6 +5,7 @@ import type {
   AccountView,
   Cards,
   CliInfo,
+  CurveLive,
   Fetched,
   Kernel,
   KernelLive,
@@ -45,9 +46,9 @@ import {
   writeToken,
 } from './kaggle'
 import { lastLine } from './describe'
-import { LiveTracker, spark } from './live'
+import { LiveTracker, curveNotes, curveSpark, curveState, parseKgcurve, short, spark } from './live'
 import { type Platform, type Prev, machine as machineOf, nextPrev, platformOf, readGpus, readRaw, readTails, rows } from './probe'
-import { LOOK, RUNNING_BLUE, age, clockOf, endNotes, limitText, phaseToast, runOf, toastKey } from './session'
+import { LOOK, type Note as EndNote, RUNNING_BLUE, age, clockOf, endNotes, limitText, phaseToast, runOf, toastKey } from './session'
 import { UPDATE_COMMAND, kgUpdate } from './update'
 
 const PANE = 'kaggle-monitor'
@@ -100,6 +101,14 @@ const subsA = atom({ plugin: 'kaggle-grandmaster', key: 'submissions' } as const
 const cliA = atom({ plugin: 'kaggle-grandmaster', key: 'cli' } as const, {} as CliInfo, { shape: 'cli-1' })
 const noteA = atom({ plugin: 'kaggle-grandmaster', key: 'note' } as const, null as Note | null, { shape: 'note-1' })
 const confirmA = atom({ plugin: 'kaggle-grandmaster', key: 'confirmRemove' } as const, '')
+/** A curve row's label (5 columns): the metric, with the fold when a kernel trains several at once. */
+function curveLabel(c: CurveLive, n: number): string {
+  const m = c.metric.toUpperCase().slice(0, n > 1 ? 4 : 5)
+  return n > 1 && c.fold !== null ? `${m.slice(0, 5 - String(c.fold).length)}${c.fold}` : m
+}
+const ARROW = { rising: '↑', flat: '→', past_peak: '↓', early: '' } as const
+const SHAPE_TONE = { rising: 'success', flat: undefined, past_peak: 'warning', early: undefined } as const
+
 const liveA = atom({ plugin: 'kaggle-grandmaster', key: 'live' } as const, {} as Record<string, KernelLive>, { shape: 'live-3' })
 const cardsA = atom({ plugin: 'kaggle-grandmaster', key: 'cards' } as const, { open: {} } as Cards)
 const showLocalA = atom({ plugin: 'kaggle-grandmaster', key: 'showLocal' } as const, false)
@@ -346,6 +355,7 @@ async function follow($: EngineInterface, a: Account, ref: string) {
           hist: tracker.history(),
           stats: tracker.stats(),
           progress: tracker.progress,
+          ...(tracker.curves.length ? { curves: tracker.curves.map(c => ({ ...c, pts: [...c.pts], loss: [...c.loss] })) } : {}),
           machine: tracker.machine ?? old?.machine,
           t0,
           scriptEnd: end ? { isError: end.isError, ...(at.length ? { at: Math.min(...at) } : {}) } : undefined,
@@ -376,9 +386,12 @@ async function follow($: EngineInterface, a: Account, ref: string) {
       buf = lines.pop() ?? ''
       for (const one of lines) {
         const r = parseKgmon(one)
+        const cv = r ? undefined : parseKgcurve(one)
         if (r) {
           reading = r
           tracker.reading(r)
+        } else if (cv) {
+          tracker.curve(cv)
         } else {
           const text = lastLine(one, 200)
           if (text) {
@@ -1144,6 +1157,39 @@ export const register: Register = on => {
           <Text wrap="truncate">{text}</Text>
         </Box>
       )
+      // a fold's training curve: the metric placed on its schedule (better is up), then the training loss
+      const curveRows = (c: CurveLive, n: number) => {
+        const st = curveState(c)
+        const label = curveLabel(c, n)
+        const id = `curve${c.fold ?? 'x'}`
+        const rows = []
+        if (st.last && st.best) {
+          const ref = c.ref !== undefined ? ` · vs baseline ${(c.hi ? st.last[1] - c.ref : c.ref - st.last[1]) >= 0 ? '+' : '-'}${short(Number(Math.abs(st.last[1] - c.ref).toFixed(6)))}` : ''
+          const word = { rising: 'rising', flat: 'flat', past_peak: 'past its peak', early: '' }[st.shape]
+          rows.push(
+            <Box key={id} flexDirection="row" columnGap={1}>
+              <Box width={5} flexShrink={0}>
+                <Text>{label}</Text>
+              </Box>
+              {width >= 60 ? <Text color={SHAPE_TONE[st.shape]}>{curveSpark(c.pts, c.of, c.hi, meterW, st.tol)}</Text> : null}
+              <Text wrap="truncate">
+                {`${short(st.last[1])} · best ${short(st.best[1])} @${c.unit === 'epoch' ? 'ep' : `${c.unit} `}${short(st.best[0])}` +
+                  `${word ? ` · ${word}` : ''}${ref}`}
+              </Text>
+            </Box>,
+          )
+        }
+        if (c.loss.length) {
+          const lo = Math.min(...c.loss)
+          const top = Math.max(...c.loss)
+          rows.push(
+            sparkRow(`${id}-loss`, n > 1 ? `Loss${c.fold ?? ''}`.slice(0, 5) : 'Loss', c.loss.map(v => (top > lo ? (v - lo) / (top - lo) : 0.5)),
+              st.health.length ? 'error' : undefined,
+              `train ${short(c.loss[c.loss.length - 1]!)}${c.valLoss !== undefined ? ` · val ${short(c.valLoss)}` : ''}`),
+          )
+        }
+        return rows
+      }
       const count = (x: number) => (Number.isInteger(x) ? String(x) : x.toFixed(1))
       const progressText = (p: NonNullable<KernelLive['progress']>) =>
         `${p.label} ${count(p.done)}/${count(p.total)}` +
@@ -1164,7 +1210,7 @@ export const register: Register = on => {
         const clk = clockOf(k, L, now)
         const look = LOOK[clk.phase]
         const border = clk.isNear || clk.isOver ? 'warning' : look.color
-        const notes = endNotes(clk, L, k.ref, now)
+        const notes: EndNote[] = [...endNotes(clk, L, k.ref, now), ...curveNotes(L?.curves)]
         // A quiet log says nothing: a slow step can print nothing for many minutes, and a reader on a dead connection
         // reconnects by itself after SILENT_MS. Readings come on a timer (KG_MONITOR_S), so a gap in them is one, while
         // the script runs.
@@ -1206,6 +1252,10 @@ export const register: Register = on => {
             if (L.gpus?.length) parts.push(`GPU ${L.gpus.map(g => `${g[1]}%`).join(' ')}`)
           }
           if (P) parts.push(progressText(P))
+          for (const c of L?.curves ?? []) {
+            const st = curveState(c)
+            if (st.last) parts.push(`${curveLabel(c, L?.curves?.length ?? 1)} ${short(st.last[1])} ${ARROW[st.shape]}`.trimEnd())
+          }
           const newest = L?.tail?.[L.tail.length - 1] ?? L?.lastLine
           // Closed or open, a running card keeps its border: the cards stay apart when several are folded.
           return (
@@ -1236,6 +1286,7 @@ export const register: Register = on => {
             {title}
             {noteRows(false)}
             {P ? meter('prog', 'Prog', P.done / P.total, progressText(P), RUNNING_BLUE) : null}
+            {(L?.curves ?? []).flatMap(c => curveRows(c, L?.curves?.length ?? 1))}
             {hasReading && L ? (
               <Box flexDirection="column">
                 {L.cpu !== undefined

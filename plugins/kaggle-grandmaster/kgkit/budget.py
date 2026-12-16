@@ -295,10 +295,19 @@ class TrainBudget:
         if self.trace is not None:
             self.trace.train(**values)
 
+    def _ref(self, x: float) -> float | None:
+        """The baseline's score at ``x`` epochs of this run's schedule (same fraction of its own), for the live view."""
+        if self.baseline is None or not self.total_epochs:
+            return None
+        try:
+            return baseline_score_at(self.baseline, float(x) / self.total_epochs)
+        except (TypeError, ValueError, KeyError, ZeroDivisionError):
+            return None
+
     def eval(self, x: float, **groups) -> None:
         """An evaluation that decides nothing (inside an epoch): the curve only. ``groups``: ``Trace.eval``'s."""
         if self.trace is not None:
-            self.trace.eval(x, **groups)
+            self.trace.eval(x, ref=self._ref(x) if "val" in groups else None, **groups)
 
     def kept(self, epoch: int, x: float | None = None) -> None:
         """The checkpoint after ``epoch`` (or at ``x`` on the curve, inside an epoch) is the one kept: a mark."""
@@ -315,9 +324,9 @@ class TrainBudget:
         secs = time.time() - self._t if self._t is not None else None
         score = float(score)
         if self.trace is not None:
-            self.trace.eval(epoch + 1 if x is None else x, train=train, val={**({self.metric: score} if self.metric else {}),
-                                                         **(val or {})},
-                            select=select, opt=opt, health=health)
+            at = epoch + 1 if x is None else x
+            self.trace.eval(at, train=train, val={**({self.metric: score} if self.metric else {}), **(val or {})},
+                            select=select, opt=opt, health=health, ref=self._ref(at))
         self.points = [pt for pt in self.points if pt["epoch"] < epoch]  # a resumed epoch overwrites its point
         self.points.append({"epoch": int(epoch), "score": score, "seconds": None if secs is None else round(secs, 3)})
         self.best = score if self.best is None or self._better(score, self.best) else self.best

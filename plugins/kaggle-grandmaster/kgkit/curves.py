@@ -219,15 +219,25 @@ class Trace:
             self._broken = True
             print(f"note: training curve not written ({self.path}: {e}); training goes on", flush=True)
 
-    def _echo(self, rec: dict) -> None:
+    def _echo(self, rec: dict, ref: float | None = None) -> None:
+        """The ``[kgcurve]`` line of a point (`from_log` reads it back; the /kaggle-monitor pane draws it): fold,
+        x, unit, schedule, the metric and its direction, the groups, ``live`` for a training-only point, ``ref`` for
+        the baseline's metric at the same fraction of its schedule."""
         if not (self.echo and self.is_main):
             return
         short = {"f": self.fold, "x": rec.get("x"), "u": self.unit}
         if self.total:
             short["of"] = self.total
+        m = self.meta.get("metric")
+        if m:
+            short["m"], short["hi"] = m["name"], int(bool(m["greater_is_better"]))
+        if rec.get("live"):
+            short["live"] = 1
         for g in GROUPS:
             if rec.get(g):
                 short[g] = rec[g]
+        if ref is not None and math.isfinite(ref):
+            short["ref"] = _short(float(ref))
         print(TAG + json.dumps(short, separators=(",", ":")), flush=True)
 
     # ------------------------------------------------------------------ api
@@ -247,6 +257,7 @@ class Trace:
                 if health:
                     rec["health"] = health
                 self._write(rec)
+                self._echo(rec)
 
     def _drain(self) -> tuple[dict, dict]:
         train, bad = {}, 0
@@ -259,9 +270,11 @@ class Trace:
 
     def eval(self, x: float, step: int | None = None, train: dict | None = None, val: dict | None = None,
              select: dict | None = None, eval: dict | None = None, opt: dict | None = None,
-             health: dict | None = None) -> dict:
+             health: dict | None = None, ref: float | None = None) -> dict:
         """An evaluation at ``x`` (in the trace's unit: epochs done, rounds, ...): the groups' values. The training
-        values averaged since the last evaluation fill ``train`` where it does not name them. Returns the point."""
+        values averaged since the last evaluation fill ``train`` where it does not name them. ``ref``: the baseline's
+        metric at the same fraction of its schedule, printed for a live view only (`TrainBudget` gives it when it
+        prunes against a baseline). Returns the point."""
         mean_train, mean_health = self._drain()
         rec: dict = {"x": _short(float(x)), "step": int(step) if step is not None else (self._steps or None),
                      "t": self._t()}
@@ -276,7 +289,7 @@ class Trace:
         self._last_x = rec["x"]
         self._live_at = time.time()
         self._write(rec)
-        self._echo(rec)
+        self._echo(rec, ref)
         return rec
 
     def event(self, name: str, x: float | None = None, **info) -> None:
@@ -423,6 +436,73 @@ def from_boosting(model, kind: str, out_dir: str | Path, fold: int, *, score_fn,
 
 
 # ============================================================================ reading
+def from_log(text: str) -> list[dict]:
+    """The traces a log's ``[kgcurve]`` lines carry, one per fold (evaluations and live training points, with the
+    replay rule of :func:`read`): a running kernel's curves before its files come back. Lines that do not parse are
+    skipped; a log without any gives []."""
+    by: dict = {}
+    for line in (text or "").splitlines():
+        at = line.find(TAG)
+        if at < 0:
+            continue
+        try:
+            j = json.loads(line[at + len(TAG):].strip())
+        except ValueError:
+            continue
+        if not isinstance(j, dict) or not isinstance(j.get("x"), (int, float)):
+            continue
+        f = j.get("f")
+        tr = by.get(f)
+        if tr is None:
+            meta = {"kind": "meta", "v": VERSION, "fold": f, "stage": "main", "unit": j.get("u") or "epoch",
+                    "total": j.get("of"), "metric": {"name": j["m"], "greater_is_better": bool(j.get("hi", 1))}
+                    if j.get("m") else None, "select": None, "series": {}, "source": "log"}
+            tr = by[f] = {"meta": meta, "points": [], "events": [], "status": "running", "reason": None, "path": None}
+        pt = {"x": float(j["x"]), **{g: j[g] for g in GROUPS if isinstance(j.get(g), dict)}}
+        if j.get("live"):
+            pt["live"] = True
+        else:
+            tr["points"] = [q for q in tr["points"] if q["x"] < pt["x"]]
+        if isinstance(j.get("ref"), (int, float)):
+            pt["ref"] = float(j["ref"])
+        tr["points"].append(pt)
+    return [by[k] for k in sorted(by, key=lambda v: (not isinstance(v, (int, float)), v if isinstance(v, (int, float))
+                                                     else 0))]
+
+
+LIVE_WORDS = {"still_rising": "still rising", "plateau": "flat", "peaked_declined": "past its peak",
+              "mixed": "mixed", "short": "too early to tell", "none": "no metric"}
+
+
+def live_lines(traces: list[dict]) -> list[str]:
+    """One line per fold of a running kernel's curves (:func:`from_log`): where it is, its best, its shape so far,
+    its health, and the baseline's metric at the same point when the log carries it."""
+    out = []
+    for tr in traces:
+        name, gib = primary(tr)
+        unit, tot = tr["meta"].get("unit") or "epoch", tr["meta"].get("total")
+        evals = [p for p in tr["points"] if not p.get("live")]
+        head = f"fold {tr['meta'].get('fold')}"
+        pts = series(tr, name) if name else []
+        if not pts:
+            loss = series(tr, "train/loss", live=True)
+            out.append(f"{head}: no evaluation yet" + (f"; train loss {_g(loss[-1][1])}" if loss else ""))
+            continue
+        x, v = pts[-1]
+        bx, bv = (max if gib else min)(pts, key=lambda q: q[1])
+        d = diagnose([tr])
+        where = f"{unit} {_g(x)}" + (f"/{_g(tot)}" if tot else "")
+        line = (f"{head}: {name.split('/', 1)[1]} {_g(v)} at {where} (best {_g(bv)} at {_g(bx)}); "
+                f"{LIVE_WORDS.get(d.get('shape'), d.get('shape'))}; health "
+                + (", ".join(h.split()[0] for h in d["health"]) if d.get("health") else "ok"))
+        ref = next((p["ref"] for p in reversed(evals) if "ref" in p), None)
+        if ref is not None:
+            line += f"; baseline {_g(ref)} at the same point ({'+' if (v - ref) * (1 if gib else -1) >= 0 else '-'}"
+            line += f"{abs(v - ref):.4g})"
+        out.append(line)
+    return out
+
+
 def read(path: str | Path) -> dict | None:
     """A trace file as ``{"meta", "points", "events", "status", "path"}``, its points in order with the replay rule
     applied (a point at an ``x`` the trace had passed replaces the points from there on: a resumed fold), live

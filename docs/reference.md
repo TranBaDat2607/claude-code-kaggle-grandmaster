@@ -188,6 +188,17 @@ they changed the file; a code file that mentions kgmon anywhere else is left alo
 out. For a kernel you push yourself, paste the cell in as its first cell (`kgmon_doing("fold 2")` adds what it is
 doing).
 
+Training curves: a script that writes them (`kgkit.curves`: the templates, `TrainBudget(metric=...)`, a `Trace` in a
+loop of your own) prints a `[kgcurve] {...}` line at each evaluation and, between them, the training loss every 30 s.
+An open card draws one row per fold under the progress: the metric placed on its schedule (better is up; the blank on
+the right is the schedule still to run; a noisy flat curve is not stretched into cliffs) with its value now, its
+best and where, and whether it is rising, flat or past its peak beyond its own noise; then the training loss with the
+val loss. A run pruned against a baseline (`gpu build --prune-against`) also shows how far it is from the baseline at
+the same fraction of its schedule. Closed, the card's line gains `AUC 0.8995 ↓`. NaN losses, a diverging loss and a
+metric past its peak show as notes on the card, open or closed. `kgkit gpu status` prints the same per fold
+(`curve fold 0: auc 0.8995 at epoch 5/12 (best 0.9031 at 4); past its peak; health ok`), and `kgkit gpu wait` prints
+it every 5 min when it changed, so a wait in the background shows a run going wrong before it ends.
+
 Kaggle sometimes starts a 2x T4 push on a machine with one GPU, or none. The runner and the cell stop such a session
 within seconds with a `KG_BAD_MACHINE` line (the cell expects the GPUs of the shape it was pushed with;
 `KG_EXPECT_GPUS=0` or `KGMON_EXPECT_GPUS = 0` turns the check off); `kgkit gpu wait` reads a running GPU kernel's log

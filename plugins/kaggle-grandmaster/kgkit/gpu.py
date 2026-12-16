@@ -96,6 +96,7 @@ BAD_MACHINE_TAG = "KG_BAD_MACHINE"
 # `gpu wait` reads a running GPU kernel's log for a bad machine every MACHINE_CHECK_EVERY_S seconds, in the first
 # MACHINE_CHECK_MIN minutes it runs, until the log tells: a bad machine shows within seconds of the start.
 MACHINE_CHECK_MIN, MACHINE_CHECK_EVERY_S = 15, 120
+CURVE_CHECK_EVERY_S = 300  # how often `gpu wait` reads a running kernel's log for its training curves
 # Kaggle stores these as TpuV5E8 (verified Oct 2026): ask for the shape that will actually run.
 TPU_REWRITTEN = {"TpuV5E1", "TpuV5E4", "TpuV6E1"}
 # What a push may ask for (`--accelerator`, or machine_shape in kernel-metadata.json; verified Oct 2026): the shapes
@@ -2600,6 +2601,46 @@ def report_stop(root: str | Path, kernel: str, status: str, text: str = "", watc
         print(machine_advice(root, kernel, problem))
 
 
+def live_curve_lines(root: str | Path, kernel: str, log_text: str | None = None) -> list[str]:
+    """The training curves a running kernel's log shows so far (`kgkit.curves.from_log`), one line per fold; [] when
+    the log has none or cannot be read. A local run reads its session.log, a remote one `kaggle kernels logs`."""
+    from . import curves as C
+
+    if log_text is None:
+        if is_local(kernel):
+            run = latest_run(_root(root), kernel)
+            try:
+                log_text = (Path(run.get("dir") or "") / "session.log").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                return []
+        else:
+            try:
+                log_text = kaggle_for_kernel(kernel, ["kernels", "logs", kernel], timeout=120).stdout or ""
+            except (OSError, subprocess.SubprocessError):
+                return []
+        entries = log_entries(log_text)
+        if entries:
+            log_text = "".join(str(e.get("data") or "") for e in entries)
+    try:
+        return C.live_lines(C.from_log(log_text))
+    except Exception:  # noqa: BLE001  - a curve that does not read never stops a wait or a status
+        return []
+
+
+def _check_curves(root: Path, kernel: str, state: dict) -> None:
+    """While a kernel runs: every CURVE_CHECK_EVERY_S seconds, print its curve lines when they changed, so a wait in
+    the background shows a run going wrong (NaN, divergence, past its peak) before it ends."""
+    now = time.time()
+    if state.get("last") is not None and now - state["last"] < CURVE_CHECK_EVERY_S:
+        return
+    state["last"] = now
+    lines = live_curve_lines(root, kernel)
+    if lines and lines != state.get("lines"):
+        state["lines"] = lines
+        for line in lines:
+            print(f"{_iso(_now())} {kernel} curve: {line}", flush=True)
+
+
 def _check_machine(root: Path, kernel: str, state: dict) -> None:
     """While a GPU kernel runs: read its log every MACHINE_CHECK_EVERY_S seconds in its first MACHINE_CHECK_MIN
     minutes, until it shows the machine is right or wrong; on a bad machine, say so once (`machine_advice`)."""
@@ -2634,6 +2675,7 @@ def wait(root: str | Path | None, kernel: str, interval: float = 60, max_hours: 
     seen_running = None  # when a poll last found it running: it ran at least until then
     warned = False
     machine = {"first": None, "last": None, "known": False}  # the bad-machine check (#113)
+    curve_state: dict = {}
     while True:
         pend = next((r for r in runs(root) if r.get("kernel") == kernel and r.get("status") == PENDING), None)
         if pend is not None and confirm_pending(root, [kernel]):
@@ -2653,6 +2695,7 @@ def wait(root: str | Path | None, kernel: str, interval: float = 60, max_hours: 
         if s == "running":
             seen_running = _now()
             _check_machine(root, kernel, machine)
+            _check_curves(root, kernel, curve_state)
         if s == "queued" and not warned:
             run = latest_run(root, kernel)
             mins = queued_minutes(run)

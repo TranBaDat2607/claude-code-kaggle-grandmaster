@@ -3689,6 +3689,9 @@ def cmd_gpu(a):
                   + ("  (its push from a background command went through)" if k in confirmed else ""))
             if mins is not None and G.run_resource(run) == "GPU" and mins > G.GPU_QUEUE_WARN_MIN:
                 print("  " + G.queue_advice(root, k, mins))
+            if s == "running":  # the training curves its log shows so far
+                for line in G.live_curve_lines(root, k):
+                    print(f"  curve {line}")
             if was_active and s in ("cancelled", "error"):  # it ended since the log last saw it: say how
                 G.report_stop(root, k, s, tail=False)
         if not kernels:

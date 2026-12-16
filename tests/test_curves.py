@@ -50,7 +50,7 @@ def test_trace_writes_header_points_events_and_echo(tmp_path, capsys):
     assert end == {"event": "end", "x": 1, "status": "done"}
     out = capsys.readouterr().out
     assert out.startswith(C.TAG) and out.isascii()
-    assert json.loads(out[len(C.TAG):]) == {"f": 3, "x": 1, "u": "epoch", "of": 2, "train": {"loss": 1.4},
+    assert json.loads(out[len(C.TAG):]) == {"f": 3, "x": 1, "u": "epoch", "of": 2, "m": "rmse", "hi": 0, "train": {"loss": 1.4},
                                             "val": {"rmse": 0.5}, "select": {"rmse": 0.55}, "opt": {"lr": 0.001}}
 
 
@@ -664,3 +664,79 @@ def test_a_boosting_run_gets_the_idea_in_rounds():
     i = C.idea(d, "e2")
     assert i["idea"] == "more boosting rounds for e2" and "n_estimators" in i["first_experiment"]
     assert "epochs" not in i["first_experiment"]
+
+
+# ----------------------------------------------------------------------------- live view: the [kgcurve] lines
+def test_echo_lines_carry_the_metric_live_points_and_the_baseline(tmp_path, capsys, monkeypatch):
+    tr = C.Trace(tmp_path, fold=1, unit="epoch", total=4, metric="logloss", greater_is_better=False, live_every=0.01)
+    monkeypatch.setattr(C.time, "time", lambda: 1e9)
+    tr.eval(1, val={"logloss": 0.5}, ref=0.52)
+    monkeypatch.setattr(C.time, "time", lambda: 1e9 + 1)
+    tr.train(loss=0.4)
+    lines = [json.loads(x[len(C.TAG):]) for x in capsys.readouterr().out.splitlines() if x.startswith(C.TAG)]
+    ev, live = lines
+    assert ev["m"] == "logloss" and ev["hi"] == 0 and ev["ref"] == 0.52 and ev["of"] == 4 and "live" not in ev
+    assert live["live"] == 1 and live["train"] == {"loss": 0.4} and "ref" not in live
+
+
+def test_a_log_gives_back_the_running_curves(tmp_path, capsys):
+    for k in (0, 1):
+        tr = C.Trace(tmp_path, fold=k, unit="epoch", total=10, metric="auc")
+        for e in range(6):
+            tr.eval(e + 1, val={"auc": 0.8 + 0.02 * min(e, 3) - 0.01 * max(0, e - 3) * (k == 1)},
+                    ref=0.79 + 0.02 * e)
+    out = capsys.readouterr().out
+    log = "\n".join(f"[fold {i % 2}] {line}" for i, line in enumerate(out.splitlines())) + "\nnoise [kgcurve] {bad"
+    traces = C.from_log(log)
+    assert [t["meta"]["fold"] for t in traces] == [0, 1] and len(traces[0]["points"]) == 6
+    assert traces[0]["meta"]["metric"] == {"name": "auc", "greater_is_better": True}
+    # a resumed fold re-evaluates from its checkpoint: the later points are replaced
+    again = C.from_log(log + '\n[kgcurve] {"f":0,"x":3,"u":"epoch","of":10,"val":{"auc":0.7}}')
+    assert [p["x"] for p in again[0]["points"]] == [1, 2, 3] and again[0]["points"][-1]["val"]["auc"] == 0.7
+    lines = C.live_lines(traces)
+    assert lines[0].startswith("fold 0: auc 0.86 at epoch 6/10 (best 0.86 at 4)") and "health ok" in lines[0]
+    assert "baseline 0.89 at the same point (-0.03)" in lines[0]
+    assert "past its peak" in lines[1]
+    assert C.from_log("no curve here") == [] and C.live_lines([]) == []
+
+
+def test_live_lines_before_the_first_evaluation():
+    tr = C.from_log('[kgcurve] {"f":0,"x":0,"u":"epoch","of":5,"m":"auc","hi":1,"live":1,"train":{"loss":0.61}}')
+    assert C.live_lines(tr) == ["fold 0: no evaluation yet; train loss 0.61"]
+
+
+def test_train_budget_prints_the_baseline_it_prunes_against(tmp_path, capsys):
+    from kgkit.budget import TrainBudget
+
+    base = tmp_path / "base"
+    base.mkdir()
+    (base / "curve_fold0.json").write_text(json.dumps({"fold": 0, "epochs": 4, "greater_is_better": True,
+        "points": [{"epoch": e, "score": 0.7 + 0.05 * e} for e in range(4)]}), encoding="utf-8")
+    tb = TrainBudget(tmp_path / "run", 0, 8, baseline=base, metric="auc", env={})
+    tb.end_epoch(3, 0.8)  # 4 of 8 epochs: half the schedule, where the baseline scored 0.75
+    ev = [json.loads(x[len(C.TAG):]) for x in capsys.readouterr().out.splitlines() if x.startswith(C.TAG)][-1]
+    assert ev["ref"] == 0.75 and ev["val"]["auc"] == 0.8
+
+
+def test_gpu_reads_the_curve_lines_of_a_running_log():
+    from kgkit import gpu as G
+
+    log = json.dumps([{"stream_name": "stdout", "time": 1.0, "data":
+                       '[kgcurve] {"f":0,"x":2,"u":"epoch","of":4,"m":"auc","hi":1,"val":{"auc":0.81}}\n'}])
+    assert G.live_curve_lines(".", "u/k", log_text=log) == []  # log_text as given is read as plain text
+    text = '[kgcurve] {"f":0,"x":2,"u":"epoch","of":4,"m":"auc","hi":1,"val":{"auc":0.81}}\n'
+    assert G.live_curve_lines(".", "u/k", log_text=text)[0].startswith("fold 0: auc 0.81 at epoch 2/4")
+
+
+def test_gpu_wait_prints_curve_lines_when_they_change(monkeypatch, capsys):
+    from kgkit import gpu as G
+
+    seq = iter([["fold 0: a"], ["fold 0: a"], ["fold 0: b"]])
+    monkeypatch.setattr(G, "live_curve_lines", lambda root, k: next(seq))
+    clock = iter([0, 400, 800])
+    monkeypatch.setattr(G.time, "time", lambda: next(clock))
+    st: dict = {}
+    for _ in range(3):
+        G._check_curves(".", "u/k", st)
+    out = capsys.readouterr().out
+    assert out.count("u/k curve: fold 0: a") == 1 and out.count("u/k curve: fold 0: b") == 1

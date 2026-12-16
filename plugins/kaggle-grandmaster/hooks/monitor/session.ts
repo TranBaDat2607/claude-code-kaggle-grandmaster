@@ -165,7 +165,7 @@ export function limitText(c: Clock): string {
 }
 
 /** `isAdvice`: what to do about it, drawn on an open card alone. */
-export type Note = { text: string; tone?: 'warning' | 'success'; isAdvice?: true }
+export type Note = { text: string; tone?: 'warning' | 'success' | 'error'; isAdvice?: true }
 
 const LAGS = "though its status still says RUNNING: Kaggle's status lags"
 
