@@ -47,6 +47,14 @@ or from the pure function on the curve files themselves: ``update_curve`` adds a
 ``curve_fold<k>.json`` with the run's outputs and copy it back when a run resumes in a new session, so a run that spans
 several sessions is judged on its whole curve (``gpu build --resume-from`` does this).
 
+The guard also writes the run's training curve (``kgkit.curves``: train and validation losses, the metric, the
+learning rate, NaN steps) when it is told the metric's name, so one call per epoch feeds pruning and the trace::
+
+    tb = TrainBudget(out_dir, fold, epochs, greater_is_better, metric="auc", select="last")
+    ...  tb.train(loss=loss)                       # every step: a running mean, no GPU sync
+    action = tb.end_epoch(epoch, score, val={"loss": val_loss}, opt={"lr": lr})
+    tb.eval(epoch + 0.5, val={"auc": mid_score})   # an evaluation inside an epoch: curve only, no decision
+
 Standard library only: the remote runner and the hooks import this package without numpy. torch is used only when
 the training script has already imported it and initialised ``torch.distributed``.
 """
@@ -59,6 +67,8 @@ import re
 import sys
 import time
 from pathlib import Path
+
+from . import curves as C
 
 
 def _envf(env, key: str, default: float | None = None) -> float | None:
@@ -222,11 +232,15 @@ class TrainBudget:
     ``curve_fold<k>.json`` or one curve file), ``margin``, ``min_frac``, ``mode`` (``last`` | ``best``) and
     ``patience`` override their ``KG_PRUNE_*`` variables, so a hand-written loop can prune without the remote
     runner. ``mode`` should say which epoch the loop keeps: ``last`` for the final one, ``best`` for the best-scoring
-    one."""
+    one. ``metric`` (its name) turns on the training curve (``kgkit.curves.Trace``, or give one as ``trace``);
+    ``select`` is how the loop picks the model it keeps (``last``, ``holdout``, ``best``; default: ``mode``);
+    ``resume=False``: a new run, whose curve starts afresh even if an older run of the same name left one."""
 
     def __init__(self, out_dir: str | Path, fold: int, total_epochs: int, greater_is_better: bool = True,
                  env=None, dist=_LOCAL, *, baseline: str | Path | None = None, margin: float | None = None,
-                 min_frac: float | None = None, mode: str | None = None, patience: int | None = None):
+                 min_frac: float | None = None, mode: str | None = None, patience: int | None = None,
+                 metric: str | None = None, select: str | None = None, trace: C.Trace | None = None,
+                 resume: bool | None = None):
         env = os.environ if env is None else env
         self.dist = distributed() if dist is _LOCAL else dist
         self.rank = self.dist.rank if self.dist is not None else 0
@@ -247,6 +261,11 @@ class TrainBudget:
         self.points: list[dict] = []
         self.best: float | None = None
         self._t: float | None = None
+        self.metric = metric
+        self.trace = trace if trace is not None else (
+            C.Trace(self.out_dir, self.fold, unit="epoch", total=self.total_epochs, metric=metric,
+                    greater_is_better=self.gib, select=select or self.mode, is_main=self.is_main, resume=resume)
+            if metric else None)
         self.curve_path = self.out_dir / f"curve_fold{self.fold}.json"
         if self.curve_path.is_file():  # resumed fold: keep the curve recorded by the previous session
             try:
@@ -270,10 +289,33 @@ class TrainBudget:
     def _better(self, a: float, b: float) -> bool:
         return a > b if self.gib else a < b
 
+    # ------------------------------------------------------------------ curve
+    def train(self, **values) -> None:
+        """One training step's values (``loss=...``) for the curve's running mean; nothing without a trace."""
+        if self.trace is not None:
+            self.trace.train(**values)
+
+    def eval(self, x: float, **groups) -> None:
+        """An evaluation that decides nothing (inside an epoch): the curve only. ``groups``: ``Trace.eval``'s."""
+        if self.trace is not None:
+            self.trace.eval(x, **groups)
+
+    def kept(self, epoch: int) -> None:
+        """The checkpoint of ``epoch`` is the one kept (a mark on the curve)."""
+        if self.trace is not None:
+            self.trace.event("kept", x=epoch + 1)
+
     # ------------------------------------------------------------------ decisions
-    def end_epoch(self, epoch: int, score: float) -> str:
+    def end_epoch(self, epoch: int, score: float, *, train: dict | None = None, val: dict | None = None,
+                  select: dict | None = None, opt: dict | None = None, health: dict | None = None) -> str:
+        """Record the evaluation after ``epoch`` (``score``: the metric on the scored fold; the other groups go to
+        the curve) and say what the loop does next: ``continue``, ``timeout`` or ``prune``."""
         secs = time.time() - self._t if self._t is not None else None
         score = float(score)
+        if self.trace is not None:
+            self.trace.eval(epoch + 1, train=train, val={**({self.metric: score} if self.metric else {}),
+                                                         **(val or {})},
+                            select=select, opt=opt, health=health)
         self.points = [pt for pt in self.points if pt["epoch"] < epoch]  # a resumed epoch overwrites its point
         self.points.append({"epoch": int(epoch), "score": score, "seconds": None if secs is None else round(secs, 3)})
         self.best = score if self.best is None or self._better(score, self.best) else self.best
@@ -325,5 +367,8 @@ class TrainBudget:
         if status == "pruned":
             rec.update(prune_mode=self.mode, reason=self.prune_reason)
         rec.update(info)
+        if self.trace is not None:
+            end = status if status in C.STATUSES else "failed"
+            self.trace.end(end, **({"reason": self.prune_reason} if status == "pruned" else {}))
         p.write_text(json.dumps(rec), encoding="utf-8")
         return p

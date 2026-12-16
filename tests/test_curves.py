@@ -399,3 +399,59 @@ def test_curves_is_standard_library_only(plugin_root):
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
             mods.add(node.module.split(".")[0])
     assert mods <= set(sys.stdlib_module_names) | {"__future__"}, mods
+
+
+# ----------------------------------------------------------------------------- TrainBudget writes the curve
+def test_train_budget_writes_the_trace_and_the_pruning_curve(tmp_path, capsys):
+    from kgkit.budget import TrainBudget
+
+    tb = TrainBudget(tmp_path, 1, 3, True, env={}, dist=None, metric="auc", select="last")
+    for e in range(3):
+        tb.start_epoch()
+        for v in (0.9, 0.7):
+            tb.train(loss=v)
+        if e == 1:
+            tb.eval(1.5, val={"auc": 0.705})
+        assert tb.end_epoch(e, 0.7 + e / 100, val={"loss": 0.5}, opt={"lr": 1e-3}) == "continue"
+        tb.kept(e)
+    tb.write_status("done")
+    legacy = json.loads((tmp_path / "curve_fold1.json").read_text(encoding="utf-8"))
+    assert [p["score"] for p in legacy["points"]] == [0.7, 0.71, 0.72]
+    t = C.read(tmp_path / "curves" / "fold1.jsonl")
+    assert [p["x"] for p in t["points"]] == [1, 1.5, 2, 3] and t["status"] == "done"
+    assert t["points"][0]["val"] == {"auc": 0.7, "loss": 0.5} and t["points"][0]["train"] == {"loss": 0.8}
+    assert t["meta"]["select"] == "last" and t["meta"]["total"] == 3
+    assert capsys.readouterr().out.count(C.TAG) == 4
+
+
+def test_train_budget_records_why_a_fold_was_pruned(tmp_path):
+    from kgkit.budget import TrainBudget
+
+    tb = TrainBudget(tmp_path, 0, 10, True, env={}, dist=None, metric="auc")
+    tb.end_epoch(3, 0.6)
+    tb.prune_reason = "trails the baseline"  # what should_prune found
+    tb.write_status("pruned", epoch=3)
+    t = C.read(tmp_path / "curves" / "fold0.jsonl")
+    assert t["status"] == "pruned" and t["reason"] == "trails the baseline"
+
+
+def test_train_budget_without_a_metric_writes_no_trace(tmp_path):
+    from kgkit.budget import TrainBudget
+
+    tb = TrainBudget(tmp_path, 0, 2, True, env={}, dist=None)
+    tb.train(loss=1.0)
+    tb.end_epoch(0, 0.5)
+    assert (tmp_path / "curve_fold0.json").is_file() and not (tmp_path / "curves").exists()
+
+
+def test_a_new_run_of_the_same_name_starts_its_curve_afresh(tmp_path):
+    from kgkit.budget import TrainBudget
+
+    old = TrainBudget(tmp_path, 0, 10, True, env={}, dist=None, metric="auc")
+    for e in range(10):
+        old.end_epoch(e, 0.5 + e / 100)
+    old.write_status("done")
+    new = TrainBudget(tmp_path, 0, 4, True, env={}, dist=None, metric="auc", resume=False)
+    new.end_epoch(0, 0.9)
+    t = C.read(tmp_path / "curves" / "fold0.jsonl")
+    assert t["meta"]["total"] == 4 and [p["x"] for p in t["points"]] == [1] and t["status"] is None

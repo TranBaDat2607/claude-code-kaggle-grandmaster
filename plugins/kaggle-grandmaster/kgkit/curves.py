@@ -157,12 +157,15 @@ class Trace:
     ``select`` group) or ``best`` (on the scored fold: an optimistic OOF). A trace that exists already (a resumed
     fold) is continued: its clock goes on from its last point, and a point at an ``x`` it had passed replaces the
     points from there on when read. Only the main process of a DDP run writes (``is_main``). It never raises on a
-    file it cannot write (training matters more than its curve): it prints one note and stops writing."""
+    file it cannot write (training matters more than its curve): it prints one note and stops writing.
+    ``resume=False`` starts the trace afresh even when one exists (a new run of the same name, not a resumed fold);
+    the default continues an existing one."""
 
     def __init__(self, out_dir: str | Path, fold: int = 0, unit: str = "epoch", total: float | None = None,
                  metric: str | None = None, greater_is_better: bool = True, select: str | None = None,
                  stage: str | None = None, seed: int | None = None, series: dict | None = None,
-                 echo: bool = True, is_main: bool = True, live_every: float = LIVE_EVERY_S):
+                 echo: bool = True, is_main: bool = True, live_every: float = LIVE_EVERY_S,
+                 resume: bool | None = None):
         if unit not in UNITS:
             raise ValueError(f"unit {unit!r}: expected one of {', '.join(UNITS)}")
         self.path = Path(out_dir) / "curves" / trace_name(fold, stage, seed)
@@ -181,6 +184,11 @@ class Trace:
         self._last_x = None
         self._broken = False
         self._new = True
+        if resume is False and self.is_main and self.path.is_file():
+            try:
+                self.path.unlink()
+            except OSError:
+                pass
         if self.path.is_file():  # a resumed fold: go on from its clock
             tr = read(self.path)
             if tr is not None:
@@ -403,6 +411,8 @@ def read(path: str | Path) -> dict | None:
         elif isinstance(rec.get("x"), (int, float)):
             if not rec.get("live"):  # a resumed fold re-evaluates from where its checkpoint was
                 points = [q for q in points if q["x"] < rec["x"]]
+                events = [e for e in events if e["event"] == "resumed" or not isinstance(e.get("x"), (int, float))
+                          or e["x"] < rec["x"]]
             points.append(rec)
     if meta is None:
         return None
