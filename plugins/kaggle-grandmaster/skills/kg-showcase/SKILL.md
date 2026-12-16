@@ -9,6 +9,7 @@ allowed-tools:
   - Agent
   - 'Bash(kgkit final *)'
   - 'Bash(kgkit ledger *)'
+  - 'Bash(kgkit curves *)'
   - 'Bash(kgkit backlog *)'
   - 'Bash(kgkit audit-repo *)'
   - 'Bash(kgkit pages *)'
@@ -37,7 +38,7 @@ The public repository has two ways in, for two readers:
   hardware and time. For a reader who only wants the best result.
 - **`journey/`**: how the ideas developed. Phase by phase: what was tried, what the numbers said, what was kept,
   the dead ends and why they failed, with a link to the code each experiment ran from. For a reader who wants to
-  learn from it. Most winners' repositories show only the first; the second is where people learn the most.
+  learn from it. Most winners' repositories show only the first; readers learn from the second.
 
 The README is the landing page that sends each reader to theirs. Nothing in history is rewritten: the tree at
 the end of the competition stays one tag away (`<slug>-workbench`).
@@ -142,10 +143,10 @@ were read.
 
 ## 8. Figures
 `ledger predictiveness --plot reports/figures` writes `public_vs_private.png`, `private_over_time.png`,
-`cv_vs_private.png` and, with decisions on record, `cv_gain_vs_private_gain.png` (it needs matplotlib, and says so if
-it is missing). Put one in the README and the score over
-time in `journey/README.md`, with alt text that states what it shows ("private 0.015 below public for every
-submission"), not "chart".
+`cv_vs_private.png` and, with decisions on record, `cv_gain_vs_private_gain.png`; `curves --showcase
+<baseline>,<kept steps>,<final> --plot reports/figures` writes `learning_curves.png` and its alt text. Put
+one in the README, the score over time and the curves in `journey/README.md`, with alt text stating what it
+shows ("private 0.015 below public for every submission"), not "chart".
 
 ## 9. Public notebook and weights
 Audit the notebook, its inputs and saved outputs, the weights dataset and every checkpoint before anything goes
