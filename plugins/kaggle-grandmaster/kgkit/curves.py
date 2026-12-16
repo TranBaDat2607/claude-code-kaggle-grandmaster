@@ -1023,12 +1023,22 @@ IDEAS = {
 }
 
 
+# the same for a gradient-boosting run, whose schedule is its round cap and learning rate
+IDEAS_ROUNDS = {
+    "still_rising": ("more boosting rounds for {id}", "the same run with the round cap (n_estimators) raised 1.5x, or "
+                     "a 1.5x learning rate at the same cap; early stopping on the inner slice still decides", 2, 0.5),
+    "plateau": ("fewer rounds or a higher learning rate for {id} (compute)", "the same run with the round cap cut to "
+                "about {pf:.0%} of it: the score should hold, and every later run gets cheaper", 1, 0.6),
+}
+
+
 def idea(d: dict, exp_id: str) -> dict | None:
     """The backlog idea a diagnosis suggests, as `kgkit backlog add` fields; None when it suggests none."""
     k = hint_key(d)
-    if k not in IDEAS:
+    table = {**IDEAS, **IDEAS_ROUNDS} if d.get("unit") == "round" else IDEAS
+    if k not in table:
         return None
-    text, first, gain, prob = IDEAS[k]
+    text, first, gain, prob = table[k]
     fill = {"id": exp_id, "peak": d.get("peak_frac") or 0, "pf": d.get("plateau_from") or 0}
     return {"idea": text.format(**fill), "first_experiment": first.format(**fill), "gain": gain, "prob": prob,
             "evidence": f"curves {exp_id}: {summary_line(d)[len('curves: '):]}", "source": f"curves:{exp_id}"}
@@ -1132,8 +1142,8 @@ def digest(traces: list[dict], diag: dict | None = None, parent: list[dict] | No
         sw += f" ({d.get('agree')} folds)"
     lines.append(f"shape   {sw}")
     if d.get("gap"):
-        gap = {"overfit": "overfit: train loss falls while val loss rises", "none": "none: train and val loss move "
-               "together"}.get(d["gap"], d["gap"])
+        gap = {"overfit": "overfit: train loss falls while val loss rises", "none": "none: val loss does not rise "
+               "while train loss falls (a level gap between them is normal)"}.get(d["gap"], d["gap"])
         lines.append(f"gap     {gap} ({d.get('gap_agree')} folds)")
     lines.append("health  " + (", ".join(d["health"]) if d.get("health") else "ok"))
     if "select_tracks_val" in d:
@@ -1149,22 +1159,24 @@ def digest(traces: list[dict], diag: dict | None = None, parent: list[dict] | No
     vs = d.get("vs_parent")
     if vs:
         if vs.get("leads_from") is not None:
-            lead = ("ahead at every point" if vs["leads_from"] <= GRID[0] else
-                    f"ahead from {vs['leads_from']:.0%} on")
+            lead = ("ahead of it at every fraction of the schedule" if vs["leads_from"] <= GRID[0] else
+                    f"ahead of it for good from {vs['leads_from']:.0%} of the schedule on")
         else:
-            lead = "not ahead for good at any point"
+            lead = "never ahead of it for good"
         reach = vs.get("reaches_parent_final_at")
-        rtxt = f"; reaches its final score at {reach:.0%}" if reach is not None else ""
+        rtxt = ("" if reach is None else "; above the parent's final score from its first evaluation" if reach < 0.01
+                else f"; reaches the parent's final score at {reach:.0%}")
         noise = d.get("seed_sd")
         within = ""
         if noise and vs.get("end_gain") is not None and abs(vs["end_gain"]) <= 2 * noise:
-            within = f", within the seed noise (2 x sd {_fmt(noise, dec + 1)})"
+            within = f": within the seed noise (2 x sd {_fmt(noise, dec + 1)})"
         lines.append(f"parent  {lead} ({vs['folds']} folds paired){rtxt}; end {_signed(vs.get('end_gain'), dec)} "
-                     f"(positive = better{within})")
+                     f"(positive = better){within}")
         if vs.get("time_ratio") is not None:
             tr_txt = f"compute {vs['time_ratio']:.2f}x the parent's time"
-            if vs.get("reaches_parent_final_time") is not None:
-                tr_txt += f"; reaches its final score at {vs['reaches_parent_final_time']:.0%} of the parent's time"
+            if vs.get("reaches_parent_final_time") is not None and (reach is None or reach >= 0.01):
+                tr_txt += (f"; reaches the parent's final score after {vs['reaches_parent_final_time']:.0%} of the "
+                           "parent's time")
             lines.append(f"time    {tr_txt}")
     if d.get("seed_sd") is not None:
         lines.append(f"seeds   {d.get('seeds')} seeds per fold: their final {name} differ by sd "

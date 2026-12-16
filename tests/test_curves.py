@@ -267,7 +267,7 @@ def test_digest_states_the_diagnosis_then_the_table(tmp_path):
     lines = text.splitlines()
     assert lines[0].startswith("curves 0042_x | epoch x10 | 5 folds (5 done) | select=last | parent 0037_y")
     assert lines[1].startswith("shape   still rising at the end: 5/5 folds")
-    assert any(x.startswith("parent  ahead at every point") for x in lines)
+    assert any(x.startswith("parent  ahead of it at every fraction of the schedule") for x in lines)
     assert any(x.startswith("hint    a longer schedule") for x in lines)
     head = next(x for x in lines if x.startswith("frac"))
     assert "val_auc med [min..max]" in head and "d_parent" in head and "train_loss" in head and "opt_lr" in head
@@ -620,7 +620,7 @@ def test_the_parent_compared_in_compute_time():
     fast = [tr(k, 0.5, [0.8, 0.9]) for k in range(3)]
     assert "time_ratio" not in C.compare(fast, fast)
     d = C.diagnose(run, parent)
-    assert "time    compute 2.00x the parent's time; reaches its final score at 120% of the parent's time" in \
+    assert "time    compute 2.00x the parent's time; reaches the parent's final score after 120% of the parent's time" in \
         C.digest(run, d, parent, title="r", parent_id="p")
 
 
@@ -657,3 +657,10 @@ def test_cli_offers_the_idea_once_and_status_shows_the_baseline_curves(tmp_path,
                          capture_output=True, text=True, timeout=120).stdout
     assert f"baseline {rec['id']} curves: still rising at the end" in out
     assert f"(`kgkit curves {rec['id']}`)" in out
+
+
+def test_a_boosting_run_gets_the_idea_in_rounds():
+    d = {"shape": "still_rising", "unit": "round", "agree": "5/5", "health": []}
+    i = C.idea(d, "e2")
+    assert i["idea"] == "more boosting rounds for e2" and "n_estimators" in i["first_experiment"]
+    assert "epochs" not in i["first_experiment"]
