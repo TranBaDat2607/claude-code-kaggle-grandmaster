@@ -511,6 +511,25 @@ def _write_version(dest: Path, slug: str, row: dict) -> Path:
     return out
 
 
+def _curves_section(dest: Path, ref: str, src: Path) -> str:
+    """REVIEW.md's training curves, parsed from the notebook's saved output (`kgkit.curves.parse_log`): its digest,
+    wrapped as the author's text, and the traces kept in ``dest/curves`` for `kgkit curves`. '' when the output shows
+    none."""
+    from . import curves as C
+
+    try:
+        traces = C.parse_log(C.log_text(src))
+        if not traces:
+            return ""
+        C.save_run(traces, dest / "curves")
+        d = C.diagnose(traces)
+        body = C.digest(traces, d, title=ref.split("/")[-1])
+    except Exception:  # noqa: BLE001  - a log that does not parse never breaks the review
+        return ""
+    return ("\n**Training curves** (parsed from the notebook's saved output; `kgkit curves " + str(dest) + "` prints "
+            "them again):\n" + safety.wrap(body, "kaggle-notebook", ref=ref) + "\n")
+
+
 def pull(ref: str, dest_root: str | Path = "ref", competition: str | None = None, check_access: bool = False,
          holdout: bool = False, score_lookup: bool = False, version: int | None = None, best: bool = False,
          greater_is_better: bool | None = None) -> dict:
@@ -559,6 +578,9 @@ def analyse_dir(dest: Path, ref: str, competition: str | None = None, check_acce
         rev["public"] = {"found": ref in found, "score": score, "error": error,
                          "claim": claim_note(title, score) if ref in found else None}
     text = format_review(ref, rev, holdout)
+    curve_text = _curves_section(dest, ref, src)
+    if curve_text:
+        text += curve_text
     if rev.get("inaccessible"):
         text += ("\n**Inaccessible datasets** (private or deleted):\n"
                  + safety.wrap(", ".join(rev["inaccessible"]), "kaggle-notebook", ref=ref) + "\n")

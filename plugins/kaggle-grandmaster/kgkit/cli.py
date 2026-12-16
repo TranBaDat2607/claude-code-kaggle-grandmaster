@@ -1456,6 +1456,8 @@ def cmd_ledger(a):
             extra["submission"] = a.sub
         if a.track:
             extra["track"] = a.track
+        if getattr(a, "curves", None):
+            extra["curves"] = a.curves
         if a.units:
             r = _ledger_add_units(led, a, extra)
             _auto_compare(led, a, r)
@@ -3469,6 +3471,8 @@ def cmd_curves(a):
         p = Path(ref)
         if p.is_dir():
             return p.name, C.find(p), None
+        if p.is_file():  # a training log or a notebook of code that writes no trace: parsed
+            return p.name, C.parse_log(C.log_text(p)), None
         try:
             rec = led.get(ref)
         except KeyError as e:
@@ -3497,8 +3501,8 @@ def cmd_curves(a):
     label, traces, rec = resolve(a.ref)
     if not traces:
         print(f"no training curves for {label}: the templates write them (TrainBudget with metric=, "
-              "kgkit.curves.Trace in a loop of your own, kgkit.curves.from_boosting for GBDT); Ledger.log(curves="
-              "<out_dir>) keeps them with the record")
+              "kgkit.curves.Trace in a loop of your own, kgkit.curves.from_boosting for GBDT, kgkit.curve_adapters for HF / Lightning / "
+              "Keras); `ledger add ... --curves <out_dir|train.log>` keeps them with the record, a log parsed")
         return
     parent, parent_id = [], a.vs or (rec or {}).get("parent")
     if parent_id:
@@ -3931,6 +3935,10 @@ _LEDGER_OPTIONS = [
     ("--units-param", dict(action="append", metavar="KEY=VALUE",
                            help="a parameter of the aggregate, e.g. beta=4, class_weights={\"apo\":1,\"rib\":3}, "
                                 "fn=mymetric:score; repeatable")),
+    ("--curves", dict(metavar="PATH", help="the run's training curves: its output folder (curves/*.jsonl, "
+                                           "curve_fold*.json), or a training log or notebook (.ipynb) of code that "
+                                           "writes none (HF Trainer, Keras, Lightning, tqdm, 'epoch 3 loss 0.41 val "
+                                           "auc 0.91'), parsed")),
     ("--sub", dict(help="the submission file of the record (CSV or .npy): without predictions on the evaluation set, "
                         "`ledger compare` estimates the public-LB noise between two records from these files")),
     ("--ref", dict(help="compare: a record with predictions on the evaluation set, used to calibrate the labels "
@@ -3975,7 +3983,7 @@ _LEDGER_ACTIONS = {
                                                "'lb-only': no validation score (fork of public notebooks, blend "
                                                "with public files)"),
                                   ("notes", "*", "free text")],
-            "--parent --track --tag --variant --notes --pred --vault-pred --units --units-agg --units-param --sub "
+            "--parent --track --tag --variant --notes --pred --vault-pred --units --units-agg --units-param --sub --curves "
             "--change --change-kind --from " + _PAIRED),
     "change": ("set what a logged run changed: its summary (the words) and --change-kind; left out, each keeps its "
                "value", [_EXP, ("summary", "*", "the change, in words")], "--change-kind"),

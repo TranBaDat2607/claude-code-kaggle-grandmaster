@@ -488,7 +488,9 @@ class Ledger:
         from . import curves as C
 
         try:
-            traces = C.find(source, metric=rec.get("metric"))
+            src = Path(source)
+            # a folder of traces, or the log (or notebook) of code that writes none: parsed (`kgkit.curves.parse_log`)
+            traces = (C.parse_log(C.log_text(src)) if src.is_file() else C.find(src, metric=rec.get("metric")))
             if not traces:
                 return None
             dest = self.artifacts / exp_id / "curves"

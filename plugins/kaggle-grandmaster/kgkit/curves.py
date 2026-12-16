@@ -43,6 +43,7 @@ Standard library only: the remote runner and the training templates import it, a
 
 from __future__ import annotations
 
+import ast
 import json
 import math
 import os
@@ -468,6 +469,204 @@ def from_log(text: str) -> list[dict]:
         tr["points"].append(pt)
     return [by[k] for k in sorted(by, key=lambda v: (not isinstance(v, (int, float)), v if isinstance(v, (int, float))
                                                      else 0))]
+
+
+# ----------------------------------------------------------------------------- logs of code that writes no trace
+_NUM = r"[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?|nan|inf"
+_PREFIX = r"(?:(val|valid|validation|eval|train|training)[ _/])?"
+_PAIR_RE = re.compile(r"(?<![\w.])" + _PREFIX + r"([A-Za-z][\w@.\-]{0,40}?)\s*(?:[:=]\s*|\s+)(" + _NUM + r")(?![\w/%.])",
+                      re.IGNORECASE)
+_EPOCH_RE = re.compile(r"\bepoch\b[\s:=#\[]*(\d+(?:\.\d+)?)(?:\s*/\s*(\d+))?", re.IGNORECASE)
+_STEP_RE = re.compile(r"\b(?:step|iter(?:ation)?)\b[\s:=#\[]*(\d+)(?:\s*/\s*(\d+))?", re.IGNORECASE)
+_FOLD_RE = re.compile(r"\bfold\b[\s:=#_\[]*(\d+)", re.IGNORECASE)
+_NAME_RE = re.compile(r"[a-z][a-z0-9_@.\-]{0,40}")
+_SKIP_KEYS = {"epoch", "epochs", "step", "steps", "fold", "iter", "iteration", "batch", "v_num", "time", "eta", "it",
+              "s", "runtime", "samples_per_second", "steps_per_second", "total_flos", "elapsed", "seed", "of", "best",
+              "patience", "train_runtime", "train_samples_per_second", "train_steps_per_second", "ms", "sec",
+              "grad_norm", "num_input_tokens_seen", "global_step", "lr_scale"}
+_LOWER = ("loss", "rmse", "mse", "mae", "rmsle", "logloss", "error", "err", "wer", "cer", "mape", "smape", "nll",
+          "perplexity", "ppl", "mcrmse", "brier")
+
+
+def _as_float(v) -> float | None:
+    if isinstance(v, bool):
+        return None
+    try:
+        return float(v) if isinstance(v, (int, float, str)) else None
+    except ValueError:
+        return None
+
+
+def _lower_is_better(name: str) -> bool:
+    return any(w in name for w in _LOWER)
+
+
+def _groups_of(pairs: list[tuple[str, str, float]], keras: bool) -> dict:
+    """Groups of one parsed line's ``(prefix, key, value)`` pairs. An unprefixed metric is a training value in a
+    Keras line (which prints ``val_`` for validation), else a validation value (what a custom loop prints)."""
+    g: dict = {}
+    has_val = any(p in ("val", "valid", "validation", "eval") or k.startswith(("val_", "valid_", "eval_"))
+                  for p, k, _ in pairs)
+    for prefix, key, v in pairs:
+        k = key.lower()
+        for pre in ("val_", "valid_", "validation_", "eval_"):
+            if k.startswith(pre):
+                prefix, k = "val", k[len(pre):]
+        if k.startswith(("train_", "training_")):
+            prefix, k = "train", k.split("_", 1)[1]
+        if k in _SKIP_KEYS or k.endswith(("runtime", "per_second")) or not _NAME_RE.fullmatch(k):
+            continue
+        if k in ("lr", "learning_rate"):
+            g.setdefault("opt", {})["lr"] = v
+            continue
+        if prefix:
+            grp = "val" if prefix.lower() in ("val", "valid", "validation", "eval") else "train"
+        elif k == "loss":
+            grp = "train"
+        else:
+            grp = "train" if keras or has_val else "val"
+        if math.isfinite(v):
+            g.setdefault(grp, {})[k] = v
+        elif grp == "train":
+            g.setdefault("health", {})["nan_steps"] = g.get("health", {}).get("nan_steps", 0) + 1
+    return g
+
+
+def log_text(path: str | Path) -> str:
+    """The text of a log file, or of a notebook's saved outputs (``.ipynb``); '' when it cannot be read."""
+    p = Path(path)
+    try:
+        raw = p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    if p.suffix != ".ipynb":
+        return raw
+    try:
+        nb = json.loads(raw)
+    except ValueError:
+        return ""
+    parts = []
+    for c in nb.get("cells", []) if isinstance(nb, dict) else []:
+        for o in c.get("outputs", []) or []:
+            t = o.get("text") or (o.get("data") or {}).get("text/plain") or ""
+            parts.append("".join(t) if isinstance(t, list) else str(t))
+    return "\n".join(parts)
+
+
+def parse_log(text: str) -> list[dict]:
+    """Traces read from a training log written without kgkit (an adopted repo, a public notebook's output): HF
+    Trainer's dict lines, Keras' ``Epoch 3/10`` blocks, Lightning or tqdm postfixes (``loss=0.41, val_auc=0.9``) and
+    lines like ``epoch 3 loss 0.41 val auc 0.91`` or ``Epoch 3/10 | train_loss=0.41 | val_auc=0.91``. Folds from a
+    ``fold 2`` mark, or an epoch count that starts again. ``[kgcurve]`` lines, when the log has any, win. The traces say
+    ``"source": "parsed"``: whether a train loss is an average or the last batch, and which rows chose the epoch,
+    are unknown. Metric names are kept only when they look like names (the text may be someone else's)."""
+    own = from_log(text)
+    if own:
+        return own
+    folds: dict = {}
+    order: list = []
+    fold, auto = None, 0
+    last_x: float | None = None
+    keras_epoch: tuple[float, float | None] | None = None
+    first_val: list[str] = []
+    unit = "epoch"
+
+    def point(f, x: float, groups: dict, total, live: bool = False) -> None:
+        tr = folds.get(f)
+        if tr is None:
+            tr = folds[f] = {"points": {}, "live": [], "total": None}
+            order.append(f)
+        if total:
+            tr["total"] = float(total)
+        if live:
+            tr["live"].append({"x": x, "live": True, **groups})
+            return
+        pt = tr["points"].setdefault(x, {"x": x})
+        for g, vals in groups.items():
+            if g == "health":
+                pt.setdefault("health", {})["nan_steps"] = pt.get("health", {}).get("nan_steps", 0) + vals["nan_steps"]
+            else:
+                pt.setdefault(g, {}).update(vals)
+        for k in groups.get("val", {}):
+            if k != "loss" and k not in first_val:
+                first_val.append(k)
+
+    for raw in re.split(r"\r\n|\r|\n", text or ""):
+        line = raw.strip()
+        if not line or len(line) > 2000:
+            continue
+        fm = _FOLD_RE.search(line)
+        if fm:
+            fold, last_x = int(fm.group(1)), None
+        cur = fold if fold is not None else auto
+        if line.startswith("{") and line.endswith("}") and "epoch" in line:  # HF Trainer's log dicts
+            try:
+                d = ast.literal_eval(line)
+            except (ValueError, SyntaxError, MemoryError, RecursionError):
+                d = None
+            # values are numbers, or numbers as text in recent transformers (`'loss': '0.7769'`)
+            d = {str(k): _as_float(v) for k, v in d.items()} if isinstance(d, dict) else None
+            if d and d.get("epoch") is not None:
+                d = {k: v for k, v in d.items() if v is not None}
+                pairs = [("", k, v) for k, v in d.items()]
+                x = d["epoch"]
+                if fold is None and last_x is not None and x < last_x - 1e-9 and any(k.startswith("eval_") for k in d):
+                    auto += 1
+                    cur = auto
+                is_eval = any(str(k).startswith("eval_") for k in d)
+                g = _groups_of(pairs, keras=False) if is_eval else _groups_of(
+                    [("train", k, v) for _, k, v in pairs if k not in ("learning_rate",)], keras=True)
+                if not is_eval and "learning_rate" in d:
+                    g.setdefault("opt", {})["lr"] = float(d["learning_rate"])
+                if g:
+                    point(cur, x, g, None, live=not is_eval)
+                    if is_eval:
+                        last_x = x
+                continue
+        km = re.match(r"^epoch\s+(\d+)\s*/\s*(\d+)\s*$", line, re.IGNORECASE)  # Keras: the block's header
+        if km:
+            keras_epoch = (float(km.group(1)), float(km.group(2)))
+            continue
+        pairs = [(m.group(1) or "", m.group(2), float(m.group(3))) for m in _PAIR_RE.finditer(line)]
+        if not pairs:
+            continue
+        em = _EPOCH_RE.search(line)
+        sm = None if em else _STEP_RE.search(line)
+        if keras_epoch is not None and " - " in line and any(k.lower() == "loss" for _, k, _ in pairs) and not em:
+            x, total = keras_epoch
+            g = _groups_of(pairs, keras=True)
+            keras_epoch = None if g.get("val") else keras_epoch  # the line with val_ ends the block
+        elif em or sm:
+            m = em or sm
+            unit = "epoch" if em else "step"
+            x, total = float(m.group(1)), (float(m.group(2)) if m.group(2) else None)
+            g = _groups_of(pairs, keras=False)
+        else:
+            continue
+        if not g.get("val") and not g.get("train"):
+            continue
+        if fold is None and last_x is not None and x < last_x - 1e-9:
+            auto += 1  # the epochs start again: the next fold
+            cur = auto
+        point(cur, x, g, total)
+        last_x = x
+
+    out = []
+    for f in order:
+        data = folds[f]
+        pts = sorted(data["points"].values(), key=lambda p: p["x"])
+        if not pts:
+            continue
+        if pts[0]["x"] == 0:  # counted from 0: shift, so x is the epochs done
+            for p in pts:
+                p["x"] += 1
+        metric = next((k for k in first_val if any(k in (p.get("val") or {}) for p in pts)), None)
+        meta = {"kind": "meta", "v": VERSION, "fold": f, "stage": "main", "seed": None, "unit": unit,
+                "total": data["total"], "metric": {"name": metric, "greater_is_better": not _lower_is_better(metric)}
+                if metric else None, "select": None, "series": {}, "source": "parsed"}
+        points = sorted(pts + [p for p in data["live"] if p["x"] <= pts[-1]["x"]], key=lambda p: (p["x"], not p.get("live")))
+        out.append({"meta": meta, "points": points, "events": [], "status": None, "reason": None, "path": None})
+    return out
 
 
 LIVE_WORDS = {"still_rising": "still rising", "plateau": "flat", "peaked_declined": "past its peak",
@@ -1209,6 +1408,8 @@ def digest(traces: list[dict], diag: dict | None = None, parent: list[dict] | No
             f"select={d.get('select') or '?'}" + (f" | parent {parent_id}" if parent_id else ""))
     if d.get("source") == "legacy":
         head += " | from curve_fold files (scored-fold metric only)"
+    elif d.get("source") == "parsed":
+        head += " | parsed from a log (train loss may be the last batch; the rows that chose the epoch are unknown)"
     lines = [head]
     shape = d.get("shape")
     sw = SHAPE_WORDS.get(shape, shape)
