@@ -82,6 +82,10 @@ try:  # a kgkit vendored before #134 has no screens: every run is then a full ru
     from kgkit import screen as SC
 except ImportError:
     SC = None
+try:  # a kgkit vendored before training curves: the run trains and logs without them
+    from kgkit import curves as CV
+except ImportError:
+    CV = None
 try:  # a kgkit vendored before #141 has no vault: its split has no VAULT rows
     from kgkit.cv import VAULT
 except ImportError:
@@ -225,6 +229,22 @@ def to_pred(task, logits):
     if task in ("multilabel", "binary"):
         return logits.sigmoid()
     return logits
+
+
+def pred_loss(task, pred, y, smoothing=0.0):
+    """The training loss computed on predictions (after softmax / sigmoid): the validation loss the training curve
+    sets beside the training loss, so a widening gap shows."""
+    eps = 1e-7
+    pred = np.asarray(pred, dtype=np.float64)
+    if task == "multiclass":
+        p = np.clip(pred, eps, 1.0)
+        nll = -np.log(p[np.arange(len(p)), np.asarray(y).astype(int).reshape(-1)])
+        return float(np.mean((1 - smoothing) * nll + smoothing * -np.log(p).mean(1)))
+    if task in ("multilabel", "binary"):
+        p = np.clip(pred, eps, 1 - eps)
+        t = np.asarray(y, dtype=np.float64).reshape(p.shape)
+        return float(-np.mean(t * np.log(p) + (1 - t) * np.log(1 - p)))
+    return float(np.mean((pred.reshape(-1) - np.asarray(y, dtype=np.float64).reshape(-1)) ** 2))
 
 
 @torch.no_grad()
@@ -541,8 +561,13 @@ def main():
         best, kept, kept_pred, start_epoch = metric.worst(), metric.worst(), None, 0
         es_best, es_bad, early = None, 0, None  # holdout: best score on the held-out slice, evals since, early stop
         # pruning judges the score this run keeps: its last epoch, or with --select best its best one (#119)
+        resume = out_dir / f"fold{fold}_resume.pt"
+        curving = CV is not None and not a.smoke
+        # the training curve (kgkit.curves) beside the pruning curve; a smoke run writes neither
         budget = TrainBudget(out_dir, fold, cfg["epochs"], metric.greater_is_better,
-                             mode="best" if cfg["select"] == "best" else "last")
+                             mode="best" if cfg["select"] == "best" else "last",
+                             **(dict(metric=metric.name, select=cfg["select"], resume=resume.exists()) if curving
+                                else {}))
 
         def train_step(x, yb):
             with torch.autocast(device_type=device.type, enabled=amp, dtype=amp_dtype):
@@ -560,7 +585,6 @@ def main():
         if a.bench:
             bench(a.bench, dl_tr, train_step, device, mf, cfg, use_compile)
             return
-        resume = out_dir / f"fold{fold}_resume.pt"
         if resume.exists() and not a.smoke:  # continue a fold the previous session checkpointed
             ck = torch.load(resume, map_location=device, weights_only=False)
             model.load_state_dict(ck["model"])
@@ -584,8 +608,12 @@ def main():
             model.train()
             for x, yb in dl_tr:
                 loss = train_step(x.to(device, non_blocking=True, memory_format=mf), yb.to(device, non_blocking=True))
+                if curving:
+                    budget.train(loss=loss)  # a running mean for the curve: no GPU sync per step
             pred = predict(ema.module, dl_va, device, task, amp, hflip=False)
             score = metric(y_metric[va], metric_input(task, metric, pred))
+            curve = {"val": {"loss": pred_loss(task, pred, y[va], cfg["label_smoothing"])},
+                     "opt": {"lr": opt.param_groups[0]["lr"]}}
             print(f"fold {fold} epoch {epoch} loss {loss.item():.4f} val {metric.name} {score:.5f}", flush=True)
             if metric.is_better(score, best):
                 best = score
@@ -595,12 +623,15 @@ def main():
                 print(f"fold {fold} epoch {epoch} holdout {metric.name} {es_score:.5f}", flush=True)
                 keep = es_best is None or metric.is_better(es_score, es_best)
                 es_best, es_bad = (es_score, 0) if keep else (es_best, es_bad + 1)
+                curve["select"] = {metric.name: es_score}
             else:
                 keep = cfg["select"] == "last" or kept_pred is None or metric.is_better(score, kept)
             if keep:
                 kept, kept_pred = score, pred
                 torch.save(ema.module.state_dict(), out_dir / f"fold{fold}.pt")
-            action = "continue" if a.smoke else budget.end_epoch(epoch, score)
+            action = "continue" if a.smoke else budget.end_epoch(epoch, score, **(curve if curving else {}))
+            if keep and curving:
+                budget.kept(epoch)
             if action == "timeout":
                 save_resume(epoch)
                 budget.write_status("timeout", next_epoch=epoch + 1)
@@ -678,7 +709,7 @@ def main():
     rec = Ledger().log(cfg["name"], cv, fold_scores=fold_scores, model=cfg["backbone"], notes=cfg["notes"],
                        parent=a.parent, track=a.track, **_change(a),
                        params={k: v for k, v in cfg.items() if k not in ("notes",)}, oof=oof, test_pred=test_pred,
-                       runtime_s=round(time.time() - t0, 1),
+                       runtime_s=round(time.time() - t0, 1), **({"curves": out_dir} if CV is not None else {}),
                        oof_selection="scored-fold" if cfg["select"] == "best" else "independent",
                        **({"vault_pred": vault_pred} if vault_pred is not None else {}))
     print(f"[{cfg['name']}] {metric.name} CV {cv:.5f} +/- {np.std(fold_scores):.5f} -> {rec['id']}")

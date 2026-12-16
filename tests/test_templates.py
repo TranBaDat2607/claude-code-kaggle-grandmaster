@@ -179,6 +179,17 @@ def test_image_template_tiny(tmp_path, plugin_root):
     _run([*args, "--epochs", "3", "--name", "r18", "--folds", "1", "2"], tmp_path, plugin_root)
     rec = Ledger(tmp_path).records()[-1]
     assert rec["name"] == "r18" and len(rec["fold_scores"]) == 3
+    # the training curves of all three folds, written by two invocations, are kept with the record that assembles
+    from kgkit import curves as C
+
+    assert rec["curves"]["folds"] == 3 and rec["curves"]["unit"] == "epoch" and rec["curves"]["select"] == "last"
+    traces = Ledger(tmp_path).load_curves(rec["id"])
+    assert [len(C.series(t, "val/accuracy")) for t in traces] == [3, 3, 3]
+    assert all(C.series(t, "train/loss") and C.series(t, "val/loss") and C.series(t, "opt/lr") for t in traces)
+    assert all(t["status"] == "done" for t in traces)
+    assert (tmp_path / rec["curves"]["path"] / "digest.txt").read_text(encoding="utf-8").startswith(
+        f"curves {rec['id']} | epoch x3 | 3 folds (3 done)")
+    assert "[kgcurve] " in out1 and not (tmp_path / "artifacts" / "r18" / "curves" / "fold0.smoke").exists()
     # #109: the OOF is the last epoch's (EMA) weights, not the epoch that scored best on the fold it predicts
     assert rec["oof_selection"] == "independent" and rec["params"]["select"] == "last"
     out = _run([*args, "--epochs", "2", "--name", "r18_best", "--select", "best", "--parent", rec["id"]], tmp_path,
@@ -191,6 +202,8 @@ def test_image_template_tiny(tmp_path, plugin_root):
                plugin_root)
     es = Ledger(tmp_path).records()[-1]
     assert "select holdout" in out and "holdout accuracy" in out
+    es_traces = Ledger(tmp_path).load_curves(es["id"])
+    assert es["curves"]["select"] == "holdout" and all(C.series(t, "select/accuracy") for t in es_traces)
     assert es["oof_selection"] == "independent" and es["params"]["select"] == "holdout"
     assert es["params"]["es_holdout"] == 0.2 and rec["params"]["es_holdout"] == 0.0
     bad = subprocess.run([sys.executable, *args, "--smoke", "--select", "best", "--es-holdout", "0.1"], cwd=tmp_path,
@@ -265,6 +278,15 @@ def test_transformer_template_tiny(tmp_path, plugin_root):
     curve = json.loads((tmp_path / "artifacts" / "tiny" / "curve_fold0.json").read_text(encoding="utf-8"))
     assert len(curve["points"]) == 10
     assert all(pt["score"] == pytest.approx(last_eval[pt["epoch"]], abs=1e-5) for pt in curve["points"])
+    # the trace keeps every evaluation (evals_per_epoch a epoch), each at its fraction of an epoch
+    from kgkit import curves as C
+
+    traces = Ledger(tmp_path).load_curves(rec["id"])
+    xs = [x for x, _ in C.series(traces[0], "val/rmse")]
+    assert len(xs) == 40 and xs == sorted(xs) and 0 < xs[0] < 1 and xs[3] == 1 and xs[-1] == 10
+    assert dict(C.series(traces[0], "val/rmse"))[10.0] == pytest.approx(last_eval[9], abs=1e-5)
+    assert C.series(traces[0], "train/loss") and C.series(traces[0], "val/loss")
+    assert rec["curves"]["line"].startswith("curves: ")
     out = _run([*args, "--epochs", "4", "--name", "tiny_es", "--es-holdout", "0.2"], tmp_path, plugin_root)
     es = Ledger(tmp_path).records()[-1]
     assert "select holdout" in out and "holdout rmse" in out

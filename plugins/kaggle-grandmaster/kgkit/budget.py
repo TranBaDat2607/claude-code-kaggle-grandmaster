@@ -300,20 +300,22 @@ class TrainBudget:
         if self.trace is not None:
             self.trace.eval(x, **groups)
 
-    def kept(self, epoch: int) -> None:
-        """The checkpoint of ``epoch`` is the one kept (a mark on the curve)."""
+    def kept(self, epoch: int, x: float | None = None) -> None:
+        """The checkpoint after ``epoch`` (or at ``x`` on the curve, inside an epoch) is the one kept: a mark."""
         if self.trace is not None:
-            self.trace.event("kept", x=epoch + 1)
+            self.trace.event("kept", x=epoch + 1 if x is None else x)
 
     # ------------------------------------------------------------------ decisions
     def end_epoch(self, epoch: int, score: float, *, train: dict | None = None, val: dict | None = None,
-                  select: dict | None = None, opt: dict | None = None, health: dict | None = None) -> str:
+                  select: dict | None = None, opt: dict | None = None, health: dict | None = None,
+                  x: float | None = None) -> str:
         """Record the evaluation after ``epoch`` (``score``: the metric on the scored fold; the other groups go to
-        the curve) and say what the loop does next: ``continue``, ``timeout`` or ``prune``."""
+        the curve, at ``x`` when the epoch's last evaluation came before its end) and say what the loop does next:
+        ``continue``, ``timeout`` or ``prune``."""
         secs = time.time() - self._t if self._t is not None else None
         score = float(score)
         if self.trace is not None:
-            self.trace.eval(epoch + 1, train=train, val={**({self.metric: score} if self.metric else {}),
+            self.trace.eval(epoch + 1 if x is None else x, train=train, val={**({self.metric: score} if self.metric else {}),
                                                          **(val or {})},
                             select=select, opt=opt, health=health)
         self.points = [pt for pt in self.points if pt["epoch"] < epoch]  # a resumed epoch overwrites its point
