@@ -122,6 +122,29 @@ def test_gbdt_template_lgbm_smoke_and_full(tmp_path, plugin_root):
     _run(["src/train_gbdt.py", "--params", '{"n_estimators": 300, "learning_rate": 0.1}', "--seeds", "1", "2"], ws, plugin_root)
     rec = Ledger(ws).records()[-1]
     assert rec["cv"] > 0.8 and len(rec["fold_scores"]) == 5
+    # a curve by round for each fold and seed, from the early-stopped fit; the scored fold never chose the round
+    from kgkit import curves as C
+
+    traces = Ledger(ws).load_curves(rec["id"])
+    assert len(traces) == 10 and {t["meta"]["seed"] for t in traces} == {1, 2}
+    t = traces[0]
+    assert t["meta"]["unit"] == "round" and t["meta"]["select"] == "holdout"
+    assert C.series(t, "val/auc") and C.series(t, "select/auc") and C.series(t, "train/auc")
+    kept = [e["x"] for e in t["events"] if e["event"] == "kept"]
+    assert len(kept) == 1 and kept[0] in [x for x, _ in C.series(t, "val/auc")]
+    assert rec["curves"]["unit"] == "round" and rec["curves"]["folds"] == 10 and "kept_frac" in rec["curves"]
+    assert not (ws / "artifacts" / "lgbm_baseline" / "curves" / "fold0.s1.jsonl").stat().st_size == 0
+
+
+@pytest.mark.parametrize("model", ["xgb", "cat"])
+def test_gbdt_template_xgb_and_cat_curves(tmp_path, plugin_root, model):
+    pytest.importorskip({"xgb": "xgboost", "cat": "catboost"}[model])
+    ws = _make_ws(tmp_path, plugin_root, "multiclass")
+    _run(["src/train_gbdt.py", "--model", model, "--params", '{"n_estimators": 150, "learning_rate": 0.2}'
+          if model == "xgb" else '{"iterations": 150, "learning_rate": 0.2}'], ws, plugin_root)
+    rec = Ledger(ws).records()[-1]
+    assert rec["curves"]["unit"] == "round" and rec["curves"]["series"] == "val/accuracy"
+    assert len(Ledger(ws).load_curves(rec["id"])) == 5
 
 
 @pytest.mark.skipif(importlib.util.find_spec("lightgbm") is None, reason="lightgbm not installed")

@@ -297,7 +297,8 @@ def test_raw_points_of_one_fold(tmp_path):
 def test_boosting_checkpoints():
     assert C.boosting_checkpoints(5) == [1, 2, 3, 4, 5]
     cps = C.boosting_checkpoints(5000)
-    assert cps[0] == 1 and cps[-1] == 5000 and len(cps) <= 31 and cps == sorted(set(cps))
+    assert cps[0] == 1 and cps[-1] == 5000 and len(cps) <= 31 and cps == sorted(set(cps))  # k=30
+    assert sum(c >= 2500 for c in cps) >= 7  # the late half, where the shape is judged, is not left sparse
 
 
 def test_from_boosting_lightgbm_never_sees_the_scored_fold(tmp_path):

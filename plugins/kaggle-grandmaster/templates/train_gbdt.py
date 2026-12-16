@@ -75,6 +75,10 @@ try:  # a kgkit vendored before #134 has no screens: every run is then a full ru
     from kgkit import screen as SC
 except ImportError:
     SC = None
+try:  # a kgkit vendored before training curves: the run trains and logs without them
+    from kgkit import curves as CV
+except ImportError:
+    CV = None
 from kgkit.thresholds import OptimizedRounder, best_threshold
 try:  # a kgkit vendored before #141 has no vault: its split has no VAULT rows
     from kgkit.cv import VAULT
@@ -105,6 +109,7 @@ CONFIG = dict(
     group_col=None,       # groups (patients, users) the stopping slice keeps whole; default: the folds' group
     time_col=None,        # time order: the stopping slice is the latest rows of each training part
     params={},            # overrides merged into the model defaults below
+    curves=True,          # lgbm/xgb/cat: each fold's curve by boosting round (kgkit.curves) of its early-stopped fit
     notes="",
 )
 
@@ -324,6 +329,43 @@ def n_trees(kind: str, best_iteration) -> int | None:
     return int(best_iteration) + (1 if kind in ("xgb", "cat") else 0)
 
 
+CURVE_ROWS = 20000  # rows the scored fold and the stopping slice are scored on for the curve: its shape, not the CV
+CURVE_TRAIN_ROWS = 5000  # rows of the fitted part: only the train/val gap needs them
+
+
+def write_curve(out_dir, model, kind, task, metric, fold, seed, X, y_true, rows, log_target, select, seconds):
+    """The fold's training curve (kgkit.curves): the metric by boosting round on the scored fold, the early-stopping
+    slice and a sample of the fitted rows. It is read after the fit, from predictions at ~30 rounds, so the scored
+    fold never enters eval_set (LightGBM early-stops on every set it is given). Label metrics are read at 0.5 /
+    argmax / rounding: the curve's shape, not the CV. Never fails the run."""
+    rng = np.random.default_rng(0)
+
+    def sample(r, cap=CURVE_ROWS):
+        return None if r is None else (r if len(r) <= cap else np.sort(rng.choice(r, cap, replace=False)))
+
+    def to_metric(p):
+        if task == "regression":
+            p = np.expm1(p) if log_target else p
+            return np.rint(p) if metric.kind == "label" else p
+        p = p[:, 1] if task == "binary" else p
+        if metric.kind == "label":
+            return p.argmax(1) if task == "multiclass" else (p >= 0.5).astype(int)
+        return p
+
+    def scorer(r):
+        return None if r is None else (lambda p: metric(y_true[r], to_metric(p)))
+
+    va, es, fit = sample(rows["val"]), sample(rows.get("select")), sample(rows["train"], CURVE_TRAIN_ROWS)
+    try:
+        CV.from_boosting(model, kind, out_dir, fold, metric=metric.name, greater_is_better=metric.greater_is_better,
+                         proba=task != "regression", X_val=X.iloc[va], score_fn=scorer(va),
+                         X_select=None if es is None else X.iloc[es], select_score_fn=scorer(es),
+                         X_train=X.iloc[fit], train_score_fn=scorer(fit), seconds=seconds, select=select,
+                         **({"seed": seed} if seed is not None else {}))
+    except Exception as e:  # noqa: BLE001
+        print(f"note: fold {fold}: training curve not written ({type(e).__name__}: {e})")
+
+
 def predict(model, task, X):
     if task == "regression":
         return model.predict(X)
@@ -438,6 +480,13 @@ def main():
               "submitted)")
     kind = cfg["model"]
     stops = kind in ES_KINDS
+    # each fold's curve by round (lgbm/xgb/cat), kept with the record; a new run starts them afresh
+    curve_dir = Path("artifacts") / (cfg["name"] + (SC.run_tag() if SC is not None else ""))
+    curving = CV is not None and cfg["curves"] and stops and not args.smoke
+    if curving:
+        for old in (curve_dir / "curves").glob("fold*.jsonl"):
+            old.unlink()
+    y_true = y_raw.to_numpy() if task == "regression" else y
     es_on = ("scored-fold" if cfg["es_on_valid"] else "inner") if stops else None
     if es_on == "scored-fold":
         print("note: early stopping on the scored fold (--es-on-valid): the OOF is optimistic; only to reproduce "
@@ -452,10 +501,15 @@ def main():
             else:
                 fit_rows, es_rows = es_split(tr, y, task, cfg["es_fraction"], seed, f, es_groups, es_times)
             model = make_model(kind, task, params, seed, n_classes)
+            t_fit = time.time()
             model, it = fit(model, kind, X.iloc[fit_rows], y[fit_rows],
                             None if es_rows is None else X.iloc[es_rows], None if es_rows is None else y[es_rows],
                             cats, cfg["early_stopping"])
             best_iters.append(it)
+            if curving:  # the early-stopped fit: its rounds on the scored fold, the stopping slice and the fitted rows
+                write_curve(curve_dir, model, kind, task, metric, f, seed if len(cfg["seeds"]) > 1 else None, X,
+                            y_true, {"val": va, "train": fit_rows, "select": es_rows if es_on == "inner" else None},
+                            cfg["log_target"], "best" if es_on == "scored-fold" else "holdout", time.time() - t_fit)
             if cfg["refit"] and es_on == "inner" and n_trees(kind, it):
                 n = int(np.ceil(n_trees(kind, it) / (1 - cfg["es_fraction"])))
                 model = make_model(kind, task, {**params, N_TREES_KEY[kind]: n}, seed, n_classes)
@@ -514,6 +568,7 @@ def main():
         features=feats, model=kind, notes=cfg["notes"], oof=oof, test_pred=None if screen is not None else test_pred,
         task=task, seeds=cfg["seeds"], best_iterations=best_iters, runtime_s=round(time.time() - t0, 1),
         train_scores=train_scores, oof_selection="scored-fold" if es_on == "scored-fold" else "independent",
+        **({"curves": curve_dir} if curving else {}),
         **({"vault_pred": vault_pred} if vault_pred is not None else {}),
     )
     if screen is None:

@@ -48,6 +48,7 @@ import math
 import os
 import re
 import statistics
+import sys
 import time
 from pathlib import Path
 
@@ -314,11 +315,14 @@ def from_points(out_dir: str | Path, fold: int, points: list[dict], *, unit: str
 
 # ============================================================================ GBDT
 def boosting_checkpoints(n_rounds: int, k: int = 30) -> list[int]:
-    """About ``k`` round counts from 1 to ``n_rounds``, spaced evenly on a log scale (the curve moves most early)."""
+    """About ``k`` round counts from 1 to ``n_rounds``: half spaced on a log scale (the curve moves most early), half
+    evenly (its late part, where its shape is judged, needs points close enough that their spread is noise)."""
     n = max(1, int(n_rounds))
     if n <= k:
         return list(range(1, n + 1))
-    out = {max(1, min(n, round(math.exp(math.log(n) * i / (k - 1))))) for i in range(k)}
+    half = max(2, k // 2)
+    out = {max(1, min(n, round(math.exp(math.log(n) * i / (half - 1))))) for i in range(half)}
+    out |= {max(1, round(n * i / half)) for i in range(1, half + 1)}
     return sorted(out | {n})
 
 
@@ -342,21 +346,37 @@ def _boosting_rounds(model, kind: str) -> tuple[int, int]:
     return n, min(best, n)
 
 
+CURVE_THREADS = 4  # threads a checkpoint's prediction uses: many short calls on all cores thrash a busy machine
+
+
 def _predict_at(model, kind: str, X, rounds: int, proba: bool):
+    threads = max(1, min(CURVE_THREADS, os.cpu_count() or 1))
     if kind == "lgbm":
-        return model.predict_proba(X, num_iteration=rounds) if proba else model.predict(X, num_iteration=rounds)
-    if kind == "xgb":
+        fn = model.predict_proba if proba else model.predict
+        return fn(X, num_iteration=rounds, num_threads=threads)
+    if kind == "xgb":  # its predictions use the model's own n_jobs (set back by the caller)
         rng = (0, rounds)
         return model.predict_proba(X, iteration_range=rng) if proba else model.predict(X, iteration_range=rng)
     fn = model.predict_proba if proba else model.predict
-    return fn(X, ntree_end=rounds)
+    return fn(X, ntree_end=rounds, thread_count=threads)
+
+
+def _stack(parts: list):
+    """One table of several row sets (pandas frames or numpy arrays, whichever they are), so a checkpoint is
+    predicted in one call. Uses the libraries the caller already imported."""
+    if len(parts) == 1:
+        return parts[0]
+    if all(hasattr(p, "iloc") for p in parts):
+        return sys.modules["pandas"].concat(parts, axis=0)
+    return sys.modules["numpy"].concatenate(parts, axis=0)
 
 
 def from_boosting(model, kind: str, out_dir: str | Path, fold: int, *, score_fn, greater_is_better: bool,
                   metric: str, X_val=None, X_select=None, select_score_fn=None, X_train=None, train_score_fn=None,
                   proba: bool = False, seconds: float | None = None, select: str = "holdout",
-                  checkpoints: int = 30) -> Path | None:
-    """The trace of a fitted gradient-boosting model, written after it fits, at about ``checkpoints`` round counts.
+                  checkpoints: int = 24, seed: int | None = None, stage: str | None = None) -> Path | None:
+    """The trace of a fitted gradient-boosting model, written after it fits, at about ``checkpoints`` round counts
+    (each set costs about ``checkpoints / 3`` full predictions: score samples of large sets).
 
     Never pass the scored fold to the model's ``eval_set``: LightGBM early-stops on every validation set it is given,
     so a fold put there "to watch" would choose the stopping round on itself. Its curve is computed here instead,
@@ -370,20 +390,36 @@ def from_boosting(model, kind: str, out_dir: str | Path, fold: int, *, score_fn,
         return None
     if n < 2:
         return None
+    sets = [(g, X, fn) for g, X, fn in (("val", X_val, score_fn), ("select", X_select, select_score_fn),
+                                        ("train", X_train, train_score_fn)) if X is not None and fn is not None]
+    if not sets:
+        return None
+    X_all = _stack([X for _, X, _ in sets])
+    bounds, at = [], 0
+    for _, X, _ in sets:
+        bounds.append((at, at + len(X)))
+        at += len(X)
+    jobs = None
+    if kind == "xgb":
+        jobs = model.get_params().get("n_jobs")
+        model.set_params(n_jobs=max(1, min(CURVE_THREADS, os.cpu_count() or 1)))
     points = []
-    for r in sorted(set(boosting_checkpoints(n, checkpoints)) | {best}):
-        pt: dict = {"x": r}
-        if seconds is not None:
-            pt["t"] = round(seconds * r / n, 3)
-        for group, X, fn in (("val", X_val, score_fn), ("select", X_select, select_score_fn),
-                             ("train", X_train, train_score_fn)):
-            if X is not None and fn is not None:
-                v = _num(fn(_predict_at(model, kind, X, r, proba)))
+    try:
+        for r in sorted(set(boosting_checkpoints(n, checkpoints)) | {best}):
+            pt: dict = {"x": r}
+            if seconds is not None:
+                pt["t"] = round(seconds * r / n, 3)
+            pred = _predict_at(model, kind, X_all, r, proba)
+            for (group, _, fn), (a, b) in zip(sets, bounds):
+                v = _num(fn(pred[a:b]))
                 if v is not None and math.isfinite(v):
                     pt.setdefault(group, {})[metric] = _short(v)
-        points.append(pt)
+            points.append(pt)
+    finally:
+        if kind == "xgb":
+            model.set_params(n_jobs=jobs)
     return from_points(out_dir, fold, points, unit="round", total=n, metric=metric,
-                       greater_is_better=greater_is_better, select=select, kept=best)
+                       greater_is_better=greater_is_better, select=select, kept=best, seed=seed, stage=stage)
 
 
 # ============================================================================ reading
@@ -723,22 +759,29 @@ def _gap(tr: dict) -> str | None:
 
 
 def _select_check(tr: dict, name: str, gib: bool) -> dict | None:
-    """Whether the selection slice peaks where the scored fold does."""
-    metric = name.split("/", 1)[1]
-    if not name.startswith("val/"):
+    """Whether the point a held-out slice chose (the kept checkpoint, else the slice's own peak) lands on the scored
+    fold's peak: what the choice cost on the fold, and whether that is within the curve's noise. The stopping
+    criterion may differ from the metric (LightGBM stops on its own loss), which this shows too."""
+    if tr["meta"].get("select") != "holdout" or not name.startswith("val/"):
         return None
-    sel = _fracs(tr, f"select/{metric}")
     val = _fracs(tr, name)
-    if len(sel) < 3 or len(val) < 3:
+    if len(val) < 3:
         return None
-    pick = (max if gib else min)(sel, key=lambda p: p[1])[0]
+    kept = [e["x"] for e in tr["events"] if e.get("event") == "kept" and isinstance(e.get("x"), (int, float))]
+    if kept:
+        pick = float(kept[-1]) / total_of(tr)
+    else:
+        sel = _fracs(tr, f"select/{name.split('/', 1)[1]}")
+        if len(sel) < 3:
+            return None
+        pick = (max if gib else min)(sel, key=lambda p: p[1])[0]
     peak = (max if gib else min)(val, key=lambda p: p[1])[0]
     at_pick = interp(val, pick)
     best = max(v for _, v in val) if gib else min(v for _, v in val)
-    loss = abs(best - at_pick) if at_pick is not None else None
+    cost = abs(best - at_pick) if at_pick is not None else None
     tol = _tol([v if gib else -v for _, v in val], [f for f, _ in val])
-    return {"select_peak": round(pick, 3), "val_peak": round(peak, 3), "cost": loss,
-            "tracks": loss is not None and loss <= tol}
+    return {"select_peak": round(pick, 3), "val_peak": round(peak, 3), "cost": cost,
+            "tracks": cost is not None and cost <= tol}
 
 
 def _vote(items: list[str]) -> tuple[str, str]:
@@ -808,7 +851,8 @@ HINTS = {
     "plateau": "no gain after {pf:.0%} of the schedule: a shorter schedule saves compute; the next gain is elsewhere",
     "plateau_stopped": "flat well before the stopping rule ended it: more rounds or epochs will not help; the next gain "
                        "is elsewhere (features, capacity, a lower learning rate)",
-    "select_mismatch": "the selection slice does not track the scored folds: a larger or differently drawn slice",
+    "select_mismatch": "the point the held-out slice chose misses the scored folds' peak: a larger or differently "
+                       "drawn slice, or stopping on the competition metric",
 }
 
 SHAPE_WORDS = {"still_rising": "still rising at the end", "plateau": "plateau", "peaked_declined":
@@ -852,7 +896,9 @@ def diagnose(traces: list[dict], parent: list[dict] | None = None) -> dict:
         out["jitter"] = statistics.median(p["jitter"] for p in judged)
         out["tol"] = statistics.median(p["tol"] for p in judged)
         pf = [p["peak_frac"] for p in judged]
-        out["fold_disagree"] = shape == "mixed" or (len(pf) >= 3 and max(pf) - min(pf) > 0.5)
+        # where a flat curve peaks is noise: only peaked curves that peak far apart disagree
+        out["fold_disagree"] = shape == "mixed" or (shape == "peaked_declined" and len(pf) >= 3
+                                                    and max(pf) - min(pf) > 0.5)
         cuts = [p["cut_at_kept"] for p in per if "cut_at_kept" in p]
         if cuts:
             out["kept_frac"] = round(statistics.median(cuts), 3)
@@ -873,6 +919,9 @@ def diagnose(traces: list[dict], parent: list[dict] | None = None) -> dict:
         out["select_tracks_val"] = sum(c["tracks"] for c in sel) * 2 > len(sel)
         out["select_peak"] = round(statistics.median(c["select_peak"] for c in sel), 3)
         out["val_peak"] = round(statistics.median(c["val_peak"] for c in sel), 3)
+        costs = [c["cost"] for c in sel if c["cost"] is not None]
+        if costs:
+            out["select_cost"] = statistics.median(costs)
     if parent:
         vs = compare(main, [tr for tr in parent if tr["meta"].get("stage") in ("main", None)] or parent)
         if vs:
@@ -984,9 +1033,11 @@ def digest(traces: list[dict], diag: dict | None = None, parent: list[dict] | No
         lines.append(f"gap     {gap} ({d.get('gap_agree')} folds)")
     lines.append("health  " + (", ".join(d["health"]) if d.get("health") else "ok"))
     if "select_tracks_val" in d:
-        lines.append(f"select  {'tracks' if d['select_tracks_val'] else 'does NOT track'} the scored folds "
-                     f"(selection peak {d.get('select_peak', 0):.0%}, scored-fold peak {d.get('val_peak', 0):.0%})")
-    if d.get("kept_frac") is not None:
+        cost = d.get("select_cost")
+        lines.append(f"select  the held-out slice chose {d.get('select_peak', 0):.0%} of the run, the scored folds peak "
+                     f"at {d.get('val_peak', 0):.0%}: " + ("within noise" if d["select_tracks_val"] else
+                     "it misses") + (f" (cost {cost:.{dec}f})" if cost is not None else ""))
+    if d.get("kept_frac") is not None and d["kept_frac"] < 0.999:
         lines.append(f"kept    at {d['kept_frac']:.0%} of the run (median over folds, chosen by select="
                      f"{d.get('select')}); the shape is judged up to it")
     if d.get("kept_below_peak"):
