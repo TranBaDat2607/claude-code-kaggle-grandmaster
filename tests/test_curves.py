@@ -567,3 +567,93 @@ def test_cli_plot_and_showcase(tmp_path, plugin_root):
     assert r.returncode == 0, r.stderr
     assert (tmp_path / "reports" / "figures" / "learning_curves.png").is_file()
     assert f"alt text: {ids[2]} leads {ids[0]} at every point of the schedule" in r.stdout
+
+
+# ----------------------------------------------------------------------------- readers: ideas, seeds, time, status
+@pytest.mark.parametrize("shape,key,words", [("rise", "still_rising", "longer schedule"),
+                                             ("peak", "peaked_declined", "regularize"),
+                                             ("plateau", "plateau", "shorter schedule")])
+def test_a_diagnosis_suggests_one_backlog_idea(tmp_path, shape, key, words):
+    d = C.diagnose(_run(tmp_path, shape))
+    assert d["hint_key"] == key
+    i = C.idea(d, "e7")
+    assert words in i["idea"] and "e7" in i["idea"] and i["source"] == "curves:e7"
+    assert i["evidence"].startswith("curves e7: ") and 1 <= i["gain"] <= 5 and 0 < i["prob"] < 1
+    cmd = C.idea_command(d, "e7")
+    assert cmd.startswith('kgkit backlog add "') and "--first-experiment" in cmd and cmd.isascii()
+
+
+def test_bugs_and_gains_elsewhere_suggest_no_idea():
+    assert C.idea({"shape": "still_rising", "health": ["nan 2/5"]}, "e1") is None
+    assert C.idea({"shape": "plateau", "kept_frac": 0.5}, "e1") is None
+    assert C.idea({"shape": "short"}, "e1") is None
+
+
+def test_seed_replicas_measure_the_noise(tmp_path):
+    rng = random.Random(3)
+    for seed in (0, 1, 2):
+        for k in range(3):
+            tr = C.Trace(tmp_path, fold=k, unit="epoch", total=5, metric="auc", seed=seed, echo=False)
+            for e in range(5):
+                tr.eval(e + 1, val={"auc": 0.8 + 0.02 * e + rng.gauss(0, 0.004)})
+            tr.end("done")
+    traces = C.find(tmp_path)
+    s = C.seed_spread(traces, "val/auc")
+    assert s["folds"] == 3 and s["seeds"] == 3 and 0 < s["sd"] < 0.02
+    d = C.diagnose(traces, traces)
+    assert d["seed_sd"] == s["sd"]
+    text = C.digest(traces, d, traces, title="x", parent_id="x")
+    assert "seeds   3 seeds per fold" in text and "within the seed noise" in text
+    assert C.seed_spread(_run(tmp_path / "one", "rise"), "val/auc") is None
+
+
+def test_the_parent_compared_in_compute_time():
+    def tr(fold, total_s, vals):
+        n = len(vals)
+        return {"meta": {"fold": fold, "unit": "epoch", "total": n, "metric": {"name": "auc", "greater_is_better": True}},
+                "points": [{"x": i + 1, "t": total_s * (i + 1) / n, "val": {"auc": v}} for i, v in enumerate(vals)],
+                "events": []}
+    parent = [tr(k, 100, [0.80, 0.84, 0.86, 0.87, 0.88]) for k in range(3)]
+    run = [tr(k, 200, [0.82, 0.86, 0.88, 0.89, 0.90]) for k in range(3)]
+    vs = C.compare(run, parent)
+    assert vs["time_ratio"] == 2 and vs["reaches_parent_final_time"] == 1.2
+    fast = [tr(k, 0.5, [0.8, 0.9]) for k in range(3)]
+    assert "time_ratio" not in C.compare(fast, fast)
+    d = C.diagnose(run, parent)
+    assert "time    compute 2.00x the parent's time; reaches its final score at 120% of the parent's time" in \
+        C.digest(run, d, parent, title="r", parent_id="p")
+
+
+def test_brief_line_of_a_record():
+    rec = {"id": "e3", "curves": {"line": "curves: plateau (5/5 folds), gap none, health ok", "hint": "go elsewhere"}}
+    assert C.brief_line(rec) == ("Baseline e3 curves: plateau (5/5 folds), gap none, health ok; hint: go elsewhere "
+                                 "(`kgkit curves e3`)")
+    assert C.brief_line({"id": "e4"}) is None and C.brief_line({"id": "e5", "curves": "odd"}) is None
+
+
+def test_cli_offers_the_idea_once_and_status_shows_the_baseline_curves(tmp_path, plugin_root):
+    import os
+    import subprocess
+
+    from kgkit.backlog import Backlog
+    from kgkit.experiment import Ledger
+
+    (tmp_path / ".kaggle-gm").mkdir()
+    (tmp_path / ".kaggle-gm" / "competition.json").write_text(json.dumps(
+        {"slug": "demo", "metric": "auc", "greater_is_better": True}), encoding="utf-8")
+    led = Ledger(tmp_path)
+    _run(tmp_path / "artifacts" / "base", "rise")
+    rec = led.log("base", 0.9, metric="auc", curves=tmp_path / "artifacts" / "base")
+    led.decide(rec["id"], "baseline")
+    r = _cli([rec["id"]], tmp_path, plugin_root)
+    assert "idea    if you agree, queue it" in r.stdout and "kgkit backlog add" in r.stdout
+    i = C.idea(led.get(rec["id"])["curves"], rec["id"])
+    Backlog(tmp_path).add(i["idea"], source=i["source"])
+    r = _cli([rec["id"]], tmp_path, plugin_root)
+    assert "idea    already in the backlog: #1" in r.stdout and "kgkit backlog add" not in r.stdout
+    assert json.loads(_cli([rec["id"], "--json"], tmp_path, plugin_root).stdout)["idea"]["backlog"] == 1
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(plugin_root), os.environ.get("PYTHONPATH", "")]))
+    out = subprocess.run([sys.executable, "-m", "kgkit", "status", "--offline"], cwd=tmp_path, env=env,
+                         capture_output=True, text=True, timeout=120).stdout
+    assert f"baseline {rec['id']} curves: still rising at the end" in out
+    assert f"(`kgkit curves {rec['id']}`)" in out

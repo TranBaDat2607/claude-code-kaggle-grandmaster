@@ -459,7 +459,8 @@ class Ledger:
 
     # ------------------------------------------------------------------ training curves
     CURVE_KEYS = ("unit", "total", "folds", "series", "select", "source", "status", "shape", "agree", "peak_frac",
-                  "plateau_from", "kept_frac", "gap", "health", "select_tracks_val", "fold_disagree", "hint", "line")
+                  "plateau_from", "kept_frac", "gap", "health", "select_tracks_val", "fold_disagree", "seed_sd", "hint_key",
+                  "hint", "line")
 
     def curves_dir(self, rec: dict) -> Path | None:
         """Where a record's training curves are: its own copy (``curves.path``), else the template's output folder
@@ -514,7 +515,8 @@ class Ledger:
             vs = d.get("vs_parent")
             if vs:
                 out["vs_parent"] = {"id": parent_id, **{k: vs[k] for k in ("folds", "leads_from",
-                                                                           "reaches_parent_final_at", "end_gain")}}
+                                                                           "reaches_parent_final_at", "end_gain",
+                                                                           "time_ratio") if k in vs}}
             return {"path": rel, **out, "plot": d["plot"]}
         except Exception as e:  # noqa: BLE001
             print(f"note: training curves not kept ({type(e).__name__}: {e})")

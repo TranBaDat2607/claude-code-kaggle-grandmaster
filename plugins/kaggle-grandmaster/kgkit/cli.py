@@ -983,6 +983,12 @@ def cmd_status(a):
                   f"compared against this, not against the best CV")
         else:
             print("no accepted baseline yet: mark one with `kgkit ledger decide <id> baseline`")
+        from . import curves as CV
+
+        cline = CV.brief_line(base if base is not None else best[0] if best else {},
+                              "baseline" if base is not None else "best run")
+        if cline:
+            print(cline)
         for t, h in led.heads().items():  # the other model lines (#133): each compared with its own baseline
             if base is None or h["id"] != base["id"]:
                 print(f"  track {t}: {fmt_cv(h)} ({h['id']})")
@@ -3507,10 +3513,27 @@ def cmd_curves(a):
         where = Path(a.plot) if a.plot else (led.curves_dir(rec) if rec else Path(a.ref))
         path, why = CP.run_figure(traces, where / "curves.png", parent or None, title=label, diag=d)
         d["plot"] = str(path) if path else f"skipped ({why})"
+    ref_id = (rec or {}).get("id") or label
+    suggestion = C.idea(d, ref_id)
+    queued = None
+    if suggestion and rec:
+        try:
+            from .backlog import Backlog
+
+            queued = next((i for i in Backlog(led.root).items() if i.get("source") == suggestion["source"]
+                           and i.get("idea") == suggestion["idea"]), None)
+        except Exception:  # noqa: BLE001  - a missing or odd backlog never hides the digest
+            queued = None
     if a.json:
+        if suggestion:
+            d["idea"] = {**suggestion, **({"backlog": queued["id"]} if queued else {})}
         print(json.dumps(d, indent=2))
-    else:
-        print(C.digest(traces, d, parent or None, title=label, parent_id=parent_id if parent else None), end="")
+        return
+    print(C.digest(traces, d, parent or None, title=label, parent_id=parent_id if parent else None), end="")
+    if queued:
+        print(f"idea    already in the backlog: #{queued['id']} {queued['idea']} ({queued.get('status')})")
+    elif suggestion:
+        print("idea    if you agree, queue it (evidence, not an order):\n        " + C.idea_command(d, ref_id))
 
 
 def cmd_recheck(a):

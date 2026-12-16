@@ -64,6 +64,12 @@ def test_session_start_inside_workspace(plugin_root, ws):
     Backlog(ws).add("pseudo-label the test set", gain=3, prob=0.5, cost=2)
     ctx = hook(plugin_root, "session_start.py", {"hook_event_name": "SessionStart", "cwd": str(ws)})["additionalContext"]
     assert "Accepted baseline" in ctx and "0001_lgbm" in ctx and "Backlog top: #1 pseudo-label" in ctx
+    assert "curves:" not in ctx  # a baseline without training curves gets no curve line
+    led.update("1", curves={"line": "curves: still rising at the end (5/5 folds), gap none, health ok",
+                            "hint": "a longer schedule is the cheapest next test (one change)"})
+    ctx = hook(plugin_root, "session_start.py", {"hook_event_name": "SessionStart", "cwd": str(ws)})["additionalContext"]
+    assert ("Baseline 0001_lgbm curves: still rising at the end (5/5 folds), gap none, health ok; hint: a longer "
+            "schedule is the cheapest next test (one change) (`kgkit curves 0001_lgbm`).") in ctx
 
 
 def test_session_start_warns_about_competition_data_in_git(plugin_root, ws):

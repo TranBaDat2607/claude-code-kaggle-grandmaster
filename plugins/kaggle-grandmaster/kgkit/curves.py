@@ -835,9 +835,56 @@ def compare(run: list[dict], parent: list[dict]) -> dict | None:
         hit = next((f for f, v in a if sign * (v - final) >= 0), None)
         if hit is not None:
             reach.append(hit)
-    return {"folds": len(pairs), "gain": gains, "wins": wins, "leads_from": lead,
-            "reaches_parent_final_at": round(statistics.median(reach), 3) if len(reach) * 2 > len(pairs) else None,
-            "end_gain": next((d for d in reversed(gains) if d is not None), None)}
+    out = {"folds": len(pairs), "gain": gains, "wins": wins, "leads_from": lead,
+           "reaches_parent_final_at": round(statistics.median(reach), 3) if len(reach) * 2 > len(pairs) else None,
+           "end_gain": next((d for d in reversed(gains) if d is not None), None)}
+    # the same question in compute: the run's time over the parent's, and when (in the parent's time) it reaches the
+    # parent's final score: a change that wins only by training longer shows a ratio above 1
+    ratios, treach = [], []
+    for tr in run:
+        ptr = pmap.get(tr["meta"].get("fold"))
+        if ptr is None:
+            continue
+        ta, tb = _timed(tr, name), _timed(ptr, name)
+        if not ta or not tb or tb[-1][0] < 1.0:  # under a second is not compute worth comparing
+            continue
+        ratios.append(ta[-1][0] / tb[-1][0])
+        hit = next((t for t, v in ta if sign * (v - tb[-1][1]) >= 0), None)
+        if hit is not None:
+            treach.append(hit / tb[-1][0])
+    if ratios and len(ratios) * 2 > len(pairs):
+        out["time_ratio"] = round(statistics.median(ratios), 3)
+        if len(treach) * 2 > len(ratios):
+            out["reaches_parent_final_time"] = round(statistics.median(treach), 3)
+    return out
+
+
+def _timed(tr: dict, name: str) -> list[tuple[float, float]]:
+    """``(seconds, value)`` of a series at the points that carry a time."""
+    group, _, key = name.partition("/")
+    out = []
+    for p in tr["points"]:
+        v = (p.get(group) or {}).get(key)
+        t = p.get("t")
+        if (not p.get("live") and isinstance(v, (int, float)) and math.isfinite(v) and isinstance(t, (int, float))
+                and math.isfinite(t)):
+            out.append((float(t), float(v)))
+    return out
+
+
+def seed_spread(traces: list[dict], name: str) -> dict | None:
+    """The seed noise the curves themselves measure: on folds trained with several seeds, the standard deviation
+    of their final values (median over those folds). A change between two runs smaller than about twice it is
+    noise, whatever the curves look like."""
+    by_fold: dict = {}
+    for tr in traces:
+        pts = series(tr, name)
+        if pts and tr["meta"].get("seed") is not None:
+            by_fold.setdefault(tr["meta"].get("fold"), []).append(pts[-1][1])
+    sds = [statistics.stdev(v) for v in by_fold.values() if len(v) >= 2]
+    if not sds:
+        return None
+    return {"sd": statistics.median(sds), "folds": len(sds), "seeds": max(len(v) for v in by_fold.values())}
 
 
 HINTS = {
@@ -922,33 +969,90 @@ def diagnose(traces: list[dict], parent: list[dict] | None = None) -> dict:
         costs = [c["cost"] for c in sel if c["cost"] is not None]
         if costs:
             out["select_cost"] = statistics.median(costs)
+    seeds = seed_spread(main, name)
+    if seeds:
+        out["seed_sd"] = seeds["sd"]
+        out["seeds"] = seeds["seeds"]
     if parent:
         vs = compare(main, [tr for tr in parent if tr["meta"].get("stage") in ("main", None)] or parent)
         if vs:
             out["vs_parent"] = vs
+    out["hint_key"] = hint_key(out)
     out["hint"] = hint(out)
     out["line"] = summary_line(out)
     return out
 
 
-def hint(d: dict) -> str | None:
-    """The one suggestion of a diagnosis, most urgent first: evidence for Claude's choice, never an order."""
+def hint_key(d: dict) -> str | None:
+    """Which of ``HINTS`` a diagnosis gets, most urgent first."""
     flags = {h.split()[0] for h in d.get("health") or []}
     for f in ("nan", "diverged", "dead"):
         if f in flags:
-            return HINTS[f]
+            return f
     if d.get("fold_disagree"):
-        return HINTS["fold_disagree"]
+        return "fold_disagree"
     if d.get("select_tracks_val") is False:
-        return HINTS["select_mismatch"]
+        return "select_mismatch"
     shape = d.get("shape")
     if shape == "plateau":
-        if d.get("kept_frac") is not None:
-            return HINTS["plateau_stopped"]
-        return HINTS["plateau"].format(pf=d.get("plateau_from") or 0)
-    if shape in HINTS:
-        return HINTS[shape]
-    return None
+        return "plateau_stopped" if d.get("kept_frac") is not None else "plateau"
+    return shape if shape in HINTS else None
+
+
+def hint(d: dict) -> str | None:
+    """The one suggestion of a diagnosis, most urgent first: evidence for Claude's choice, never an order."""
+    k = hint_key(d)
+    if k is None:
+        return None
+    return HINTS[k].format(pf=d.get("plateau_from") or 0) if k == "plateau" else HINTS[k]
+
+
+# the backlog idea a diagnosis suggests: (idea, first experiment, expected gain 1-5, probability). None where the
+# finding is a bug to fix now (nan, diverged, dead) or says the next gain is elsewhere (plateau_stopped)
+IDEAS = {
+    "still_rising": ("longer schedule for {id}", "the same run with 1.5x the epochs/rounds (the schedule's decay "
+                     "stretched with it), nothing else changed", 2, 0.5),
+    "peaked_declined": ("regularize {id} past its peak", "one of: stronger augmentation or regularization, a lower "
+                        "LR, or the schedule cut to about {peak:.0%} (select holdout), one change", 2, 0.4),
+    "plateau": ("shorter schedule for {id} (compute)", "the same run cut to about {pf:.0%} of its schedule: the score "
+                "should hold, and every later run gets cheaper", 1, 0.6),
+    "select_mismatch": ("fix how {id} chooses its stopping point", "a larger or differently drawn stopping slice, or "
+                        "stopping on the competition metric", 1, 0.4),
+    "fold_disagree": ("check the folds of {id}", "per-fold curves next to the split's groups and sizes (`kgkit curves "
+                      "{id} --fold K`) before any tuning", 1, 0.3),
+}
+
+
+def idea(d: dict, exp_id: str) -> dict | None:
+    """The backlog idea a diagnosis suggests, as `kgkit backlog add` fields; None when it suggests none."""
+    k = hint_key(d)
+    if k not in IDEAS:
+        return None
+    text, first, gain, prob = IDEAS[k]
+    fill = {"id": exp_id, "peak": d.get("peak_frac") or 0, "pf": d.get("plateau_from") or 0}
+    return {"idea": text.format(**fill), "first_experiment": first.format(**fill), "gain": gain, "prob": prob,
+            "evidence": f"curves {exp_id}: {summary_line(d)[len('curves: '):]}", "source": f"curves:{exp_id}"}
+
+
+def idea_command(d: dict, exp_id: str) -> str | None:
+    """The `kgkit backlog add` line of :func:`idea` (Claude runs it when it agrees), or None."""
+    i = idea(d, exp_id)
+    if i is None:
+        return None
+    q = lambda v: '"' + str(v).replace('"', "'") + '"'  # noqa: E731
+    return (f"kgkit backlog add {q(i['idea'])} --gain {i['gain']} --prob {i['prob']} --evidence {q(i['evidence'])} "
+            f"--first-experiment {q(i['first_experiment'])} --source {q(i['source'])}")
+
+
+def brief_line(rec: dict, label: str = "Baseline") -> str | None:
+    """L0 for `kgkit status` and the session brief: what the record's curves say and their hint."""
+    c = rec.get("curves")
+    if not isinstance(c, dict) or not c.get("line"):
+        return None
+    line = f"{label} {rec.get('id')} {c['line']}"
+    if c.get("hint"):
+        line += f"; hint: {c['hint']}"
+    return line + f" (`kgkit curves {rec.get('id')}`)"
 
 
 def summary_line(d: dict) -> str:
@@ -1051,8 +1155,20 @@ def digest(traces: list[dict], diag: dict | None = None, parent: list[dict] | No
             lead = "not ahead for good at any point"
         reach = vs.get("reaches_parent_final_at")
         rtxt = f"; reaches its final score at {reach:.0%}" if reach is not None else ""
+        noise = d.get("seed_sd")
+        within = ""
+        if noise and vs.get("end_gain") is not None and abs(vs["end_gain"]) <= 2 * noise:
+            within = f", within the seed noise (2 x sd {_fmt(noise, dec + 1)})"
         lines.append(f"parent  {lead} ({vs['folds']} folds paired){rtxt}; end {_signed(vs.get('end_gain'), dec)} "
-                     "(positive = better)")
+                     f"(positive = better{within})")
+        if vs.get("time_ratio") is not None:
+            tr_txt = f"compute {vs['time_ratio']:.2f}x the parent's time"
+            if vs.get("reaches_parent_final_time") is not None:
+                tr_txt += f"; reaches its final score at {vs['reaches_parent_final_time']:.0%} of the parent's time"
+            lines.append(f"time    {tr_txt}")
+    if d.get("seed_sd") is not None:
+        lines.append(f"seeds   {d.get('seeds')} seeds per fold: their final {name} differ by sd "
+                     f"{_fmt(d['seed_sd'], dec + 1)}, the noise any change must beat")
     if d.get("source") == "legacy" or d.get("select") == "best":
         lines.append("note    a peak read off the scored folds is optimistic: use it to fix the next run's schedule, "
                      "never to pick this run's model")

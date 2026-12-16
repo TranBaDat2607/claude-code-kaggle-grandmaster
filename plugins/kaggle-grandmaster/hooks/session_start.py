@@ -177,6 +177,14 @@ def brief(root: Path) -> str:
         if accepted is not None:
             cv = f"CV {accepted['cv']:.5f}" if isinstance(accepted.get("cv"), (int, float)) else "LB-only"
             lines.append(f"Accepted baseline (compare new ideas against this): {accepted['id']} {cv}.")
+            try:
+                from kgkit import curves as CU  # what the baseline's training curves say, and their hint
+
+                cline = CU.brief_line(accepted, "Baseline")
+            except Exception:  # noqa: BLE001  - the brief never fails on it
+                cline = None
+            if cline:
+                lines.append(cline + ".")
             others = [(t, h) for t, h in C.EV.track_heads(recs).items() if h["id"] != accepted["id"]]
             if others:  # #133: each model line is compared with its own baseline, a blend with the best blend
                 lines.append("Other model lines (a record is compared with its nearest kept ancestor, else its "
