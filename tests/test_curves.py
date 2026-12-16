@@ -1,0 +1,401 @@
+"""Training curves (kgkit.curves): one trace format for every kind of run, diagnosed in words, digested for Claude."""
+
+import ast
+import json
+import math
+import random
+import sys
+
+import pytest
+
+from kgkit import curves as C
+
+
+def _run(d, shape, folds=5, epochs=10, off=0.0, noise=0.0005, seed=0, select="last", loss=True, lr=True):
+    """Write a synthetic run: ``rise`` (still rising at the end), ``peak`` (peaks at 40%, then overfits),
+    ``plateau`` (flat from ~40%)."""
+    rng = random.Random(seed)
+    for k in range(folds):
+        tr = C.Trace(d, fold=k, unit="epoch", total=epochs, metric="auc", select=select, echo=False)
+        for e in range(epochs):
+            f = (e + 1) / epochs
+            if loss:
+                for _ in range(10):
+                    tr.train(loss=0.7 * math.exp(-2 * f) + rng.gauss(0, 0.005))
+            v = {"rise": 0.8 + 0.1 * f, "peak": 0.9 - 0.3 * (f - 0.4) ** 2,
+                 "plateau": 0.9 - 0.1 * math.exp(-12 * f)}[shape]
+            val = {"auc": v + off + rng.gauss(0, noise)}
+            if loss:
+                val["loss"] = 0.4 + 0.4 * (f - 0.4) ** 2 if shape == "peak" else 0.5 - 0.1 * f
+            tr.eval(e + 1, val=val, opt={"lr": 3e-4 * (1 - f)} if lr else None)
+            tr.event("kept", x=e + 1)
+        tr.end("done")
+    return C.find(d)
+
+
+# ----------------------------------------------------------------------------- writing and reading
+def test_trace_writes_header_points_events_and_echo(tmp_path, capsys):
+    tr = C.Trace(tmp_path, fold=3, unit="epoch", total=2, metric="rmse", greater_is_better=False, select="holdout")
+    for _ in range(4):
+        tr.train(loss=1.0)
+    tr.train(loss=3.0)
+    tr.eval(1, val={"rmse": 0.5}, select={"rmse": 0.55}, opt={"lr": 1e-3})
+    tr.end("done")
+    lines = (tmp_path / "curves" / "fold3.jsonl").read_text(encoding="utf-8").splitlines()
+    meta, pt, end = (json.loads(x) for x in lines)
+    assert meta["kind"] == "meta" and meta["unit"] == "epoch" and meta["metric"] == {"name": "rmse",
+                                                                                     "greater_is_better": False}
+    assert pt["x"] == 1 and pt["train"] == {"loss": 1.4} and pt["val"] == {"rmse": 0.5}
+    assert pt["select"] == {"rmse": 0.55} and pt["opt"] == {"lr": 0.001}
+    assert end == {"event": "end", "x": 1, "status": "done"}
+    out = capsys.readouterr().out
+    assert out.startswith(C.TAG) and out.isascii()
+    assert json.loads(out[len(C.TAG):]) == {"f": 3, "x": 1, "u": "epoch", "of": 2, "train": {"loss": 1.4},
+                                            "val": {"rmse": 0.5}, "select": {"rmse": 0.55}, "opt": {"lr": 0.001}}
+
+
+def test_trace_has_no_vault_or_test_group(tmp_path):
+    tr = C.Trace(tmp_path, echo=False)
+    with pytest.raises(TypeError):
+        tr.eval(1, vault={"auc": 0.9})
+    with pytest.raises(TypeError):
+        tr.eval(1, test={"auc": 0.9})
+
+
+def test_non_finite_steps_are_counted_not_averaged(tmp_path):
+    tr = C.Trace(tmp_path, echo=False)
+    for v in (1.0, float("nan"), 3.0, float("inf")):
+        tr.train(loss=v)
+    pt = tr.eval(1, val={"auc": 0.7})
+    assert pt["train"] == {"loss": 2} and pt["health"] == {"nan_steps": 2}
+    d = C.diagnose(C.find(tmp_path))
+    assert "nan 1/1" in d["health"] and d["hint"].startswith("fix the instability")
+
+
+def test_tensor_losses_are_summed_without_a_sync_per_step(tmp_path):
+    torch = pytest.importorskip("torch")
+    tr = C.Trace(tmp_path, echo=False)
+    for v in (1.0, 2.0, float("nan")):
+        tr.train(loss=torch.tensor(v))
+    pt = tr.eval(1, val={"auc": torch.tensor(0.75)})
+    assert pt["train"] == {"loss": 1.5} and pt["health"] == {"nan_steps": 1} and pt["val"] == {"auc": 0.75}
+
+
+def test_live_points_between_evaluations(tmp_path, monkeypatch):
+    tr = C.Trace(tmp_path, echo=False, live_every=30)
+    clock = [1000.0]
+    monkeypatch.setattr(C.time, "time", lambda: clock[0])
+    tr._live_at = clock[0]
+    tr.train(loss=2.0)
+    clock[0] += 31
+    tr.train(loss=4.0)  # 31 s on: a train-only point
+    tr.train(loss=1.0)
+    tr.eval(1, val={"auc": 0.6})
+    t = C.read(tr.path)
+    assert [p.get("live", False) for p in t["points"]] == [True, False]
+    assert t["points"][0]["train"] == {"loss": 3} and t["points"][1]["train"] == {"loss": 1}
+    assert C.series(t, "train/loss") == [(1.0, 1.0)]
+    assert C.series(t, "train/loss", live=True) == [(0.0, 3.0), (1.0, 1.0)]
+
+
+def test_resumed_trace_replays_from_the_checkpoint_and_keeps_its_clock(tmp_path):
+    tr = C.Trace(tmp_path, total=4, metric="auc", echo=False)
+    for e in range(3):
+        tr.eval(e + 1, val={"auc": 0.5 + e / 10})
+    t_before = C.read(tr.path)["points"][-1]["t"]
+    tr2 = C.Trace(tmp_path, total=4, metric="auc", echo=False)  # a new session; its checkpoint was after epoch 2
+    tr2.eval(3, val={"auc": 0.77})
+    tr2.eval(4, val={"auc": 0.8})
+    t = C.read(tr2.path)
+    assert [p["x"] for p in t["points"]] == [1, 2, 3, 4]
+    assert C.series(t, "val/auc")[2] == (3.0, 0.77)
+    assert t["points"][2]["t"] >= t_before
+    assert any(e["event"] == "resumed" for e in t["events"])
+
+
+def test_a_cut_last_line_is_skipped(tmp_path):
+    tr = C.Trace(tmp_path, echo=False)
+    tr.eval(1, val={"auc": 0.6})
+    with tr.path.open("a", encoding="utf-8") as f:
+        f.write('{"x": 2, "val": {"au')
+    assert len(C.read(tr.path)["points"]) == 1
+
+
+def test_only_the_main_process_writes(tmp_path, capsys):
+    tr = C.Trace(tmp_path, echo=True, is_main=False)
+    tr.eval(1, val={"auc": 0.6})
+    assert not tr.path.exists() and capsys.readouterr().out == ""
+
+
+def test_trace_names_stage_and_seed(tmp_path):
+    assert C.trace_name(2) == "fold2.jsonl"
+    assert C.trace_name(2, "detector", 7) == "fold2.detector.s7.jsonl"
+    with pytest.raises(ValueError):
+        C.trace_name(0, "a/b")
+    C.Trace(tmp_path, fold=0, stage="detector", echo=False).eval(1, val={"auc": 0.5})
+    C.Trace(tmp_path, fold=0, echo=False).eval(1, val={"auc": 0.6})
+    stages = [t["meta"]["stage"] for t in C.find(tmp_path)]
+    assert sorted(stages) == ["detector", "main"]
+
+
+def test_legacy_curve_files_become_traces(tmp_path):
+    for k in range(2):
+        (tmp_path / f"curve_fold{k}.json").write_text(json.dumps({
+            "fold": k, "epochs": 4, "greater_is_better": True,
+            "points": [{"epoch": e, "score": 0.6 + e / 20, "seconds": 10.0} for e in range(4)]}), encoding="utf-8")
+    traces = C.find(tmp_path, metric="auc")
+    assert len(traces) == 2 and traces[0]["meta"]["source"] == "legacy"
+    assert C.series(traces[0], "val/auc") == [(1.0, 0.6), (2.0, 0.65), (3.0, 0.7), (4.0, 0.75)]
+    assert traces[0]["points"][-1]["t"] == 40.0
+    saved = C.save_run(traces, tmp_path / "copy")
+    assert [p.name for p in saved] == ["fold0.jsonl", "fold1.jsonl"]
+    assert C.find(tmp_path / "copy")[1]["meta"]["source"] == "legacy"
+
+
+def test_compact_keeps_first_last_and_best():
+    pts = [{"x": i, "val": {"auc": 0.5 + (0.3 if i == 1234 else 0) + i / 1e6}} for i in range(1, 6001)]
+    out = C.compact_points(pts, cap=300)
+    xs = [p["x"] for p in out]
+    assert len(out) <= 300 and xs[0] == 1 and xs[-1] == 6000 and 1234 in xs and xs == sorted(xs)
+
+
+# ----------------------------------------------------------------------------- diagnosis
+@pytest.mark.parametrize("shape,expect", [("rise", "still_rising"), ("peak", "peaked_declined"),
+                                          ("plateau", "plateau")])
+def test_shapes(tmp_path, shape, expect):
+    d = C.diagnose(_run(tmp_path, shape))
+    assert d["shape"] == expect and d["agree"] == "5/5"
+    assert d["health"] == []
+    assert d["hint"] == (C.HINTS[expect].format(pf=d["plateau_from"]) if expect == "plateau" else C.HINTS[expect])
+
+
+def test_overfit_gap_and_kept_below_peak(tmp_path):
+    d = C.diagnose(_run(tmp_path, "peak"))
+    assert d["gap"] == "overfit" and d["kept_below_peak"] == "5/5"
+    assert 0.3 <= d["peak_frac"] <= 0.5
+
+
+def test_noise_is_not_a_shape(tmp_path):
+    """A flat curve with noise has no trend to call rising or declining."""
+    rng = random.Random(1)
+    for k in range(5):
+        tr = C.Trace(tmp_path, fold=k, total=12, metric="auc", echo=False)
+        for e in range(12):
+            tr.eval(e + 1, val={"auc": 0.85 + rng.gauss(0, 0.002)})
+    d = C.diagnose(C.find(tmp_path))
+    assert d["shape"] in ("plateau", "mixed")
+    assert d["shape"] != "still_rising" or d["agree"] != "5/5"
+
+
+def test_lower_is_better_metric(tmp_path):
+    for k in range(3):
+        tr = C.Trace(tmp_path, fold=k, total=10, metric="rmse", greater_is_better=False, echo=False)
+        for e in range(10):
+            tr.eval(e + 1, val={"rmse": 1.0 - 0.05 * (e + 1)})
+    d = C.diagnose(C.find(tmp_path))
+    assert d["shape"] == "still_rising"  # rmse still falling: the curve still improves
+
+
+def test_dead_and_diverged_losses(tmp_path):
+    for k, losses in enumerate(([0.69] * 6, [0.7, 0.5, 0.4, 0.6, 1.5, 3.0])):
+        tr = C.Trace(tmp_path / str(k), fold=0, total=6, metric="auc", echo=False)
+        for e, lv in enumerate(losses):
+            tr.train(loss=lv)
+            tr.eval(e + 1, val={"auc": 0.5 + 0.01 * e})
+    assert "dead 1/1" in C.diagnose(C.find(tmp_path / "0"))["health"]
+    d = C.diagnose(C.find(tmp_path / "1"))
+    assert "diverged 1/1" in d["health"] and d["hint"] == C.HINTS["diverged"]
+
+
+def test_folds_that_disagree(tmp_path):
+    _run(tmp_path, "rise", folds=2)
+    for k in (2, 3):
+        tr = C.Trace(tmp_path, fold=k, total=10, metric="auc", echo=False)
+        for e in range(10):
+            tr.eval(e + 1, val={"auc": 0.9 - 0.3 * ((e + 1) / 10 - 0.3) ** 2})
+    d = C.diagnose(C.find(tmp_path))
+    assert d["shape"] == "mixed" and d["fold_disagree"] and d["hint"] == C.HINTS["fold_disagree"]
+
+
+def test_selection_slice_that_does_not_track_the_scored_fold(tmp_path):
+    for k in range(3):
+        tr = C.Trace(tmp_path, fold=k, total=10, metric="auc", select="holdout", echo=False)
+        for e in range(10):
+            f = (e + 1) / 10
+            tr.eval(e + 1, val={"auc": 0.9 - 0.3 * (f - 0.3) ** 2}, select={"auc": 0.8 + 0.1 * f})
+    d = C.diagnose(C.find(tmp_path))
+    assert d["select_tracks_val"] is False and d["select_peak"] == 1.0 and d["val_peak"] == 0.3
+
+
+def test_against_the_parent(tmp_path):
+    run = _run(tmp_path / "run", "rise", off=0.02)
+    parent = _run(tmp_path / "parent", "rise", seed=1)
+    vs = C.diagnose(run, parent)["vs_parent"]
+    assert vs["folds"] == 5 and vs["leads_from"] == 0.1 and vs["end_gain"] == pytest.approx(0.02, abs=0.001)
+    assert 0.8 <= vs["reaches_parent_final_at"] <= 0.9  # 0.82 + 0.1 f reaches the parent's 0.9 at f = 0.8
+    behind = C.diagnose(parent, run)["vs_parent"]
+    assert behind["leads_from"] is None and behind["end_gain"] < 0
+
+
+def test_parent_of_another_schedule_compares_by_fraction(tmp_path):
+    run = _run(tmp_path / "run", "rise", epochs=20)
+    parent = _run(tmp_path / "parent", "rise", epochs=5, off=-0.01)
+    vs = C.compare(run, parent)
+    assert vs["leads_from"] is not None and vs["end_gain"] == pytest.approx(0.01, abs=0.002)
+
+
+def test_no_metric_no_curve(tmp_path):
+    assert C.diagnose([])["line"] == "curves: none"
+    tr = C.Trace(tmp_path, echo=False)
+    tr.eval(1, opt={"lr": 1e-3})
+    d = C.diagnose(C.find(tmp_path))
+    assert d["shape"] == "none" and d["line"] == "curves: none recorded"
+
+
+# ----------------------------------------------------------------------------- digest (L0, L1, L2)
+def test_digest_size_does_not_grow_with_the_run(tmp_path):
+    short = C.digest(_run(tmp_path / "a", "rise", epochs=10), title="a")
+    long = C.digest(_run(tmp_path / "b", "rise", epochs=400), title="b")
+    assert abs(len(long.splitlines()) - len(short.splitlines())) <= 1
+    assert len(long) < 2500 and long.isascii()
+
+
+def test_digest_states_the_diagnosis_then_the_table(tmp_path):
+    run = _run(tmp_path / "run", "rise", off=0.004)
+    parent = _run(tmp_path / "parent", "rise", seed=1)
+    text = C.digest(run, parent=parent, title="0042_x", parent_id="0037_y")
+    lines = text.splitlines()
+    assert lines[0].startswith("curves 0042_x | epoch x10 | 5 folds (5 done) | select=last | parent 0037_y")
+    assert lines[1].startswith("shape   still rising at the end: 5/5 folds")
+    assert any(x.startswith("parent  ahead at every point") for x in lines)
+    assert any(x.startswith("hint    a longer schedule") for x in lines)
+    head = next(x for x in lines if x.startswith("frac"))
+    assert "val_auc med [min..max]" in head and "d_parent" in head and "train_loss" in head and "opt_lr" in head
+    rows = [x for x in lines if x[:3] in {f"{g:.1f}" for g in C.GRID}]
+    assert len(rows) == 10 and lines[-1].startswith("peak")
+
+
+def test_digest_warns_that_a_scored_fold_peak_is_optimistic(tmp_path):
+    text = C.digest(_run(tmp_path, "peak", select="best"))
+    assert "optimistic" in text
+
+
+def test_summary_line():
+    assert C.summary_line({"shape": "still_rising", "agree": "5/5", "gap": "none", "health": []}) == \
+        "curves: still rising at the end (5/5 folds), gap none, health ok"
+    assert C.summary_line({"shape": "plateau", "agree": "3/5", "health": ["nan 1/5"]}) == \
+        "curves: plateau (3/5 folds), health nan 1/5"
+
+
+def test_raw_points_of_one_fold(tmp_path):
+    text = C.raw(_run(tmp_path, "rise", folds=2), fold=1, name="val/auc")
+    lines = text.splitlines()
+    assert lines[0].startswith("fold 1 stage main") and lines[1] == "x\tt\tval/auc" and len(lines) == 12
+
+
+# ----------------------------------------------------------------------------- gradient boosting
+def test_boosting_checkpoints():
+    assert C.boosting_checkpoints(5) == [1, 2, 3, 4, 5]
+    cps = C.boosting_checkpoints(5000)
+    assert cps[0] == 1 and cps[-1] == 5000 and len(cps) <= 31 and cps == sorted(set(cps))
+
+
+def test_from_boosting_lightgbm_never_sees_the_scored_fold(tmp_path):
+    lgb = pytest.importorskip("lightgbm")
+    np = pytest.importorskip("numpy")
+    from sklearn.metrics import roc_auc_score
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(1500, 5))
+    y = (X[:, 0] + rng.normal(0, 1, 1500) > 0).astype(int)
+    tr_i, es_i, va_i = np.arange(0, 900), np.arange(900, 1100), np.arange(1100, 1500)
+    m = lgb.LGBMClassifier(n_estimators=400, learning_rate=0.1, verbose=-1)
+    m.fit(X[tr_i], y[tr_i], eval_set=[(X[es_i], y[es_i])], callbacks=[lgb.early_stopping(20, verbose=False)])
+    best = m.best_iteration_
+    p = C.from_boosting(m, "lgbm", tmp_path, 0, metric="auc", greater_is_better=True, proba=True,
+                        X_val=X[va_i], score_fn=lambda pr: roc_auc_score(y[va_i], pr[:, 1]),
+                        X_select=X[es_i], select_score_fn=lambda pr: roc_auc_score(y[es_i], pr[:, 1]))
+    assert m.best_iteration_ == best  # the curve is read after the fit; nothing changed the chosen round
+    t = C.read(p)
+    assert t["meta"]["unit"] == "round" and t["status"] == "done"
+    assert any(e["event"] == "kept" and e["x"] == best for e in t["events"])
+    xs = [x for x, _ in C.series(t, "val/auc")]
+    assert best in xs and xs[0] == 1 and len(xs) <= 32
+    assert C.series(t, "select/auc")
+
+
+@pytest.mark.parametrize("kind", ["xgb", "cat"])
+def test_from_boosting_xgboost_and_catboost(tmp_path, kind):
+    np = pytest.importorskip("numpy")
+    lib = pytest.importorskip({"xgb": "xgboost", "cat": "catboost"}[kind])
+    from sklearn.metrics import roc_auc_score
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(1200, 5))
+    y = (X[:, 0] + rng.normal(0, 1, 1200) > 0).astype(int)
+    tr_i, es_i, va_i = np.arange(0, 700), np.arange(700, 900), np.arange(900, 1200)
+    if kind == "xgb":
+        m = lib.XGBClassifier(n_estimators=200, learning_rate=0.1, early_stopping_rounds=15)
+        m.fit(X[tr_i], y[tr_i], eval_set=[(X[es_i], y[es_i])], verbose=False)
+        best = m.best_iteration + 1
+    else:
+        m = lib.CatBoostClassifier(iterations=200, learning_rate=0.1, verbose=False, allow_writing_files=False)
+        m.fit(X[tr_i], y[tr_i], eval_set=(X[es_i], y[es_i]), early_stopping_rounds=15)
+        best = m.get_best_iteration() + 1
+    p = C.from_boosting(m, kind, tmp_path, 1, metric="auc", greater_is_better=True, proba=True,
+                        X_val=X[va_i], score_fn=lambda pr: roc_auc_score(y[va_i], pr[:, 1]))
+    t = C.read(p)
+    assert any(e["event"] == "kept" and e["x"] == best for e in t["events"])
+    assert best in [x for x, _ in C.series(t, "val/auc")]
+
+
+def test_an_early_stopped_run_is_judged_up_to_its_kept_point(tmp_path):
+    for k in range(3):
+        tr = C.Trace(tmp_path, fold=k, unit="round", total=40, metric="auc", select="holdout", echo=False)
+        for r in range(1, 41):
+            tr.eval(r, val={"auc": 0.8 + 0.1 * min(r, 20) / 20 - 0.002 * max(0, r - 20)})
+        tr.event("kept", x=20)
+    d = C.diagnose(C.find(tmp_path))
+    assert d["kept_frac"] == 0.5 and d["shape"] == "still_rising"  # up to its kept round, not the patience after
+    assert "kept    at 50% of the run" in C.digest(C.find(tmp_path))
+
+
+def test_from_boosting_of_a_model_without_rounds(tmp_path):
+    class Plain:
+        pass
+
+    assert C.from_boosting(Plain(), "lgbm", tmp_path, 0, metric="auc", greater_is_better=True,
+                           score_fn=lambda p: 0.5) is None
+
+
+# ----------------------------------------------------------------------------- pictures
+def test_figures(tmp_path):
+    pytest.importorskip("matplotlib")
+    from kgkit import curveplot as P
+
+    run = _run(tmp_path / "run", "rise", off=0.004)
+    parent = _run(tmp_path / "parent", "rise", seed=1)
+    path, why = P.run_figure(run, tmp_path / "curves.png", parent, title="0042")
+    assert why is None and path.stat().st_size > 1000
+    path, alt, why = P.journey_figure([("0037 baseline", parent), ("0042 final", run)], tmp_path / "j.png")
+    assert why is None and path.is_file()
+    assert alt.startswith("0042 final leads 0037 baseline at every point of the schedule, +0.00")
+
+
+def test_figures_without_matplotlib(tmp_path, monkeypatch):
+    from kgkit import curveplot as P
+
+    monkeypatch.setattr(P, "_plt", lambda: None)
+    assert P.run_figure(_run(tmp_path, "rise", folds=1), tmp_path / "c.png") == (None, P.MISSING)
+    assert P.journey_figure([], tmp_path / "j.png") == (None, None, P.MISSING)
+
+
+def test_curves_is_standard_library_only(plugin_root):
+    tree = ast.parse((plugin_root / "kgkit" / "curves.py").read_text(encoding="utf-8"))
+    mods = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            mods |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            mods.add(node.module.split(".")[0])
+    assert mods <= set(sys.stdlib_module_names) | {"__future__"}, mods
