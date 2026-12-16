@@ -455,3 +455,57 @@ def test_a_new_run_of_the_same_name_starts_its_curve_afresh(tmp_path):
     new.end_epoch(0, 0.9)
     t = C.read(tmp_path / "curves" / "fold0.jsonl")
     assert t["meta"]["total"] == 4 and [p["x"] for p in t["points"]] == [1] and t["status"] is None
+
+
+# ----------------------------------------------------------------------------- the ledger keeps them
+def test_ledger_keeps_the_curves_with_digest_figure_and_diagnosis(tmp_path, capsys):
+    from kgkit.experiment import Ledger, report_comparison
+
+    led = Ledger(tmp_path)
+    _run(tmp_path / "artifacts" / "base", "rise", seed=1)
+    base = led.log("base", 0.9, fold_scores=[0.9] * 5, metric="auc", curves=tmp_path / "artifacts" / "base")
+    _run(tmp_path / "artifacts" / "new", "rise", off=0.01)
+    rec = led.log("new", 0.91, fold_scores=[0.91] * 5, metric="auc", parent=base["id"],
+                  curves=tmp_path / "artifacts" / "new")
+    cur = rec["curves"]
+    assert cur["path"] == f"artifacts/{rec['id']}/curves" and cur["shape"] == "still_rising"
+    assert cur["line"] == "curves: still rising at the end (5/5 folds), gap none, health ok"
+    assert cur["vs_parent"]["id"] == base["id"] and cur["vs_parent"]["leads_from"] == 0.1
+    d = tmp_path / cur["path"]
+    assert sorted(p.name for p in d.glob("fold*.jsonl")) == [f"fold{k}.jsonl" for k in range(5)]
+    digest = (d / "digest.txt").read_text(encoding="utf-8")
+    assert digest.startswith(f"curves {rec['id']} |") and f"parent {base['id']}" in digest
+    assert led.get(rec["id"])["curves"] == cur and len(json.dumps(cur)) < 1500
+    if cur["plot"].endswith("curves.png"):
+        assert (d / "curves.png").is_file()
+    else:
+        assert cur["plot"].startswith("skipped (matplotlib is not installed")
+    assert len(led.load_curves(rec["id"])) == 5
+    report_comparison(rec, root=tmp_path)
+    assert f"{cur['line']} (digest: `kgkit curves {rec['id']}`)" in capsys.readouterr().out
+
+
+def test_ledger_reads_a_parent_logged_before_traces(tmp_path):
+    from kgkit.experiment import Ledger
+
+    led = Ledger(tmp_path)
+    old = tmp_path / "artifacts" / "old"
+    old.mkdir(parents=True)
+    for k in range(3):
+        (old / f"curve_fold{k}.json").write_text(json.dumps({"fold": k, "epochs": 10, "greater_is_better": True,
+            "points": [{"epoch": e, "score": 0.8 + e / 100} for e in range(10)]}), encoding="utf-8")
+    base = led.log("old", 0.89, metric="auc")
+    assert "curves" not in base and len(led.load_curves(base["id"])) == 3
+    _run(tmp_path / "artifacts" / "new", "rise", folds=3, off=0.01)
+    rec = led.log("new", 0.9, metric="auc", parent=base["id"], curves=tmp_path / "artifacts" / "new")
+    assert rec["curves"]["vs_parent"]["folds"] == 3
+
+
+def test_ledger_without_curves_and_with_broken_ones(tmp_path, capsys):
+    from kgkit.experiment import Ledger
+
+    led = Ledger(tmp_path)
+    assert "curves" not in led.log("a", 0.5, curves=tmp_path / "nothing-here")
+    (tmp_path / "bad" / "curves").mkdir(parents=True)
+    (tmp_path / "bad" / "curves" / "fold0.jsonl").write_text("not json\n", encoding="utf-8")
+    assert "curves" not in led.log("b", 0.5, curves=tmp_path / "bad")
