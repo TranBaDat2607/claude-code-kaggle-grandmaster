@@ -243,7 +243,8 @@ def journey_lines(st, recs: list[dict]) -> list[str]:
     if phase:
         n = sum(1 for r in recs if r.get("phase") == phase)
         out.append(f"Phase: \"{phase}\" ({n} record(s) so far). When the work changes direction (a new model family, "
-                   "new data, ensembling, the final week), name the new phase: `kgkit ledger phase \"<name>\"`.")
+                   "new data, ensembling, the final week), name the new phase: `kgkit ledger phase \"<name>\" --lesson "
+                   "\"<what this one taught>\"`.")
     elif len(recs) >= UNDECIDED_MIN:
         out.append("No phase named: `kgkit ledger phase \"<what the work is about now>\"` groups the records that "
                    "follow, so the competition's journey can be told phase by phase when it ends.")

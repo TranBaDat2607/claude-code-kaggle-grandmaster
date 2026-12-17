@@ -131,6 +131,8 @@ def cmd_ledger(a):
         _member_note(led, [r for r in done if r.get("member")])
     elif a.action == "phase":
         _ledger_phase(led, a)
+    elif a.action == "card":
+        _ledger_card(led, a)
     elif a.action == "calibration":
         from . import calibration as CA
 
@@ -268,10 +270,24 @@ def _ledger_phase(led, a) -> None:
         return
     if name:
         before = st.phase
+        lesson = getattr(a, "lesson", None)
+        if lesson:
+            if not before or before == name:
+                raise SystemExit("--lesson is the lesson of the phase being closed, and there is none: "
+                                 "`kgkit ledger card <phase> --lesson \"...\"` sets one for any phase")
+            _set_lesson(led.root, before, lesson)
         st.phase = name
         st.save(led.root)
         print(f"phase is now {name!r}" + (f" (was {before!r})" if before and before != name else "")
               + ": every record logged from now on carries it")
+        if before and before != name:
+            from . import phasecard as PC
+
+            c = PC.find(led.root, before)
+            if c is not None:
+                print("closed phase:\n  " + "\n  ".join(PC.lines(c)))
+                if not c["lesson"]:
+                    print(f'its lesson, in one sentence: `kgkit ledger card P{c["number"]} --lesson "<...>"`')
         return
     phases = led.phases()
     if not phases:
@@ -284,6 +300,40 @@ def _ledger_phase(led, a) -> None:
     else:
         print('no current phase: name what the work is about now, `kgkit ledger phase "<name>"` (records without one '
               'are grouped as "(no phase)" in the journey; `--records` puts past ones in a phase)')
+
+
+def _set_lesson(root, phase: str, lesson: str) -> None:
+    from . import phasecard as PC
+
+    try:
+        PC.set_lesson(root, phase, lesson)
+    except ValueError as e:
+        raise SystemExit(str(e))
+
+
+def _ledger_card(led, a) -> None:
+    """`ledger card [<phase>] [--lesson ...]`: a phase's card, or every phase on a line each."""
+    from . import phasecard as PC
+    from . import textcap as TC
+
+    ref = " ".join(a.args).strip()
+    if not ref:
+        if a.lesson:
+            raise SystemExit("--lesson needs the phase: `kgkit ledger card P3 --lesson \"...\"`")
+        cs, current = PC.cards(led.root)
+        if not cs:
+            print("(ledger is empty)")
+            return
+        lines = [PC.one_line(c) + ("  <- current" if c["name"] == current else "") for c in reversed(cs)]
+        print("\n".join(TC.fit(lines, TC.LIST_BYTES, more="kgkit ledger card <P#>")))
+        return
+    c = PC.find(led.root, ref)
+    if c is None:
+        raise SystemExit(f"no phase {ref!r}: `kgkit ledger card` lists them")
+    if a.lesson:
+        _set_lesson(led.root, c["name"], a.lesson)
+        c = PC.find(led.root, ref)
+    print("\n".join(PC.lines(c)))
 
 
 def _shown(v: float, row: dict) -> str:

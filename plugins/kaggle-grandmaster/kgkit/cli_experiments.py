@@ -952,6 +952,8 @@ _LEDGER_OPTIONS = [
                                               "by CV (default 10)")),
     ("--save", dict(action="store_true", help="calibration: keep the record for the next competitions")),
     ("--records", dict(help="phase: put these existing records in the phase: an id, a list 3,7,9 or a range 12..20")),
+    ("--lesson", dict(help="phase: the lesson of the phase being closed; card: of that phase (one sentence, at most "
+                           "120 characters)")),
     ("--out", dict(default="journey/experiments.md", help="journey: the file to write (default "
                                                           "journey/experiments.md)")),
     ("--repo-url", dict(help="journey: web address of the repository the code links open (default: the GitHub "

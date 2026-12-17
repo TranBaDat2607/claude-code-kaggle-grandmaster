@@ -628,7 +628,7 @@
   "options": []
  },
  "ledger": {
-  "subcommands": ["add", "baseline", "best", "calibration", "change", "compare", "dag", "decide", "import", "journey", "lb", "lineage", "list", "members", "noise", "phase", "predictiveness", "seed-noise", "show", "sync-lb", "tag", "tracks"],
+  "subcommands": ["add", "baseline", "best", "calibration", "card", "change", "compare", "dag", "decide", "import", "journey", "lb", "lineage", "list", "members", "noise", "phase", "predictiveness", "seed-noise", "show", "sync-lb", "tag", "tracks"],
   "fn": "cmd_ledger",
   "subcommand_dest": "action",
   "subcommand_required": true,
@@ -682,6 +682,13 @@
   "subcommands": [],
   "options": [
    {"const": true, "dest": "save", "flags": ["--save"], "kind": "StoreTrueAction", "nargs": 0}
+  ]
+ },
+ "ledger card": {
+  "subcommands": [],
+  "options": [
+   {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs", "nargs": "?"},
+   {"dest": "lesson", "flags": ["--lesson"], "kind": "StoreAction"}
   ]
  },
  "ledger change": {
@@ -799,7 +806,8 @@
   "subcommands": [],
   "options": [
    {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs", "nargs": "*"},
-   {"dest": "records", "flags": ["--records"], "kind": "StoreAction"}
+   {"dest": "records", "flags": ["--records"], "kind": "StoreAction"},
+   {"dest": "lesson", "flags": ["--lesson"], "kind": "StoreAction"}
   ]
  },
  "ledger predictiveness": {

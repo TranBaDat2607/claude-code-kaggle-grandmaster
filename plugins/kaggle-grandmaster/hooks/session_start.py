@@ -202,6 +202,12 @@ def brief(root: Path) -> str:
             cv = f"{r['cv']:.5f}" if isinstance(r.get("cv"), (int, float)) else "?"
             lines.append(f"  - {r['id']}: CV {cv} {('— ' + note) if note else ''}")
         lines.extend(journey_lines(st, recs))
+        try:
+            from kgkit import phasecard as PC  # the history in a line per closed phase, however long it was
+
+            lines.extend(PC.brief_lines(root))
+        except Exception:  # noqa: BLE001 - the brief never fails on it
+            pass
     else:
         lines.append("Ledger is empty — next step is usually " + ("/kg-baseline (log holdout scores with `kgkit ledger "
                      "add`)." if holdout else "/kg-cv then /kg-baseline."))

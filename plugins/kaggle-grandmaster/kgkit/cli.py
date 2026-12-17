@@ -17,7 +17,7 @@ Commands
   score       score a prediction column against a truth column with a registered metric
   metrics     list registered metrics
   ledger      list | best | show | lb | add | change | tag | compare | noise | decide | baseline | lineage | dag |
-              import | phase | journey
+              import | phase | card | journey
   final       which submissions Kaggle has selected as finals, and whether auto-selection would pick a fitted file
               (`final pick`: the set of finals with the best expected private score, simulated)
   standing    rank, team count, medal cut-offs and ties on the leaderboard Kaggle shows (private after the end)
@@ -152,7 +152,9 @@ _LEDGER_ACTIONS = {
                     "~/.kaggle-gm/calibration.jsonl, where the next competition's member/final bar reads its floor",
                     [], "--save"),
     "phase": ("name the phase new records belong to (no name: list the phases), or put past records in one",
-              [("name", "*", "the phase, e.g. stacking public OOFs")], "--records"),
+              [("name", "*", "the phase, e.g. stacking public OOFs")], "--records --lesson"),
+    "card": ("a phase in a few lines: best, what worked, ideas closed on it, its lesson (no phase: every one, a line "
+             "each)", [("phase", "?", "its name or number (P3)")], "--lesson"),
     "journey": ("write journey/experiments.md: every record by phase, its parent, change, scores, decision and a "
                 "link to the code it ran from, and the lineage as a Mermaid graph", [], "--out --repo-url"),
     "baseline": ("the accepted baseline (the highest CV while nothing is accepted), and the other model lines'",

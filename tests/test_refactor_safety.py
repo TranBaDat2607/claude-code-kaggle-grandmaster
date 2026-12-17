@@ -174,7 +174,7 @@ STDLIB_ONLY = (
     "gpu_plan", "budget", "backlog", "adopt", "safety", "evalset", "finals", "audit", "progress", "speedcheck",
     "bench", "snapshot", "dag", "layout", "repoguard", "filelock", "grind", "permissions", "journey", "monitor",
     "kaggle_monitor_cell", "localrun", "findings", "challenge", "bias", "resolution", "provenance", "pyrun", "curves",
-    "textcap", "lessons", "search",
+    "textcap", "lessons", "search", "phasecard",
     "kaggle_gpu_runner",
 )
 # ... and modules that only need to import without third-party packages (they import them inside functions)
