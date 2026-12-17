@@ -356,7 +356,7 @@ def _quiet_compare(led, new_id: str, ref_id: str, tries: int) -> dict:
     import contextlib
     import io
 
-    from .cli import exp_compare
+    from .cli_experiments import exp_compare
 
     with contextlib.redirect_stdout(io.StringIO()):
         return exp_compare(led, new_id, ref_id, {"tries": tries}, fallback=True, hint=False) or {}
@@ -447,7 +447,7 @@ def _print_rung(led, st: dict, rung: int, ref: str, runs: dict, keep: list[str])
 def run(root, name: str, parallel: int = 1, one: bool = False, dry_run: bool = False, new_control: bool = False,
         kgkit_home: str | None = None) -> dict:
     """Run a sweep from where it stopped (see the module docstring); ``one``: one rung, then stop."""
-    from .cli import exp_compare
+    from .cli_experiments import exp_compare
     from .experiment import Ledger
 
     root = Path(root)
@@ -560,7 +560,7 @@ def run(root, name: str, parallel: int = 1, one: bool = False, dry_run: bool = F
 def decide(root, name: str) -> dict:
     """Record what became of each screen of a sweep: pruned at its rung (discard) or promoted (inconclusive). The
     finalists, full runs, are left to `exp finish`. Records decided already are left as they are."""
-    from .cli import _finish_command, _record_hint
+    from .cli_compare import _finish_command, _record_hint
     from .experiment import Ledger
 
     st, led = load(root, name), Ledger(root)
@@ -613,7 +613,7 @@ def _blend_line(led, st: dict, name: str, finalists: list[dict]) -> str | None:
     The `kgkit blend` call that tests them with the accepted ensemble (else the base), paired with the best accepted
     blend. Screens are not in it: their OOF covers the screen only."""
     from . import evalset as E
-    from .cli import _blend_args
+    from .cli_compare import _blend_args
     from . import state as S
 
     full = [r["id"] for r in finalists if r.get("oof_path") and not E.partial(r)]

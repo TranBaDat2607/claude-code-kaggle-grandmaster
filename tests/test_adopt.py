@@ -6,7 +6,7 @@ import json
 import pytest
 
 from kgkit import adopt as A
-from kgkit import cli
+from kgkit import cli, cli_workspace
 from kgkit import state as S
 
 NOW = dt.datetime.now(dt.timezone.utc)
@@ -87,7 +87,7 @@ def test_cli_adopt(tmp_path, capsys, monkeypatch):
     assert (tmp_path / "CLAUDE.md").read_text() == "my rules\n"
     assert not (tmp_path / "src").exists() and not (tmp_path / ".gitignore").exists()
     # the hooks now count today's imported submissions (the failed one is excluded)
-    monkeypatch.syspath_prepend(str(cli.PLUGIN_ROOT / "hooks"))
+    monkeypatch.syspath_prepend(str(cli_workspace.PLUGIN_ROOT / "hooks"))
     import _common as C
 
     assert C.submissions_today(tmp_path) == 3

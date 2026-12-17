@@ -173,7 +173,7 @@ def report_comparison(rec: dict, parent: str | None = None, truth: str | None = 
         return None
     res = None
     try:
-        from . import cli
+        from . import cli_experiments as cli
 
         res = cli.compare_logged(rec, parent=parent, truth=truth, folds=folds, fallback=fallback, root=root)
     except SystemExit as e:

@@ -479,7 +479,7 @@ def _scan_folds(spec: str | None, train, id_col: str | None):
     if not spec:
         return None
     path, col = folds_spec(spec)
-    from .cli import _read
+    from .cli_common import _read
 
     df = _read(path)
     if col not in df.columns:
@@ -499,7 +499,7 @@ def cli_scan(a):
     from pathlib import Path
 
     from . import state as S
-    from .cli import _load_pred, _preds, _read
+    from .cli_common import _load_pred, _preds, _read
 
     which = list(SCANS) if a.which == "all" else [a.which]
     if a.which != "all" and a.which not in SCANS:

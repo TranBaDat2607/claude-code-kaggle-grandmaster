@@ -508,7 +508,7 @@ def size(root: str | Path, exp: str, vs: str, fracs=FRACS, seed: int = DEFAULT_S
     train = _read(root / (spec.get("train") or "data/train.csv"))
     target = spec.get("target") or st.target
     tg = _targets(target)
-    from .cli import _truth
+    from .cli_common import _truth
 
     y = _truth(f"{root / (spec.get('train') or 'data/train.csv')}:{','.join(tg)}")
     pa, pb = led.load_oof(a["id"]), led.load_oof(b["id"])

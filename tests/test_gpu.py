@@ -744,6 +744,6 @@ def test_bundle_leaves_out_what_only_runs_on_the_users_machine():
     rx = re.compile(rf"^\s*(from \.|from kgkit|import kgkit).*\b({names})\b", re.M)
     kg = G.KGKIT_DIR
     for f in kg.glob("*.py"):
-        if f.name in G.BUNDLE_KGKIT_LOCAL_ONLY or f.name == "cli.py":
+        if f.name in G.BUNDLE_KGKIT_LOCAL_ONLY or f.name == "cli.py" or f.name.startswith("cli_"):  # the commands
             continue
         assert not rx.search(f.read_text(encoding="utf-8")), f.name
