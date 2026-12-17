@@ -30,6 +30,12 @@ GENERATED = (".kaggle-gm/remote", ".kaggle-gm/build")
 # repo's own additions; Claude Code itself targets under 200 lines per CLAUDE.md and warns past that.
 CLAUDE_MD = ("CLAUDE.md", ".claude/CLAUDE.md")
 CLAUDE_MD_MAX_LINES = 150
+# Lines alone miss a file of few, very long lines (a workspace had 137 lines and 14 KB, half of it Current state).
+# The template is ~3.8 KB; this leaves room for a short Current state and the repo's own rules.
+CLAUDE_MD_MAX_BYTES = 10_000
+# `## Current state`, its heading and the template's paragraph of rules included: ~20 lines of ~100 characters.
+STATE_HEADING = "## Current state"
+STATE_MAX_BYTES = 2_500
 JOURNAL = "reports/journal.md"
 # A dated journal entry: "### 2026-11-14 stack v3", "- 2026-11-14: ...", "## Day 3", "- **2026-11-14** ..."
 DATED_RE = re.compile(r"^[ \t]*(?:#{2,6}[ \t]+|[-*][ \t]+)(?:\*\*)?[ \t]*(?:\d{4}-\d{2}-\d{2}|day[ \t]+\d+)\b",
@@ -133,29 +139,77 @@ def claude_md_lines(root: str | Path) -> tuple[str, int] | None:
     return None
 
 
+def current_state(text: str) -> str:
+    """The ``## Current state`` section of a CLAUDE.md text, heading included, up to the next level-2 heading ('' when
+    there is none)."""
+    m = re.search(r"^## Current state[^\n]*\n", text or "", re.MULTILINE)
+    if not m:
+        return ""
+    end = re.search(r"^## ", text[m.end():], re.MULTILINE)
+    return text[m.start(): m.end() + end.start()] if end else text[m.start():]
+
+
+def claude_md_size(root: str | Path) -> dict | None:
+    """``{name, lines, bytes, state_bytes}`` of the workspace CLAUDE.md Claude Code loads at launch; None when there
+    is none (or it cannot be read)."""
+    for name in CLAUDE_MD:
+        p = Path(root) / name
+        try:
+            if p.is_file():
+                data = p.read_bytes()
+                text = data.decode("utf-8", "replace")
+                return {"name": name, "lines": data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0),
+                        "bytes": len(data), "state_bytes": len(current_state(text).encode("utf-8"))}
+        except OSError:
+            return None
+    return None
+
+
 def dated_entries(text: str) -> int:
     """How many dated journal entries (headings or bullets that start with a date or "Day N") the text has."""
     return len(DATED_RE.findall(text or ""))
 
 
-def claude_md_advice(name: str, n: int) -> str:
-    return (f"{name} is {n} lines, and Claude Code loads all of it into every session (again after /compact) and into "
+def _kb(n: int) -> str:
+    return f"{n / 1000:.1f} KB"
+
+
+def claude_md_advice(name: str, n: int, nbytes: int | None = None) -> str:
+    size = f"{n} lines" + (f" ({_kb(nbytes)})" if nbytes else "")
+    return (f"{name} is {size}, and Claude Code loads all of it into every session (again after /compact) and into "
             f"most subagents. Move the dated notes to {JOURNAL} (nothing loads it until it is opened: point to it as "
             f"a plain path, never an @import, which would load it at launch) and rewrite `## Current state` in place "
             f"to the plan, the closed directions and the standing gotchas (under ~20 lines). Results already live in "
             f"the ledger, the backlog `--result` and the studies' READMEs")
 
 
+def state_advice(name: str, state_bytes: int) -> str:
+    return (f"`{STATE_HEADING}` in {name} is {_kb(state_bytes)} (keep it under {_kb(STATE_MAX_BYTES)}, about 20 short "
+            f"lines), and Claude Code loads it into every session and most subagents. Rewrite it in place to what the "
+            f"tools can't tell: the plan, the user's standing decisions, closed directions and gotchas, one short line "
+            f"each. Drop what finished (runs, recipes of done work), move the narrative to {JOURNAL} and the results "
+            f"to `kgkit ledger decide` / `kgkit backlog set --result`")
+
+
+def claude_md_problem(size: dict | None) -> str:
+    """The advice for a workspace CLAUDE.md that grew too long (whole file first, else its Current state); ''."""
+    if not size:
+        return ""
+    if size["lines"] > CLAUDE_MD_MAX_LINES or size["bytes"] > CLAUDE_MD_MAX_BYTES:
+        return claude_md_advice(size["name"], size["lines"], size["bytes"])
+    if size["state_bytes"] > STATE_MAX_BYTES:
+        return state_advice(size["name"], size["state_bytes"])
+    return ""
+
+
 def claude_md_line(root: str | Path) -> str:
     """One line of the session brief and `kgkit status` when the workspace CLAUDE.md has grown past
-    CLAUDE_MD_MAX_LINES; '' otherwise."""
+    CLAUDE_MD_MAX_LINES or CLAUDE_MD_MAX_BYTES, or its Current state past STATE_MAX_BYTES; '' otherwise."""
     try:
-        found = claude_md_lines(root)
+        problem = claude_md_problem(claude_md_size(root))
     except Exception:
         return ""
-    if not found or found[1] <= CLAUDE_MD_MAX_LINES:
-        return ""
-    return claude_md_advice(*found) + "."
+    return problem + "." if problem else ""
 
 
 def brief_line(root: str | Path) -> str:

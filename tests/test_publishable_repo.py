@@ -470,6 +470,29 @@ def test_claude_md_line_warns_only_past_the_limit(repo):
     assert LY.claude_md_line(repo).startswith(".claude/CLAUDE.md is 200 lines")
 
 
+def test_claude_md_of_few_long_lines_is_measured_in_bytes(repo):
+    """A file of few, very long lines passed the line limit (137 lines, 14 KB in a real workspace)."""
+    (repo / "CLAUDE.md").write_bytes(("# rules\n" + "".join(f"- {'word ' * 30}\n" for _ in range(80))).encode())
+    size = LY.claude_md_size(repo)
+    assert size["lines"] == 81 and size["bytes"] > LY.CLAUDE_MD_MAX_BYTES and size["state_bytes"] == 0
+    assert LY.claude_md_line(repo).startswith("CLAUDE.md is 81 lines (12.2 KB)")
+
+
+def test_current_state_has_its_own_byte_limit(repo):
+    head = "# rules\n- frozen folds\n\n"
+    state = "## Current state\n\n" + "".join(f"- Running (12-{i:02d}): run {i} on acc{i % 9}, see work/c{i}\n"
+                                              for i in range(70))
+    (repo / "CLAUDE.md").write_text(head + state + "\n## Commands\n- /kg-status\n")
+    assert LY.current_state((repo / "CLAUDE.md").read_text()) == state + "\n"
+    size = LY.claude_md_size(repo)
+    assert size["bytes"] < LY.CLAUDE_MD_MAX_BYTES and size["lines"] < LY.CLAUDE_MD_MAX_LINES
+    assert size["state_bytes"] > LY.STATE_MAX_BYTES
+    line = LY.claude_md_line(repo)
+    assert line.startswith("`## Current state` in CLAUDE.md is ") and "reports/journal.md" in line
+    assert LY.current_state("no such section") == "" and LY.current_state("## Current state\n- a\n") == (
+        "## Current state\n- a\n")
+
+
 def test_status_and_session_brief_show_a_grown_claude_md(plugin_root, repo, capsys):
     _claude_md(repo, 224)
     cli.main(["status", "--offline"])
@@ -578,3 +601,6 @@ def test_post_write_notes_a_journal_in_claude_md_once(plugin_root, repo):
     assert edit("", tool="Write", sid="s3") is None
     sub = _claude_md(repo, 300, "src/CLAUDE.md")  # a subfolder's CLAUDE.md loads only on demand
     assert edit("### 2026-11-14 x\n", tool="Edit", sid="s4", file=sub) is None
+    path.write_text("# rules\n## Current state\n" + "- Running: run 12 on acc3, recipe in work/c12/after.sh\n" * 60)
+    out = edit("", tool="Write", sid="s5")  # a short file whose Current state outgrew its own limit
+    assert out and "`## Current state` in CLAUDE.md is" in out["additionalContext"]
