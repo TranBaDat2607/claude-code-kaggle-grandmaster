@@ -235,6 +235,14 @@ def brief(root: Path) -> str:
         found = ""
     if found:
         lines.append(found)
+    try:
+        from kgkit import pins as PN  # pins past their date or whose idea is over
+
+        pin_line = PN.brief_line(root)
+    except Exception:  # noqa: BLE001 - the brief never fails on it
+        pin_line = ""
+    if pin_line:
+        lines.append(pin_line)
     lines.append(C.S.submissions_line(root, st) + ".")
     gq = C.G.quota_line(root)
     if gq:

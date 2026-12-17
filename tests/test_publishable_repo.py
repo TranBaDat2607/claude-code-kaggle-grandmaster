@@ -17,6 +17,7 @@ from kgkit import cli
 from kgkit import dag as D
 from kgkit import journey as J
 from kgkit import layout as LY
+from kgkit import pins as PN
 from kgkit import snapshot as SN
 from kgkit import state as S
 from kgkit.experiment import Ledger
@@ -508,8 +509,11 @@ def test_template_keeps_a_short_current_state_and_no_journal(tmp_path, capsys):
     text = (tmp_path / "CLAUDE.md").read_text(encoding="utf-8")
     assert "## Current plan" not in text and "running log" not in text
     state = text.split("## Current state", 1)[1]
-    # Claude Code strips block-level HTML comments before CLAUDE.md reaches the model: the rule must be plain text
-    assert "<!--" not in state and "Rewrite this section in place; never append to it" in state
+    # Claude Code strips block-level HTML comments before CLAUDE.md reaches the model: the rule must be plain text,
+    # and only the pins block's two markers are comments
+    plain = re.sub(r"<!--.*?-->", "", state, flags=re.DOTALL)
+    assert "Kept by `kgkit pin`, never written here by hand" in plain and state.count("<!--") == 2
+    assert PN.rendered(text, PN.block(tmp_path)) == text  # the template already holds the block kgkit renders
     assert "`reports/journal.md`" in state and "@reports" not in text  # an @import would load the journal at launch
     assert LY.dated_entries(text) == 0
     assert len(text.splitlines()) <= LY.CLAUDE_MD_MAX_LINES - 40  # room for Current state and the repo's own lines

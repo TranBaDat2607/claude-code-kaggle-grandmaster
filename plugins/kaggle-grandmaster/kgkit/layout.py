@@ -33,9 +33,10 @@ CLAUDE_MD_MAX_LINES = 150
 # Lines alone miss a file of few, very long lines (a workspace had 137 lines and 14 KB, half of it Current state).
 # The template is ~3.8 KB; this leaves room for a short Current state and the repo's own rules.
 CLAUDE_MD_MAX_BYTES = 10_000
-# `## Current state`, its heading and the template's paragraph of rules included: ~20 lines of ~100 characters.
+# `## Current state`, its heading and the template's paragraph of rules included: 15 pins (kgkit.pins) of up to
+# 120 characters and a few lines of rules. HTML comments are not counted: Claude Code strips them.
 STATE_HEADING = "## Current state"
-STATE_MAX_BYTES = 2_500
+STATE_MAX_BYTES = 3_000
 JOURNAL = "reports/journal.md"
 # A dated journal entry: "### 2026-11-14 stack v3", "- 2026-11-14: ...", "## Day 3", "- **2026-11-14** ..."
 DATED_RE = re.compile(r"^[ \t]*(?:#{2,6}[ \t]+|[-*][ \t]+)(?:\*\*)?[ \t]*(?:\d{4}-\d{2}-\d{2}|day[ \t]+\d+)\b",
@@ -158,8 +159,9 @@ def claude_md_size(root: str | Path) -> dict | None:
             if p.is_file():
                 data = p.read_bytes()
                 text = data.decode("utf-8", "replace")
+                state = re.sub(r"<!--.*?-->", "", current_state(text), flags=re.DOTALL)
                 return {"name": name, "lines": data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0),
-                        "bytes": len(data), "state_bytes": len(current_state(text).encode("utf-8"))}
+                        "bytes": len(data), "state_bytes": len(state.encode("utf-8"))}
         except OSError:
             return None
     return None
@@ -184,11 +186,11 @@ def claude_md_advice(name: str, n: int, nbytes: int | None = None) -> str:
 
 
 def state_advice(name: str, state_bytes: int) -> str:
-    return (f"`{STATE_HEADING}` in {name} is {_kb(state_bytes)} (keep it under {_kb(STATE_MAX_BYTES)}, about 20 short "
-            f"lines), and Claude Code loads it into every session and most subagents. Rewrite it in place to what the "
-            f"tools can't tell: the plan, the user's standing decisions, closed directions and gotchas, one short line "
-            f"each. Drop what finished (runs, recipes of done work), move the narrative to {JOURNAL} and the results "
-            f"to `kgkit ledger decide` / `kgkit backlog set --result`")
+    return (f"`{STATE_HEADING}` in {name} is {_kb(state_bytes)} (keep it under {_kb(STATE_MAX_BYTES)}), and Claude "
+            f"Code loads it into every session and most subagents. Keep in it only pins, what the tools can't tell, "
+            f"one line each: `kgkit pin import` proposes them from the hand-written lines, `kgkit pin add` keeps the "
+            f"ones that still hold, then delete the hand-written lines. Drop what finished (runs, recipes of done "
+            f"work); the narrative goes in {JOURNAL}, results in `kgkit ledger decide` / `kgkit backlog set --result`")
 
 
 def claude_md_problem(size: dict | None) -> str:

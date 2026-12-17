@@ -4,6 +4,12 @@
 from __future__ import annotations
 
 
+def cmd_pin(a):
+    from .pins import cli_pin
+
+    cli_pin(a)
+
+
 def cmd_search(a):
     from .search import cli_search
 

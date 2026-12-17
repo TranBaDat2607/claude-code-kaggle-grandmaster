@@ -12,6 +12,7 @@ allowed-tools:
   - 'Bash(kgkit score *)'
   - 'Bash(kgkit ledger *)'
   - 'Bash(kgkit status *)'
+  - 'Bash(kgkit pin *)'
 ---
 
 # /kg-debug
@@ -30,5 +31,5 @@ Follow the `cv-lb-debugging` skill:
 4. If shift is suspected: `kgkit adv` and drop/transform tests.
 5. Conclude with the root cause (or ranked hypotheses with the experiment that would distinguish
    them), the fix, and how it changes trust in CV vs LB going forward. Record it in `reports/journal.md`
-   (or a `studies/<name>/README.md` when a script decided it), and one line in CLAUDE.md `## Current state`
+   (or a `studies/<name>/README.md` when a script decided it), and a pin (`kgkit pin add "<line>" --kind gotcha`)
    when it changes how CV or the LB is trusted from now on.

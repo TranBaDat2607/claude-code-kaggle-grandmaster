@@ -11,6 +11,7 @@ allowed-tools:
   - 'Bash(kgkit ledger *)'
   - 'Bash(kgkit discussions *)'
   - 'Bash(kgkit status *)'
+  - 'Bash(kgkit pin *)'
   - 'Bash(kaggle competitions leaderboard *)'
   - 'PowerShell(kaggle competitions leaderboard *)'
   - 'Bash(kaggle competitions submissions *)'
@@ -71,7 +72,7 @@ workspace docs: the endgame often left them wrong.
 7. Fix what the endgame left stale:
    - Append the outcome from step 2 to `reports/final-selection.md`: what was selected or auto-selected, and
      their private scores.
-   - Rewrite `## Current state` in the workspace `CLAUDE.md`: the competition is over, the result, and a pointer
+   - The pins (`kgkit pin list`): remove the plans, and pin that the competition is over, the result, and a pointer
      to the post-mortem.
    - Correct any claim that `kgkit final` contradicts.
 8. Showing the work is the next step, and it is the user's to start: the repo made public with two ways in,

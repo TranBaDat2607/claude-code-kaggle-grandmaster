@@ -36,8 +36,8 @@ description: "Diagnoses gaps between cross-validation and the Kaggle leaderboard
 6. **CV-LB correlation across subs**: `kgkit status`. Low correlation with several diverse
    submissions → the validation doesn't mirror the test; rebuild it (time split? grouping?
    test-like holdout via adversarial p(test)).
-7. Record the conclusion in the ledger notes, and one line in CLAUDE.md `## Current state` (rewritten, not
-   appended) on how far CV and the public LB can be trusted now — this knowledge drives final picks.
+7. Record the conclusion in the ledger notes, and pin one line on how far CV and the public LB can be trusted now
+   (`kgkit pin add "<line>" --kind gotcha`, replacing an older pin on it) — this knowledge drives final picks.
 
 ## Snippet (public LB noise, outside the CLI)
 

@@ -12,6 +12,7 @@ allowed-tools:
   - 'Bash(kgkit scan *)'
   - 'Bash(kgkit findings *)'
   - 'Bash(kgkit datasets *)'
+  - 'Bash(kgkit pin *)'
 ---
 
 # /kg-eda
@@ -46,6 +47,6 @@ Arguments: `$ARGUMENTS` (defaults: `data/train.*` and `data/test.*`; target, id 
    the concrete action for each. What a pass settled is in `kgkit findings list`; record what you settle yourself
    the same way (`kgkit findings add "<question>" --lens scan --implication validation`, `kgkit findings set <n>
    --kind finding --status confirmed --evidence "<numbers>"`).
-4. The findings stay in `reports/eda.md` and `reports/findings.md`. In the workspace CLAUDE.md, add only what every
-   session must keep in mind (a leak, a shift, a trap in the data) to `## Current state`, one line each with a
-   pointer to the report: CLAUDE.md loads into every session, so it holds the conclusions, not the analysis.
+4. The findings stay in `reports/eda.md` and `reports/findings.md`. Pin only what every
+   session must keep in mind (a leak, a shift, a trap in the data: `kgkit pin add "<line>" --kind gotcha`), one line
+   each with a pointer to the report: pins load into every session, so they hold the conclusions, not the analysis.

@@ -622,7 +622,7 @@
   ]
  },
  "kgkit": {
-  "subcommands": ["adopt", "adv", "audit", "audit-repo", "backlog", "bench", "blend", "challenge", "config", "curves", "datasets", "discussions", "eda", "exp", "features", "final", "findings", "folds", "gpu", "grind", "init", "kernels", "ledger", "metrics", "pages", "permissions", "python", "recheck", "repo-guard", "scan", "score", "screen", "search", "speedcheck", "standing", "status", "sweep", "update-check", "validate", "vault", "vendor", "whoami"],
+  "subcommands": ["adopt", "adv", "audit", "audit-repo", "backlog", "bench", "blend", "challenge", "config", "curves", "datasets", "discussions", "eda", "exp", "features", "final", "findings", "folds", "gpu", "grind", "init", "kernels", "ledger", "metrics", "pages", "permissions", "pin", "python", "recheck", "repo-guard", "scan", "score", "screen", "search", "speedcheck", "standing", "status", "sweep", "update-check", "validate", "vault", "vendor", "whoami"],
   "subcommand_dest": "cmd",
   "subcommand_required": true,
   "options": []
@@ -870,6 +870,41 @@
   "fn": "cmd_permissions",
   "options": [
    {"const": true, "dest": "write", "flags": ["--write"], "kind": "StoreTrueAction", "nargs": 0}
+  ]
+ },
+ "pin": {
+  "subcommands": ["add", "import", "list", "render", "rm"],
+  "fn": "cmd_pin",
+  "subcommand_dest": "action",
+  "subcommand_required": true,
+  "options": []
+ },
+ "pin add": {
+  "subcommands": [],
+  "options": [
+   {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs", "nargs": "+"},
+   {"choices": ["policy", "gotcha", "plan"], "dest": "kind", "flags": ["--kind"], "kind": "StoreAction"},
+   {"dest": "expires", "flags": ["--expires"], "kind": "StoreAction"},
+   {"dest": "idea", "flags": ["--idea"], "kind": "StoreAction", "type": "int"},
+   {"dest": "by", "flags": ["--by"], "kind": "StoreAction"}
+  ]
+ },
+ "pin import": {
+  "subcommands": [],
+  "options": []
+ },
+ "pin list": {
+  "subcommands": [],
+  "options": []
+ },
+ "pin render": {
+  "subcommands": [],
+  "options": []
+ },
+ "pin rm": {
+  "subcommands": [],
+  "options": [
+   {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs", "nargs": "+"}
   ]
  },
  "python": {

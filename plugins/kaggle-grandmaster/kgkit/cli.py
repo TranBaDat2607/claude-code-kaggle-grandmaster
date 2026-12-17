@@ -27,6 +27,7 @@ Commands
   backlog     add | list | set | render | fidelity  — the ranked idea backlog (human vs GPU hours)
   findings    add | set | list | show | render  — what data-detective asked of the data and found
   search      one capped search over experiments, ideas, findings, phases, pins and notes ("did we try X?")
+  pin         add | rm | list | render | import  — the few lines every session must keep in mind, in CLAUDE.md
   challenge   tier | dossier | evidence | status | calibration | record  — data-detective's challenge of a costly
               or bold idea before it runs (GO / PROBE / DROP)
   features    search  — generate and screen thousands of candidate features on the frozen folds
@@ -63,7 +64,7 @@ from .cli_experiments import (
 from .cli_finals import cmd_final, cmd_standing
 from .cli_kaggle import cmd_datasets, cmd_discussions, cmd_gpu, cmd_kernels, cmd_pages
 from .cli_ledger import cmd_ledger
-from .cli_tracking import cmd_search
+from .cli_tracking import cmd_pin, cmd_search
 from .cli_workspace import (
     cmd_adopt, cmd_audit_repo, cmd_config, cmd_init, cmd_permissions, cmd_repo_guard, cmd_status,
     cmd_update_check, cmd_vendor, cmd_whoami,
@@ -240,6 +241,27 @@ _FINDINGS_OPTIONS = [
     ("--full", dict(action="store_true", help="each item in full (evidence, script), not on one short line")),
     ("--out", dict(help="output path (default reports/findings.md)")),
 ]
+
+
+_PIN_OPTIONS = [
+    ("--kind", dict(choices=["policy", "gotcha", "plan"], help="policy: the user's standing decision; gotcha: a lasting "
+                                                               "trap or fact; plan: what is being done now (default "
+                                                               "gotcha)")),
+    ("--expires", dict(help="YYYY-MM-DD: flagged as stale after it")),
+    ("--idea", dict(type=int, help="the backlog idea it belongs to: flagged once that idea is done or dropped")),
+    ("--by", dict(help="who decided it (user, for a policy in the user's words)")),
+]
+
+
+_PIN_ACTIONS = {
+    "add": ("pin one line (at most 120 characters; 15 pins at most) and render CLAUDE.md",
+            [("text", "+", "the line")], "--kind --expires --idea --by"),
+    "rm": ("unpin and render CLAUDE.md", [("id", "+", "pin id(s)")], ""),
+    "list": ("the pins in force, stale ones marked", [], ""),
+    "render": ("write the pins into CLAUDE.md's Current state (between its kg:pins markers)", [], ""),
+    "import": ("print `pin add` commands proposed from the hand-written lines of Current state (changes nothing)",
+               [], ""),
+}
 
 
 _FINDINGS_FIELDS = "--kind --status --lens --answer --evidence --script --implication --idea --by"
@@ -442,6 +464,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--time-col", help="pick, timeseries: the time column of the labels file, for the time blocks")
     s.set_defaults(fn=cmd_final)
+
+    s = sub.add_parser("pin", help="the few lines every session must keep in mind (policy, gotcha, plan), rendered "
+                                   "into CLAUDE.md's Current state",
+                       epilog="`kgkit pin <action> --help` shows one action's arguments and options")
+    _action_parsers(s, _PIN_ACTIONS, _PIN_OPTIONS)
+    s.set_defaults(fn=cmd_pin)
 
     s = sub.add_parser("search", help="experiments, ideas, findings, phases, pins and notes that match, best first, "
                                       "one line each (capped)")

@@ -47,6 +47,6 @@ report, with its task id and output file.
 4. Run importance analysis (permutation on OOF or null-importance) and try removing the weakest
    features/families; check adversarial drift of new features.
 5. Update the base feature set; record the decision with `kgkit ledger decide` (its "why") and the
-   backlog `--result`. Touch CLAUDE.md `## Current state` only if a direction is now closed (one line).
+   backlog `--result`. Pin a line (`kgkit pin add "<line>" --kind gotcha`) only if a direction is now closed.
 
 Return: table of families tried with Δ CV and decision, the new best experiment id, and next ideas.
