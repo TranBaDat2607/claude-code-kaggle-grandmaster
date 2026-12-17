@@ -10,7 +10,9 @@ closest records already there, so nothing is proposed or asked twice without any
     kgkit search pseudo labels --closed           # only what was closed: discarded runs, done/dropped ideas, refuted
 
 A document is one record: an experiment (``exp 0140``), a backlog idea (``idea #118``), a finding (``finding #34``),
-a phase card, a pin, a note. Its words are ranked with BM25, the headline's twice. Nothing here writes a record.
+a phase card, a pin, a note. Its words are ranked with BM25, the headline's twice. Nothing here writes a record;
+the answer comes from an index in .kaggle-gm/cache/ (``kgkit.index``, rebuilt when a record changed) when SQLite has
+FTS5, else from reading every record.
 
 Standard library only: the hooks import modules that use it.
 """
@@ -172,8 +174,19 @@ def rank(docs: list[dict], query: str, k1: float = 1.2, b: float = 0.75) -> list
     return out
 
 
-def search(root, query: str, kinds=None, closed: bool = False, n: int | None = None) -> list[dict]:
-    """The documents that match ``query``, best first (only closed ones with ``closed``)."""
+def search(root, query: str, kinds=None, closed: bool = False, n: int | None = None,
+           index: bool = True) -> list[dict]:
+    """The documents that match ``query``, best first (only closed ones with ``closed``): from the SQLite index
+    (``kgkit.index``) when it can answer, else by reading every record."""
+    if index:
+        try:
+            from . import index as IX
+
+            hits = IX.query(root, query, kinds=kinds, closed=closed, n=n)
+        except ImportError:  # pragma: no cover
+            hits = None
+        if hits is not None:
+            return hits
     docs = [d for d in documents(root, kinds) if d.get("closed") or not closed]
     hits = [d for _, _, d in rank(docs, query)]
     return hits[:n] if n else hits
