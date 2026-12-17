@@ -169,7 +169,8 @@ class Backlog:
                                                                                 [b for _, b in pairs])}
 
     def table(self, include_closed: bool = False, n: int = 30) -> str:
-        items = self.ranked(STATUSES if include_closed else ("todo", "running"))[:n]
+        every = self.ranked(STATUSES if include_closed else ("todo", "running"))
+        items = every[:n]
         if not items:
             return "(backlog is empty: run /kg-ideas, or `kgkit backlog add`)"
         lines = ["| # | score | idea | gain | prob | human h | GPU h | status | source | result |",
@@ -181,6 +182,9 @@ class Backlog:
                          f"{i['cost']:g} | {gpu} | {i['status']}{', ' + i['challenge'] if i.get('challenge') else ''} | "
                          f"{i.get('source') or ''} | "
                          f"{(i.get('result') or '').replace('|', '/')[:40]} |")
+        if len(every) > n:  # never cut in silence (kgkit.textcap)
+            lines.append(f"... {len(every) - n} more: `kgkit backlog list{' --all' if include_closed else ''} "
+                         f"-n {len(every)}`.")
         if any(i.get("gpu_hours") for i in items):
             b = self.gpu_budget()
             lines.append(f"\nscore = gain x prob / (human h + {GPU_WEIGHT:g} x GPU h within the quota + GPU h beyond "
