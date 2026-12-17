@@ -14,6 +14,8 @@ allowed-tools:
   - 'Bash(kgkit status *)'
   - 'Bash(kgkit whoami *)'
   - 'Bash(kgkit pin *)'
+  - 'Bash(kgkit journal *)'
+  - 'Bash(kgkit note *)'
   - 'Bash(kaggle competitions list *)'
   - 'PowerShell(kaggle competitions list *)'
   - 'Bash(kaggle competitions submissions *)'
@@ -89,7 +91,7 @@ does around the existing work: submission logging and the daily budget, the sess
 6. **Rules.** If the repo has a `CLAUDE.md`, leave it alone except, with the user's agreement, a short
    kaggle-grandmaster section (log every run, compare against the accepted baseline, validate before
    submitting, the `/kg-*` commands, and a `## Current state` kept by `kgkit pin` (its markers), never a dated log:
-   the history goes in `reports/journal.md`). If it has none, offer to create one from
+   the history is `kgkit journal`, built from the records and `kgkit note`). If it has none, offer to create one from
    `${CLAUDE_PLUGIN_ROOT}/templates/CLAUDE.competition.md`, adapted to the repo's real paths.
 7. **Commit** `.kaggle-gm/` (it is the experiment memory) once the user agrees.
 

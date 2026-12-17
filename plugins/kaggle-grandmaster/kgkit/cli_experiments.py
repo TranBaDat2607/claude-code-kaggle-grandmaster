@@ -505,6 +505,11 @@ def cmd_backlog(a):
                    cost=a.cost, gpu_hours=a.gpu_hours, evidence=a.evidence, source=a.source,
                    first_experiment=a.first_experiment, screen_gain=a.screen_gain, full_gain=a.full_gain)
         print(f"#{i['id']} {i['idea']} -> {i['status']}" + (f": {i['result']}" if i.get("result") else ""))
+        from .textcap import long_note
+
+        warn = long_note(a.result, "result")
+        if warn:
+            print(warn)
         if a.status == "running":
             from . import challenge as CH
 
@@ -699,6 +704,10 @@ def _exp_finish(led, a) -> None:
 
     decision = a.args[1].lower() if len(a.args) > 1 else None
     why = " ".join(a.args[2:]).strip()
+    from .textcap import long_note
+
+    if decision is not None and long_note(why, "decision note"):
+        print(long_note(why, "decision note"))
     if decision is not None and decision not in DECISIONS:
         raise SystemExit(f"the decision is keep|discard|inconclusive|baseline, not {a.args[1]!r} (the note goes "
                          "after it)")

@@ -2,8 +2,8 @@
 of Claude; when a new script is a copy of one beside it (``train_v2.py`` next to ``train.py``), say that a variant
 belongs behind a flag of the script it varies (``kgkit.layout``), once per file and session; when the workspace
 ``CLAUDE.md`` gets a dated journal entry or grows past ``kgkit.layout``'s limits (lines, bytes, the bytes of its
-``## Current state``), say that the narrative goes in ``reports/journal.md`` and ``## Current state`` is rewritten in
-place, once per session.
+``## Current state``), say that the narrative goes in ``kgkit note`` lines and Current state holds pins, once per
+session.
 
 A skill loads when the model decides to load it; this hook makes the compute-efficiency guidance arrive whenever a
 training or inference script is written, by the main session or by a subagent (which may have no Skill tool, so
@@ -165,10 +165,10 @@ def claude_md_note(payload: dict, root: Path, path: Path) -> str:
         return problem + "."
     if added and C.once(payload, f"claude-md-dated:{rel}", "layout"):
         return (f"That edit adds a dated entry to {rel}, which Claude Code loads into every session and most "
-                f"subagents, so a journal there grows with every experiment. Put the narrative in {LY.JOURNAL} "
-                "instead (a plain path, not an @import); keep in `## Current state` only what changed (the plan, a "
-                "closed direction, a standing gotcha), rewritten in place. Results belong in `kgkit ledger decide` / "
-                "`kgkit backlog set --result`.")
+                f"subagents, so a journal there grows with every experiment. Put what no record holds in "
+                "`kgkit note \"<line>\"` instead (`kgkit journal` builds the day by day from the notes and the "
+                "records), and the plan, a closed direction or a standing gotcha in a pin (`kgkit pin add`). Results "
+                "belong in `kgkit ledger decide` / `kgkit backlog set --result`.")
     return ""
 
 

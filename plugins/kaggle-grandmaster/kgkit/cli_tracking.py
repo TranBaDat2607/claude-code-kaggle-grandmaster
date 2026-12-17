@@ -10,6 +10,18 @@ def cmd_context(a):
     cli_context(a)
 
 
+def cmd_note(a):
+    from .notes import cli_note
+
+    cli_note(a)
+
+
+def cmd_journal(a):
+    from .notes import cli_journal
+
+    cli_journal(a)
+
+
 def cmd_pin(a):
     from .pins import cli_pin
 

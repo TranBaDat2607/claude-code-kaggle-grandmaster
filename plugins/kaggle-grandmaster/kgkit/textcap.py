@@ -44,6 +44,20 @@ def sentence(text, n: int = HEADLINE_CHARS) -> str:
     return cut(s[: m.end()] if m else s, n)
 
 
+NOTE_CHARS = 200  # a decision's "why" or an idea's result: a sentence or two with its numbers
+
+
+def long_note(text, what: str, limit: int = NOTE_CHARS) -> str:
+    """A note to print when ``text`` (a decision's why, an idea's result) is past ``limit`` characters ('' when not):
+    it is still recorded, but it is what lists and searches show, and the detail belongs elsewhere."""
+    n = len(" ".join(str(text or "").split()))
+    if n <= limit:
+        return ""
+    return (f"note: this {what} is {n} characters; keep it under {limit} (the result and its numbers, in a sentence "
+            "or two: lists, search and the journal show its first sentence). Put the detail in a study README "
+            "(studies/<name>/README.md) and cite it.")
+
+
 def size(lines) -> int:
     """Bytes the lines take when printed one per line."""
     return sum(len(str(x).encode("utf-8")) + 1 for x in lines)

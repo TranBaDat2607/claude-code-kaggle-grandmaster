@@ -10,7 +10,7 @@ at the moment they happen:
 
 The workspace ``CLAUDE.md`` is checked too, for a different reason: Claude Code loads it into every session, again
 after ``/compact``, and into most subagents, so a dated journal kept there costs context every time and buries the
-rules. Its ``## Current state`` is rewritten in place; the narrative goes in ``reports/journal.md``, which nothing
+rules. Its ``## Current state`` holds pins (``kgkit.pins``); the narrative goes in ``kgkit note`` lines, which nothing
 loads until it is opened (``claude_md_line``, and the PostToolUse note in ``hooks/post_write.py``).
 
 Nothing here blocks. Standard library only (hooks import it); every check returns quietly when git fails.
@@ -37,7 +37,7 @@ CLAUDE_MD_MAX_BYTES = 10_000
 # 120 characters and a few lines of rules. HTML comments are not counted: Claude Code strips them.
 STATE_HEADING = "## Current state"
 STATE_MAX_BYTES = 3_000
-JOURNAL = "reports/journal.md"
+JOURNAL = "`kgkit note` lines"
 # A dated journal entry: "### 2026-11-14 stack v3", "- 2026-11-14: ...", "## Day 3", "- **2026-11-14** ..."
 DATED_RE = re.compile(r"^[ \t]*(?:#{2,6}[ \t]+|[-*][ \t]+)(?:\*\*)?[ \t]*(?:\d{4}-\d{2}-\d{2}|day[ \t]+\d+)\b",
                       re.IGNORECASE | re.MULTILINE)
@@ -179,10 +179,10 @@ def _kb(n: int) -> str:
 def claude_md_advice(name: str, n: int, nbytes: int | None = None) -> str:
     size = f"{n} lines" + (f" ({_kb(nbytes)})" if nbytes else "")
     return (f"{name} is {size}, and Claude Code loads all of it into every session (again after /compact) and into "
-            f"most subagents. Move the dated notes to {JOURNAL} (nothing loads it until it is opened: point to it as "
-            f"a plain path, never an @import, which would load it at launch) and rewrite `## Current state` in place "
-            f"to the plan, the closed directions and the standing gotchas (under ~20 lines). Results already live in "
-            f"the ledger, the backlog `--result` and the studies' READMEs")
+            f"most subagents. Move the dated notes to {JOURNAL} (`kgkit journal` builds the day by day from them and "
+            f"the records; never an @import of a journal file, which would load it at launch) and keep in "
+            f"`## Current state` only pins (`kgkit pin import` proposes them from the hand-written lines). Results "
+            f"already live in the ledger, the backlog `--result` and the studies' READMEs")
 
 
 def state_advice(name: str, state_bytes: int) -> str:

@@ -27,6 +27,7 @@ allowed-tools:
   - 'Bash(kgkit sweep fidelity *)'
   - 'Bash(kgkit sweep status *)'
   - 'Bash(kgkit pin *)'
+  - 'Bash(kgkit note *)'
   - 'Bash(kgkit context *)'
 disable-model-invocation: true
 ---
@@ -117,8 +118,8 @@ hours or an ungranted submit asks the user. Then the loop runs without waiting o
 6. **Update**: the runner's `kgkit exp finish <id> keep|discard|inconclusive "<gain, folds k/K>" --backlog <n>`
    recorded the decision and closed the idea with its result (the learning goes there and in the decision's
    "why"; inconclusive keeps the idea running for a second seed), then commit. `kgkit pin add|rm` only for a changed plan or gotcha, never per run
-   (pins load in every session). At the end of the loop: `kgkit backlog render`, and a dated
-   entry in `reports/journal.md` for what the loop tried and learned.
+   (pins load in every session). At the end of the loop: `kgkit backlog render`, and a
+   `kgkit note "<line>"` for what no record holds.
    While a long run is in flight (a Kaggle GPU run, a local fold of more than ~30 min), and at a new phase or on a
    PLATEAU, run the `data-detective` agent's investigation in parallel with it: it needs the data and a CPU, not the
    GPU, and its findings refill the backlog (step 2).

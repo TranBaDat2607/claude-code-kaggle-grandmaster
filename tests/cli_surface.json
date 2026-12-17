@@ -612,6 +612,17 @@
    {"const": true, "dest": "force", "flags": ["--force"], "kind": "StoreTrueAction", "nargs": 0}
   ]
  },
+ "journal": {
+  "subcommands": [],
+  "fn": "cmd_journal",
+  "options": [
+   {"dest": "since", "flags": ["--since"], "kind": "StoreAction"},
+   {"dest": "phase", "flags": ["--phase"], "kind": "StoreAction"},
+   {"const": true, "dest": "all", "flags": ["--all"], "kind": "StoreTrueAction", "nargs": 0},
+   {"const": true, "dest": "render", "flags": ["--render"], "kind": "StoreTrueAction", "nargs": 0},
+   {"dest": "out", "flags": ["--out"], "kind": "StoreAction"}
+  ]
+ },
  "kernels": {
   "subcommands": [],
   "fn": "cmd_kernels",
@@ -632,13 +643,13 @@
   ]
  },
  "kgkit": {
-  "subcommands": ["adopt", "adv", "audit", "audit-repo", "backlog", "bench", "blend", "challenge", "config", "context", "curves", "datasets", "discussions", "eda", "exp", "features", "final", "findings", "folds", "gpu", "grind", "init", "kernels", "ledger", "metrics", "pages", "permissions", "pin", "python", "recheck", "repo-guard", "scan", "score", "screen", "search", "speedcheck", "standing", "status", "sweep", "update-check", "validate", "vault", "vendor", "whoami"],
+  "subcommands": ["adopt", "adv", "audit", "audit-repo", "backlog", "bench", "blend", "challenge", "config", "context", "curves", "datasets", "discussions", "eda", "exp", "features", "final", "findings", "folds", "gpu", "grind", "init", "journal", "kernels", "ledger", "metrics", "note", "pages", "permissions", "pin", "python", "recheck", "repo-guard", "scan", "score", "screen", "search", "speedcheck", "standing", "status", "sweep", "update-check", "validate", "vault", "vendor", "whoami"],
   "subcommand_dest": "cmd",
   "subcommand_required": true,
   "options": []
  },
  "ledger": {
-  "subcommands": ["add", "baseline", "best", "calibration", "card", "change", "compare", "dag", "decide", "import", "journey", "lb", "lineage", "list", "members", "noise", "phase", "predictiveness", "seed-noise", "show", "sync-lb", "tag", "tracks"],
+  "subcommands": ["add", "baseline", "best", "calibration", "card", "change", "compare", "dag", "decide", "headline", "import", "journey", "lb", "lineage", "list", "members", "noise", "phase", "predictiveness", "seed-noise", "show", "sync-lb", "tag", "tracks"],
   "fn": "cmd_ledger",
   "subcommand_dest": "action",
   "subcommand_required": true,
@@ -746,6 +757,13 @@
    {"dest": "accept_bias", "flags": ["--accept-bias"], "kind": "StoreAction"},
    {"dest": "unaudited", "flags": ["--unaudited"], "kind": "StoreAction"},
    {"dest": "track", "flags": ["--track"], "kind": "StoreAction"}
+  ]
+ },
+ "ledger headline": {
+  "subcommands": [],
+  "options": [
+   {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs"},
+   {"default": "==SUPPRESS==", "dest": "_arg1", "flags": ["_arg1"], "kind": "CollectArgs", "nargs": "+"}
   ]
  },
  "ledger import": {
@@ -863,6 +881,14 @@
   "subcommands": [],
   "fn": "cmd_metrics",
   "options": []
+ },
+ "note": {
+  "subcommands": [],
+  "fn": "cmd_note",
+  "options": [
+   {"dest": "text", "flags": ["text"], "kind": "StoreAction", "nargs": "+"},
+   {"dest": "by", "flags": ["--by"], "kind": "StoreAction"}
+  ]
  },
  "pages": {
   "subcommands": [],

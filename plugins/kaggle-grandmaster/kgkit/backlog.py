@@ -168,11 +168,28 @@ class Backlog:
         return {"n": len(pairs), "sign_agreement": sign, "spearman": _spearman([a for a, _ in pairs],
                                                                                 [b for _, b in pairs])}
 
+    def outcome(self, item: dict, recs: dict[str, dict] | None = None) -> str:
+        """What the runs linked to an idea gave, read from the ledger (one fact, one place): its last two runs with
+        their decision and CV change over their parent, e.g. ``0138 keep +0.0063; 0141 inconclusive -0.0005``."""
+        if recs is None:
+            recs = _ledger_by_id(self.root)
+        out = []
+        for e in (item.get("exp_ids") or [])[-2:]:
+            r = recs.get(str(e)) or recs.get(str(e).split("_", 1)[0])
+            if r is None:
+                continue
+            p = recs.get(str(r.get("parent") or ""))
+            delta = (f" {r['cv'] - p['cv']:+.4f}" if p and isinstance(r.get("cv"), (int, float))
+                     and isinstance(p.get("cv"), (int, float)) else "")
+            out.append(f"{str(r['id']).split('_', 1)[0]} {r.get('decision') or 'undecided'}{delta}")
+        return "; ".join(out)
+
     def table(self, include_closed: bool = False, n: int = 30) -> str:
         every = self.ranked(STATUSES if include_closed else ("todo", "running"))
         items = every[:n]
         if not items:
             return "(backlog is empty: run /kg-ideas, or `kgkit backlog add`)"
+        recs = _ledger_by_id(self.root)
         lines = ["| # | score | idea | gain | prob | human h | GPU h | status | source | result |",
                  "|---|---|---|---|---|---|---|---|---|---|"]
         for i in items:
@@ -181,7 +198,7 @@ class Backlog:
             lines.append(f"| {i['id']} | {self.score(i):.2f} | {idea} | {i['gain']:g} | {i['prob']:g} | "
                          f"{i['cost']:g} | {gpu} | {i['status']}{', ' + i['challenge'] if i.get('challenge') else ''} | "
                          f"{i.get('source') or ''} | "
-                         f"{(i.get('result') or '').replace('|', '/')[:40]} |")
+                         f"{(self.outcome(i, recs) or (i.get('result') or '')[:40]).replace('|', '/')} |")
         if len(every) > n:  # never cut in silence (kgkit.textcap)
             lines.append(f"... {len(every) - n} more: `kgkit backlog list{' --all' if include_closed else ''} "
                          f"-n {len(every)}`.")
@@ -212,6 +229,25 @@ class Backlog:
                           f"{fid['sign_agreement']:.0%}, spearman {fid['spearman']:.2f}"]
         out.write_text("\n".join(parts) + "\n", encoding="utf-8")
         return out
+
+
+def _ledger_by_id(root) -> dict[str, dict]:
+    """The ledger's records by id and by short id (0012), read as plain JSON; {} when unreadable."""
+    p = Path(root) / S.STATE_DIR / "ledger.jsonl"
+    out: dict[str, dict] = {}
+    try:
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines() if p.is_file() else []
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict) and r.get("id"):
+            out[str(r["id"])] = r
+            out.setdefault(str(r["id"]).split("_", 1)[0], r)
+    return out
 
 
 def _ranks(xs: list[float]) -> list[float]:

@@ -461,7 +461,7 @@ def test_claude_md_line_warns_only_past_the_limit(repo):
     assert LY.brief_line(repo) == ""
     _claude_md(repo, 224)
     line = LY.claude_md_line(repo)
-    assert line.startswith("CLAUDE.md is 224 lines") and "reports/journal.md" in line and "never an @import" in line
+    assert line.startswith("CLAUDE.md is 224 lines") and "`kgkit note` lines" in line and "never an @import" in line
     assert "## Current state" in line and LY.brief_line(repo) == line  # no layout drift: the CLAUDE.md line alone
     (repo / "src" / "train_v2.py").write_text("")
     first, second = LY.brief_line(repo).split("\n")
@@ -489,7 +489,7 @@ def test_current_state_has_its_own_byte_limit(repo):
     assert size["bytes"] < LY.CLAUDE_MD_MAX_BYTES and size["lines"] < LY.CLAUDE_MD_MAX_LINES
     assert size["state_bytes"] > LY.STATE_MAX_BYTES
     line = LY.claude_md_line(repo)
-    assert line.startswith("`## Current state` in CLAUDE.md is ") and "reports/journal.md" in line
+    assert line.startswith("`## Current state` in CLAUDE.md is ") and "`kgkit note` lines" in line
     assert LY.current_state("no such section") == "" and LY.current_state("## Current state\n- a\n") == (
         "## Current state\n- a\n")
 
@@ -514,7 +514,7 @@ def test_template_keeps_a_short_current_state_and_no_journal(tmp_path, capsys):
     plain = re.sub(r"<!--.*?-->", "", state, flags=re.DOTALL)
     assert "Kept by `kgkit pin`, never written here by hand" in plain and state.count("<!--") == 2
     assert PN.rendered(text, PN.block(tmp_path)) == text  # the template already holds the block kgkit renders
-    assert "`reports/journal.md`" in state and "@reports" not in text  # an @import would load the journal at launch
+    assert "`kgkit journal`" in state and "@reports" not in text  # an @import would load a journal at launch
     assert LY.dated_entries(text) == 0
     assert len(text.splitlines()) <= LY.CLAUDE_MD_MAX_LINES - 40  # room for Current state and the repo's own lines
     # #191: it loads into every turn and most subagents; detail lives in the skills. 7,414 -> ~3,800 characters
@@ -596,7 +596,7 @@ def test_post_write_notes_a_journal_in_claude_md_once(plugin_root, repo):
     assert edit("- line 3\n- Plan: try seeds\n") is None  # an edit of Current state: no note
     out = edit("- line 3\n### 2026-11-14 stack v3\n- CV 0.7389 (+0.0004)\n")
     assert out and "adds a dated entry to CLAUDE.md" in out["additionalContext"]
-    assert "reports/journal.md" in out["additionalContext"]
+    assert "`kgkit note" in out["additionalContext"] and "`kgkit pin add`" in out["additionalContext"]
     assert edit("- line 3\n### 2026-11-15 seeds\n") is None  # once per session
     assert edit("### 2026-11-14 stack v3\n- revised\n", old="### 2026-11-14 stack v3\n", sid="s2") is None  # rewords
     _claude_md(repo, 224)

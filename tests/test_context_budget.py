@@ -28,6 +28,7 @@ BUDGETS = {
     "context": 4_200,  # kgkit.context.BUDGET, every pack
     "context --now": 4_200,
     "context <idea>": 4_200,
+    "journal": 4_200,  # kgkit.textcap.LIST_BYTES and its "more" line
 }
 GROWTH = 64  # bytes a surface may gain at 10x the records: wider counts and ids, nothing per record
 SCALE = {"experiments": 500, "findings": 100, "ideas": 50, "lessons": 10}
@@ -91,6 +92,7 @@ SKILL_COMMANDS = {
     "context": ["context", "--ideas"],
     "context --now": ["context", "--now"],
     "context <idea>": ["context", "7"],
+    "journal": ["journal"],
 }
 
 

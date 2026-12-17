@@ -127,12 +127,29 @@ def cmd_ledger(a):
         for r in done:
             print(f"{r['id']}: {r['decision']}" + (" (member)" if r.get("member") else "")
                   + (f" (vs {r['parent']})" if r.get("parent") else ""))
+        from .textcap import long_note
+
+        warn = long_note(" ".join(a.args[2:]), "decision note")
+        if warn:
+            print(warn)
         _decide_baseline_note(led, done, before)
         _member_note(led, [r for r in done if r.get("member")])
     elif a.action == "phase":
         _ledger_phase(led, a)
     elif a.action == "card":
         _ledger_card(led, a)
+    elif a.action == "headline":
+        from .search import exp_headline
+        from .textcap import HEADLINE_CHARS
+
+        text = " ".join(" ".join(a.args[1:]).split())
+        if len(text) > HEADLINE_CHARS:
+            raise SystemExit(f"a headline is one line of at most {HEADLINE_CHARS} characters (this is {len(text)})")
+        try:
+            r = led.update(led.get(a.args[0])["id"], headline=text or None)
+        except KeyError as e:
+            raise SystemExit(str(e.args[0]) if e.args else str(e))
+        print(f"{r['id']}: {exp_headline(r)}")
     elif a.action == "calibration":
         from . import calibration as CA
 

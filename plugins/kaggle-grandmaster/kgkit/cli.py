@@ -17,7 +17,7 @@ Commands
   score       score a prediction column against a truth column with a registered metric
   metrics     list registered metrics
   ledger      list | best | show | lb | add | change | tag | compare | noise | decide | baseline | lineage | dag |
-              import | phase | card | journey
+              import | phase | card | headline | journey
   final       which submissions Kaggle has selected as finals, and whether auto-selection would pick a fitted file
               (`final pick`: the set of finals with the best expected private score, simulated)
   standing    rank, team count, medal cut-offs and ties on the leaderboard Kaggle shows (private after the end)
@@ -29,6 +29,8 @@ Commands
   search      one capped search over experiments, ideas, findings, phases, pins and notes ("did we try X?")
   pin         add | rm | list | render | import  — the few lines every session must keep in mind, in CLAUDE.md
   context     [<idea>] [--ideas]  — what one task needs from everything tracked, in ~4 KB
+  note        one line of the narrative no record holds (at most 120 characters)
+  journal     the work day by day, generated from what was recorded (--since, --phase, --all, --render)
   challenge   tier | dossier | evidence | status | calibration | record  — data-detective's challenge of a costly
               or bold idea before it runs (GO / PROBE / DROP)
   features    search  — generate and screen thousands of candidate features on the frozen folds
@@ -65,7 +67,7 @@ from .cli_experiments import (
 from .cli_finals import cmd_final, cmd_standing
 from .cli_kaggle import cmd_datasets, cmd_discussions, cmd_gpu, cmd_kernels, cmd_pages
 from .cli_ledger import cmd_ledger
-from .cli_tracking import cmd_context, cmd_pin, cmd_search
+from .cli_tracking import cmd_context, cmd_journal, cmd_note, cmd_pin, cmd_search
 from .cli_workspace import (
     cmd_adopt, cmd_audit_repo, cmd_config, cmd_init, cmd_permissions, cmd_repo_guard, cmd_status,
     cmd_update_check, cmd_vendor, cmd_whoami,
@@ -155,6 +157,8 @@ _LEDGER_ACTIONS = {
                     [], "--save"),
     "phase": ("name the phase new records belong to (no name: list the phases), or put past records in one",
               [("name", "*", "the phase, e.g. stacking public OOFs")], "--records --lesson"),
+    "headline": ("set the one line lists, search and the journal show for a record (at most 120 characters; without "
+                 "one they show the first sentence of its decision note)", [_EXP, ("text", "+", "the headline")], ""),
     "card": ("a phase in a few lines: best, what worked, ideas closed on it, its lesson (no phase: every one, a line "
              "each)", [("phase", "?", "its name or number (P3)")], "--lesson"),
     "journey": ("write journey/experiments.md: every record by phase, its parent, change, scores, decision and a "
@@ -474,6 +478,22 @@ def build_parser() -> argparse.ArgumentParser:
                                                       "top ideas, open questions, recent decisions, pins")
     s.add_argument("--budget", type=int, help="bytes (default 4000)")
     s.set_defaults(fn=cmd_context)
+
+    s = sub.add_parser("note", help="one line of the narrative no record holds (at most 120 characters): it goes "
+                                    "in the journal and search")
+    s.add_argument("text", nargs="+")
+    s.add_argument("--by", help="who said it (user, for the user's words)")
+    s.set_defaults(fn=cmd_note)
+
+    s = sub.add_parser("journal", help="the work day by day, generated from what was recorded: decisions, phases, "
+                                       "submissions, findings, ideas, pins, notes (newest first, ~4 KB)")
+    s.add_argument("--since", help="a date (YYYY-MM-DD) or a number of days (3d)")
+    s.add_argument("--phase", help="one phase's days (its name or P#)")
+    s.add_argument("--all", action="store_true", help="everything, not capped")
+    s.add_argument("--render", action="store_true",
+                   help="write it whole to reports/journal.md, only if that file is missing or kgkit wrote it")
+    s.add_argument("--out", help="with --render: another path")
+    s.set_defaults(fn=cmd_journal)
 
     s = sub.add_parser("pin", help="the few lines every session must keep in mind (policy, gotcha, plan), rendered "
                                    "into CLAUDE.md's Current state",

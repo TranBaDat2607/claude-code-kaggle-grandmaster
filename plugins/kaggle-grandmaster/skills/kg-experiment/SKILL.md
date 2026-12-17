@@ -19,6 +19,7 @@ allowed-tools:
   - 'Bash(kgkit ledger *)'
   - 'Bash(kgkit status *)'
   - 'Bash(kgkit pin *)'
+  - 'Bash(kgkit note *)'
   - 'Bash(kgkit context *)'
 ---
 
@@ -107,7 +108,7 @@ verdict, the bookkeeping is two kgkit calls: mark the idea running, then `kgkit 
    with the reason in the note. A model wanted for its diversity is not judged on its own CV: blend it
    (`kgkit blend`), which compares the new blend, paired, with the best accepted blend. The learning goes in the decision's "why" and the idea's result, not in CLAUDE.md, which
    loads into every session. Pin a line (`kgkit pin add|rm`) only when this decision changes the plan, closes a
-   direction or adds a standing gotcha; a longer narrative goes in `reports/journal.md`. Commit code. A
+   direction or adds a standing gotcha; what no record holds goes in `kgkit note "<line>"`. Commit code. A
    sweep of runs is decided at once: `kgkit ledger decide 12..20 discard "<why>"`.
 8. Suggest the next experiment based on what was learned, the run's training curves included: the verdict's
    `curves:` line, and `kgkit curves <new>` for the digest and the idea it suggests (still rising: a longer

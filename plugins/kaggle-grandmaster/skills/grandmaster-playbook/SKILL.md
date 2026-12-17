@@ -155,8 +155,8 @@ plugin's `templates/` folder.
 4. Use the daily submissions deliberately: to verify CV-LB agreement on *different kinds*
    of changes, not to hill-climb the public LB.
 5. End the day by updating the pins (`kgkit pin add|rm`: the plan, the user's decisions, standing gotchas, at most
-   15 lines rendered into CLAUDE.md, which loads into every session) and putting the day's narrative in
-   `reports/journal.md`, which loads only when opened. Results are already in the ledger and the backlog.
+   15 lines rendered into CLAUDE.md, which loads into every session) and a `kgkit note "<line>"` for what no
+   record holds (`kgkit journal` builds the day by day from them). Results are already in the ledger and the backlog.
 6. Keep the repo readable, since it goes public when the competition ends (`/kg-showcase` writes `solution/`
    and `journey/` from it): a variant is a flag of its script, not a copy; probes and logs go in `work/`
    (ignored), an analysis that decides something in `studies/<name>/`; name the phase when the direction
