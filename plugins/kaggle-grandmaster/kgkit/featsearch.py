@@ -24,7 +24,7 @@ confirm the kept set with the real model.
     save_specs("reports/featsearch.json", res)
     tr_new, te_new = materialize(load_specs("reports/featsearch.json"), train, test, y, folds)
 
-CLI: ``python -m kgkit features search data/train.csv --target y --folds data/folds.csv:fold``.
+CLI: ``kgkit features search data/train.csv --target y --folds data/folds.csv:fold``.
 """
 
 from __future__ import annotations

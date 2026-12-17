@@ -270,6 +270,37 @@ def inputs_download_guard(cmd: str) -> bool:
     return False
 
 
+def _grind(root):
+    """The /kg-grind loop in progress in this workspace, with the grants the user gave it; None without one, or for a
+    grind started before kgkit kept them (#185)."""
+    if root is None:
+        return None
+    try:
+        from kgkit import grind as GR
+
+        g = GR.load(root)
+    except Exception:  # a hook never fails closed
+        return None
+    return g if g and g.get("grants") else None
+
+
+def grind_push_ask(root, kernel: str, cap: float | None, res: str) -> str | None:
+    """Why a push needs the user's yes while a grind is in progress: more hours than the grind was granted are left."""
+    g = _grind(root)
+    if g is None:
+        return None
+    from kgkit import grind as GR
+
+    left = GR.gpu_hours_left(root, g)
+    need = cap if cap is not None else C.G.session_limit(res)
+    if left is None or need <= left + 1e-6:
+        return None
+    granted = float(g["grants"].get("gpu_hours") or 0)
+    return (f"kaggle-grandmaster: the /kg-grind in progress was granted {granted:g}h of remote GPU; its runs have used "
+            f"or reserved all but {left:.2f}h, and {kernel} may take {need:.2f}h. Push anyway? (`kgkit grind start "
+            "--resume --gpu-hours <h>` records a larger grant)")
+
+
 def gpu_push_guard(payload: dict, push: dict) -> bool:
     """Ask before a GPU/TPU kernel push when the cached weekly quota cannot cover it; True when it emitted a
     decision."""
@@ -278,19 +309,23 @@ def gpu_push_guard(payload: dict, push: dict) -> bool:
     res = C.push_resource(push, target[1]) if target is not None else None
     if root is None or res is None:
         return False
+    try:
+        cap = float(push["timeout"]) / 3600 if push.get("timeout") else None
+    except ValueError:
+        cap = None
+    kernel = target[1].get("id") or target[0].name
+    grind_ask = grind_push_ask(root, kernel, cap, res)  # before the quota: it applies with no quota cached too
+    if grind_ask:
+        decide(permissionDecision="ask", permissionDecisionReason=grind_ask)
+        return True
     q = C.G.cached_quota(root, res)
     if q is None:
         sys.stderr.write(f"kaggle-grandmaster: {res} quota unknown - run `kgkit gpu quota` before pushing.\n")
         return False
     avail = C.G.available_hours(root, q, res)
-    try:
-        cap = float(push["timeout"]) / 3600 if push.get("timeout") else None
-    except ValueError:
-        cap = None
     since = len(C.G.unseen_spend(root, q, res))
     when = (f" (quota {C.G.quota_age(q)}" + (f", {since} run(s) logged since then counted" if since else "")
             + f", resets {q.get('refresh_at')})")
-    kernel = target[1].get("id") or target[0].name
     if avail <= 0.05:
         decide(permissionDecision="ask",
                permissionDecisionReason=f"kaggle-grandmaster: the weekly Kaggle {res} quota looks exhausted: "
@@ -452,6 +487,10 @@ def checks(payload: dict, cmd: str) -> None:
         return
 
     asks += account_asks(root, records, [] if from_script else subs)
+    g = _grind(root)
+    if g is not None and not g["grants"].get("submit"):
+        asks.append("the /kg-grind in progress was not granted submissions (`kgkit grind start --resume --submit "
+                    "yes` records it)")
     if root is not None:
         st = C.S.load(root)
         limit = st.daily_submissions if st else 5

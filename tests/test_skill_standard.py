@@ -28,7 +28,7 @@ SKILL_FIELDS = {
 }
 AGENT_FIELDS = {
     "name", "description", "tools", "disallowedTools", "model", "permissionMode", "mcpServers", "hooks",
-    "maxTurns", "skills", "initialPrompt", "memory", "effort", "background", "isolation", "color",
+    "maxTurns", "skills", "initialPrompt", "memory", "effort", "background", "isolation", "color", "omitClaudeMd",
 }
 NAME_MAX = 64  # F3 [BP]
 DESC_MAX = 1024  # D1 [BP]: the Agent Skills limit, stricter than Claude Code's 1,536 listing cut
@@ -38,6 +38,8 @@ TOC_AFTER_LINES = 100  # R3 [BP]
 # B1: total listing text of the skills Claude may load on its own. Lower it as descriptions shrink, never raise it.
 # #130 halved it (11,116 -> 5,841). Below this, a skill needs disable-model-invocation, not a shorter description.
 LISTING_CAP = 5_850
+# B3: the same for the agents' descriptions, in the Agent tool's listing on every turn. #193: 3,502 -> 2,090.
+AGENT_LISTING_CAP = 2_100
 
 XML = re.compile(r"<[A-Za-z/!][^>]*>")
 FIRST_OR_SECOND_PERSON = re.compile(r"^(I|You|We)\b|\b(I can|I will|I'll|you can|you should|we can|Use this to)\b",
@@ -124,6 +126,13 @@ def test_listing_fits_the_budget():
     total = sum(len(_listing(f)) for f in _model_invocable().values())
     assert total <= LISTING_CAP, (f"model-invocable descriptions total {total} characters (cap {LISTING_CAP}): "
                                   f"shorten one, or set disable-model-invocation on a command only users start")
+
+
+def test_agent_listing_fits_the_budget():
+    """B3: the agent descriptions stay under a cap that only goes down (what + when, no inventory: D7)."""
+    total = sum(len(_listing(_front(p)[0])) for p in AGENTS)
+    assert total <= AGENT_LISTING_CAP, (f"agent descriptions total {total} characters (cap {AGENT_LISTING_CAP}): "
+                                        f"shorten one; the agent's prompt holds the detail")
 
 
 @pytest.mark.parametrize("path", SKILLS, ids=_rel)

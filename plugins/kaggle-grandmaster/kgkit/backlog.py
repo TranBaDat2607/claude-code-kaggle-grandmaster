@@ -4,13 +4,13 @@ Grandmasters never wonder what to run next: they keep a ranked list of hypothese
 evidence behind each, and they record what happened to every idea, so failed ideas are not
 re-tried and their sources (error analysis, forum, prior art, brainstorm) can be judged.
 
-    python -m kgkit backlog add "OOF target encoding of city x month" --gain 3 --prob 0.5 --cost 1 \\
+    kgkit backlog add "OOF target encoding of city x month" --gain 3 --prob 0.5 --cost 1 \\
         --evidence "error slice: city with < 50 rows, logloss 0.61 vs 0.48" --source error-analysis
-    python -m kgkit backlog add "S6-recipe retrain, 4th leg" --gain 3 --prob 0.35 --cost 2 --gpu-hours 28
-    python -m kgkit backlog list
-    python -m kgkit backlog set 4 --status done --exp 0012 --result "KEEP +0.0021" --screen-gain 0.003 --full-gain 0.0021
-    python -m kgkit backlog fidelity      # do cheap 1-fold screens rank ideas like full CV does?
-    python -m kgkit backlog render        # reports/backlog.md
+    kgkit backlog add "S6-recipe retrain, 4th leg" --gain 3 --prob 0.35 --cost 2 --gpu-hours 28
+    kgkit backlog list
+    kgkit backlog set 4 --status done --exp 0012 --result "KEEP +0.0021" --screen-gain 0.003 --full-gain 0.0021
+    kgkit backlog fidelity      # do cheap 1-fold screens rank ideas like full CV does?
+    kgkit backlog render        # reports/backlog.md
 
 ``gain`` is on a 1-5 scale (1 = within noise, 3 = a solid step, 5 = a jump like a leak or a new
 data source); ``prob`` is the chance it works at all; ``cost`` is hours of hands-on work (writing,

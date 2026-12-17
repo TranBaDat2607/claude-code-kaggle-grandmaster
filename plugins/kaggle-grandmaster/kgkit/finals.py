@@ -244,7 +244,7 @@ def tuned_lines(st: S.CompetitionState, recs: list[dict], sel: dict | None = Non
     for g in probe_groups(recs) if probes else ():
         ids = sorted(r["id"] for r in g)
         out.append(f"note: {len(g)} LB-scored blend variants differ only in numbers ({ids[0]} .. {ids[-1]}): if their "
-                   "weights or members were picked by comparing public scores, tag them `python -m kgkit ledger tag "
+                   "weights or members were picked by comparing public scores, tag them `kgkit ledger tag "
                    "<id> public-tuned`; a public-tuned file is not an honest hedge.")
     return out
 
@@ -252,7 +252,7 @@ def tuned_lines(st: S.CompetitionState, recs: list[dict], sel: dict | None = Non
 # ---------------------------------------------------------------------------- the text
 def utc_deadline(st: S.CompetitionState) -> str:
     d = S.deadline_date(st)
-    return f"{d.isoformat()} 23:59 UTC" if d else "the deadline (not set: `python -m kgkit config deadline=YYYY-MM-DD`)"
+    return f"{d.isoformat()} 23:59 UTC" if d else "the deadline (not set: `kgkit config deadline=YYYY-MM-DD`)"
 
 
 def deadline_text(st: S.CompetitionState) -> str:
@@ -273,7 +273,7 @@ def steps(st: S.CompetitionState) -> list[str]:
         f"  1. Open {URL.format(slug=st.slug)} while signed in as the team.",
         f"  2. Mark {n} submission{'s' if n > 1 else ''} as the final score: match each pick by file name or "
         "description and date, and never a public-LB fitted file.",
-        f"  3. Check that exactly {n} {'are' if n > 1 else 'is'} marked, then run `python -m kgkit final`: it reads "
+        f"  3. Check that exactly {n} {'are' if n > 1 else 'is'} marked, then run `kgkit final`: it reads "
         "Kaggle's selection back and records it.",
         f"  Deadline: {deadline_text(st)} (if the competition's Overview page gives another time, that one counts)",
     ]
@@ -317,7 +317,7 @@ def _unconfirmed(sel: dict, st: S.CompetitionState, recs: dict, left: str, url: 
     else:
         takes = "With nothing selected, Kaggle takes the best public scores."
     return (f"WARNING: no finals confirmed on Kaggle{left}. {takes} Select finals on the website by "
-            f"{utc_deadline(st)}: {url}, then run `python -m kgkit final`: it reads Kaggle's selection back, and this "
+            f"{utc_deadline(st)}: {url}, then run `kgkit final`: it reads Kaggle's selection back, and this "
             f"warning stays until it confirms the picks. Honest candidates: {_candidates(sel, recs)}.{intended}")
 
 
@@ -339,28 +339,28 @@ def _pick_warning(sel: dict, st: S.CompetitionState, recs: dict) -> list[str]:
         if bad:
             return [f"WARNING: final(s) selected on Kaggle ({when}) {bad} are public-LB fitted (tilted toward the public "
                     f"labels: the public score says nothing about the private one). Replace them on the website by "
-                    f"{utc_deadline(st)}{left}: {url}, then run `python -m kgkit final`. "
+                    f"{utc_deadline(st)}{left}: {url}, then run `kgkit final`. "
                     f"Honest candidates: {_candidates(sel, recs)}."]
         if len(picks) < sel["n"]:
             return [f"WARNING: only {len(picks)} of {sel['n']} finals are selected on Kaggle ({when}): {names}. Select the "
                     f"other {sel['n'] - len(picks)} on the website by {utc_deadline(st)}{left}: {url}, then run "
-                    f"`python -m kgkit final`. Honest candidates: {_candidates(sel, recs)}."]
+                    f"`kgkit final`. Honest candidates: {_candidates(sel, recs)}."]
         return [f"finals selected on Kaggle ({when}): {names}; after any change on the website run "
-                "`python -m kgkit final` again"]
+                "`kgkit final` again"]
     # nothing confirmed by Kaggle: what is recorded is only intended, and Kaggle would still auto-select
     intended = f" Intended picks (NOT confirmed on Kaggle): {names}." if picks else ""
     if bad:
         return [f"WARNING: intended final pick(s) {bad} are public-LB fitted (tilted toward the public labels: the "
                 f"public score says nothing about the private one); choose others and select them on the website by "
                 f"{utc_deadline(st)}{left}: {url}. Honest candidates: {_candidates(sel, recs)}. Then run "
-                f"`python -m kgkit final`.{intended}"]
+                f"`kgkit final`.{intended}"]
     fitted = sel["fitted_auto"]
     if not fitted:
         if sel["days"] is not None and sel["days"] <= S.FINAL_DAYS:
             return [_unconfirmed(sel, st, recs, left, url, intended)]
         if picks:
             return [f"final picks (intended, NOT confirmed on Kaggle): {names}; select them on the website by "
-                    f"{utc_deadline(st)}{left}: {url}, then run `python -m kgkit final`"]
+                    f"{utc_deadline(st)}{left}: {url}, then run `kgkit final`"]
         return []
     auto = sel["auto"]
     ties = " (tied at the cut: Kaggle takes some of these)" if len(auto) > sel["n"] else ""
@@ -370,7 +370,7 @@ def _pick_warning(sel: dict, st: S.CompetitionState, recs: dict) -> list[str]:
     return [f"WARNING: with no finals selected, Kaggle takes the {sel['n']} best public scores: "
             f"{', '.join(_show(e) for e in auto)}{ties}; {which} public-LB fitted, so their public score says nothing "
             f"about the private one. Select finals by hand on the website by {utc_deadline(st)}{left}: {url}. "
-            f"Honest candidates: {_candidates(sel, recs)}. Then run `python -m kgkit final`: it reads Kaggle's "
+            f"Honest candidates: {_candidates(sel, recs)}. Then run `kgkit final`: it reads Kaggle's "
             f"selection back, and this warning stays until it confirms the picks.{intended}{unlinked}"]
 
 
@@ -796,7 +796,7 @@ def outcome(st: S.CompetitionState, recs: list[dict], data: dict,
     privates = [v for v in views if v["private"] is not None]
     if not privates:
         out.append("No private scores yet: Kaggle shows them once the private leaderboard is final (a code "
-                   "competition first re-runs the selected notebooks on the private test). Run `python -m kgkit final` "
+                   "competition first re-runs the selected notebooks on the private test). Run `kgkit final` "
                    "again then.")
         if selected:
             out += [f"Selected as finals ({len(selected)} of {n}):", *(_row_text(v) for v in selected)]
@@ -972,15 +972,15 @@ def load_standing(root, slug: str) -> dict | None:
 
 def _standing_line(c: dict | None) -> str:
     if c is None:
-        return "Final standing: not read yet: `python -m kgkit final` reads it once the private leaderboard is out."
+        return "Final standing: not read yet: `kgkit final` reads it once the private leaderboard is out."
     when = str(c.get("at") or "")[:10]
     if not c.get("private"):
         return (f"Final standing: the private leaderboard was not out at the last check ({when}): run "
-                "`python -m kgkit final` again.")
+                "`kgkit final` again.")
     rank, teams = c.get("rank"), c.get("teams")
     if not c.get("board_read"):
         return (f"Final standing: private scores are out, but the leaderboard was not read ({when}): run "
-                "`python -m kgkit final` again.")
+                "`kgkit final` again.")
     if not isinstance(rank, int) or not isinstance(teams, int) or not teams:
         return f"Final standing: the team is not on the private leaderboard (`kgkit final` of {when})."
     medal = c.get("medal")
@@ -1125,7 +1125,7 @@ def _finals_line(root, st: S.CompetitionState, c: dict | None) -> str:
         src = f"read {_hm(read)} by `kgkit {by}`" if read else f"read by `kgkit {by}`, time unknown"
         stale = _stale_finals(root, st, c, read) if read else ""
         if stale:
-            return (f"Finals: stale: the cached standing ({src}) predates {stale}: run `python -m kgkit final` for "
+            return (f"Finals: stale: the cached standing ({src}) predates {stale}: run `kgkit final` for "
                     "the finals Kaggle has.")
         sel = [str(x) for x in c.get("selected") or ()]
         if sel:
@@ -1140,10 +1140,10 @@ def _finals_line(root, st: S.CompetitionState, c: dict | None) -> str:
         last = reads[-1]
         if last["ids"]:
             return (f"Finals: {', '.join(last['ids'])} selected on Kaggle (read {read_text(last)}): "
-                    "`python -m kgkit final` reports how they did.")
-        return (f"Finals: none were selected (read {read_text(last)}): `python -m kgkit final` says what Kaggle "
+                    "`kgkit final` reports how they did.")
+        return (f"Finals: none were selected (read {read_text(last)}): `kgkit final` says what Kaggle "
                 "auto-selected.")
-    return ("Finals: not checked since the deadline: `python -m kgkit final` says what was selected, or what Kaggle "
+    return ("Finals: not checked since the deadline: `kgkit final` says what was selected, or what Kaggle "
             "auto-selected.")
 
 
@@ -1152,12 +1152,12 @@ def _repo_line(root: Path) -> str:
 
     c = audit.load_cache(root)
     if c is None:
-        return ("Repo: not audited for competition data: `python -m kgkit audit-repo` before anything goes public "
+        return ("Repo: not audited for competition data: `kgkit audit-repo` before anything goes public "
                 "(/kg-showcase runs it).")
     vis = {True: "the repo is PUBLIC", False: "the repo is not public"}.get(c.get("public"), "visibility unknown")
     leaks, checks = c.get("leaks") or [], c.get("checks") or []
     found = (f"found competition data in git ({len(leaks)} file(s), see the warning below)" if leaks else
-             f"found no copies, and {len(checks)} judgment call(s) to review (`python -m kgkit audit-repo`)" if checks
+             f"found no copies, and {len(checks)} judgment call(s) to review (`kgkit audit-repo`)" if checks
              else "found no competition data")
     return f"Repo: {vis}; audit of {str(c.get('at') or '')[:10]} {found}."
 
@@ -1205,11 +1205,11 @@ def last_day_line(st: S.CompetitionState) -> str:
         k = len(picks) if confirmed else 0
         if k >= n:
             return ""
-        how = f"checked {confirmed}, `python -m kgkit final` checks again" if confirmed else "`python -m kgkit final`"
+        how = f"checked {confirmed}, `kgkit final` checks again" if confirmed else "`kgkit final`"
         intended = f" Intended picks (NOT confirmed on Kaggle): {', '.join(picks)}." if picks and not confirmed else ""
         return (f"Last day (deadline {utc_deadline(st)}): {k} of {n} finals selected on Kaggle ({how}). Unselected "
                 f"slots go to Kaggle's auto-selection by public score. Kaggle has no API to select them: tell the user "
-                f"to tick them on the website, {URL.format(slug=st.slug)}, then run `python -m kgkit final` to read the "
+                f"to tick them on the website, {URL.format(slug=st.slug)}, then run `kgkit final` to read the "
                 f"selection back.{intended}")
     except Exception:
         return ""

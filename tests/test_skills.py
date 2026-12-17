@@ -137,6 +137,33 @@ def test_kgkit_is_run_as_the_command_on_path(path):
     assert not bad, f"{path.relative_to(PLUGIN)}: {bad[:3]}"
 
 
+# what kgkit and the hooks print is run as printed: `python -m kgkit <cmd>` fails in a workspace (no kgkit there, #176)
+# or runs a stale vendored copy (#194). `python -m kgkit.<module>` (a child process kgkit starts) is not a hint.
+PRINTED = sorted([*(PLUGIN / "kgkit").glob("*.py"), *(PLUGIN / "hooks").glob("*.py"),
+                  *(PLUGIN / "hooks" / "monitor").glob("*.ts"), *(PLUGIN / "templates").glob("*.py"), *FILES])
+SELF_RUN = {"update.py"}  # /kg-update's text for the user's own terminal after a reload, where kgkit is not on PATH
+
+
+@pytest.mark.parametrize("path", [p for p in PRINTED if p.name not in SELF_RUN],
+                         ids=lambda p: f"{p.parent.name}/{p.name}")
+def test_hints_name_the_kgkit_command(path):
+    # a string literal split over two lines ("... `python -m "\n    "kgkit gpu push ...") counts too
+    bad = re.findall(r"python3? -m (?:[\"']\s*f?[\"'])?kgkit [\w<-]+",
+                     re.sub(r"[\"']\n\s*f?[\"']", "", path.read_text(encoding="utf-8")))
+    assert not bad, f"{path.relative_to(PLUGIN)}: {bad[:3]}"
+
+
+POLL = re.compile(r"\bpoll\w*\b[^.]{0,40}`kaggle (?:competitions submissions|kernels status)", re.I)
+
+
+@pytest.mark.parametrize("path", [*FILES, *(PLUGIN / "hooks").glob("*.py")], ids=lambda p: f"{p.parent.name}/{p.name}")
+def test_nothing_polls_kaggle_from_the_conversation(path):
+    """#189: each poll is a model request with the whole conversation. `kgkit ledger sync-lb --wait` and
+    `kgkit gpu wait` poll in their own process, in the background."""
+    bad = POLL.findall(re.sub(r"[\"']\n\s*f?[\"']", "", path.read_text(encoding="utf-8")))
+    assert not bad, f"{path.relative_to(PLUGIN)}: {bad[:3]}"
+
+
 def test_bin_kgkit_runs_the_plugins_kgkit_from_anywhere(tmp_path):
     launcher = PLUGIN / "bin" / "kgkit"
     data = launcher.read_bytes()

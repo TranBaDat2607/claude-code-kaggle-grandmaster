@@ -87,7 +87,7 @@ def get(name: str) -> Metric:
     if key not in _REGISTRY:
         close = suggest(name)
         hint = f"; did you mean {' or '.join(close)}?" if close else ""
-        raise UnknownMetric(f"unknown metric {name!r}{hint} (`python -m kgkit metrics` lists them; known: "
+        raise UnknownMetric(f"unknown metric {name!r}{hint} (`kgkit metrics` lists them; known: "
                             f"{', '.join(sorted(_REGISTRY))})")
     return _REGISTRY[key]
 

@@ -6,8 +6,8 @@ while ``kaggle datasets files`` lists them and ``-f <file>`` downloads every fil
 whole-dataset archive first and, when that fails, lists the files (all pages) and downloads them one by
 one into the same layout, unzipping the per-file archives the CLI makes of large files::
 
-    python -m kgkit datasets pull dariushafshar/s6e10-golem-oof-library data/ext/golem
-    python -m kgkit datasets pull <owner>/<slug> data/ext/x --files "*.npy" --per-file
+    kgkit datasets pull dariushafshar/s6e10-golem-oof-library data/ext/golem
+    kgkit datasets pull <owner>/<slug> data/ext/x --files "*.npy" --per-file
 """
 
 from __future__ import annotations

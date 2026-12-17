@@ -26,7 +26,7 @@ SRC_SCRIPTS_MAX = 15
 UNDECIDED_MIN = 3
 WORK = "work"
 GENERATED = (".kaggle-gm/remote", ".kaggle-gm/build")
-# The workspace CLAUDE.md: the template is ~75 lines, so this leaves ~20 for `## Current state` and room for the
+# The workspace CLAUDE.md: the template is ~55 lines, so this leaves ~20 for `## Current state` and room for the
 # repo's own additions; Claude Code itself targets under 200 lines per CLAUDE.md and warns past that.
 CLAUDE_MD = ("CLAUDE.md", ".claude/CLAUDE.md")
 CLAUDE_MD_MAX_LINES = 150

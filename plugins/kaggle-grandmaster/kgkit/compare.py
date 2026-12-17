@@ -11,7 +11,7 @@ throws away real gains, which in the late game are exactly the gains you are sta
     b = paired_bootstrap(y, oof_new, oof_base, "auc", groups=patient_ids)
     print(verdict(f, b))
 
-CLI: ``python -m kgkit ledger compare <new> <baseline> [--truth data/train.csv:target]``.
+CLI: ``kgkit ledger compare <new> <baseline> [--truth data/train.csv:target]``.
 
 What each test does *not* see: the fold-paired test sees training noise only through K
 numbers; the bootstrap sees row-sampling noise for *fixed* trained models, not seed noise. A

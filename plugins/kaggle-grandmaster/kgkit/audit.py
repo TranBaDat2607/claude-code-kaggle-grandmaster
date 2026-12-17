@@ -1175,11 +1175,11 @@ def steps(res: dict) -> list[str]:
                    f"force-push does not touch: ask GitHub Support to purge them ({GITHUB_DOCS}).")
     if committed and public:
         out.append("Kaggle's competition rules usually oblige you to notify Kaggle when you learn that Competition "
-                   "Data was exposed: check the rules (`python -m kgkit pages --page rules`).")
+                   "Data was exposed: check the rules (`kgkit pages --page rules`).")
     if pending:
         out.append(f"Not committed yet: keep {_few(pending)} out of git with .gitignore.")
     if res["unignored"]:
-        out.append("Ignore the data folders: `python -m kgkit audit-repo --fix-gitignore` adds them to .gitignore.")
+        out.append("Ignore the data folders: `kgkit audit-repo --fix-gitignore` adds them to .gitignore.")
     priv = res.get("private") or []
     if any(x["in_head"] or x["where"] == ["pending"] for x in priv):
         out.append("Files that name you: write the account's alias from the Kaggle pane (acc2) or a relative path "
@@ -1350,7 +1350,7 @@ def _brief(root: Path) -> list[str]:
         if not repos:
             return []
         return [f"Competition data in git: not checked yet, and the repo has a GitHub remote ({_few(repos, 2)}). Run "
-                "`python -m kgkit audit-repo`: it asks GitHub whether the repo is public and checks files and history "
+                "`kgkit audit-repo`: it asks GitHub whether the repo is public and checks files and history "
                 "for copies of the competition's data, which Kaggle's rules forbid publishing."]
     when = str(c.get("at") or "")[:10]
     vis = {True: "the repo is PUBLIC", False: "the repo is not public"}.get(c.get("public"), "visibility unknown")
@@ -1358,12 +1358,12 @@ def _brief(root: Path) -> list[str]:
     leaks = [str(p) for p in c.get("leaks") or []]
     if leaks:
         out.append(f"WARNING: competition data in git ({vis}; audit of {when}): {_few(leaks)}. Kaggle's rules forbid "
-                   "publishing it, and deleting a file in a new commit leaves it in history: `python -m kgkit "
+                   "publishing it, and deleting a file in a new commit leaves it in history: `kgkit "
                    "audit-repo` prints the steps. Never rewrite history or force-push without the user's go-ahead.")
     unignored = [str(p) for p in c.get("unignored") or []]
     if unignored:
         out.append(f"Data files that `git add -A` would commit (audit of {when}): {_few(unignored)}. Ignore the folder "
-                   "first: `python -m kgkit audit-repo --fix-gitignore`.")
+                   "first: `kgkit audit-repo --fix-gitignore`.")
     if not out and c.get("public"):
         try:
             age = (dt.datetime.now(dt.timezone.utc).date() - dt.date.fromisoformat(when)).days
@@ -1371,5 +1371,5 @@ def _brief(root: Path) -> list[str]:
             age = STALE_DAYS + 1
         if age > STALE_DAYS:
             out.append(f"The repo is public and its last competition-data audit was {when} ({age} days ago): re-run "
-                       "`python -m kgkit audit-repo` to check the commits since.")
+                       "`kgkit audit-repo` to check the commits since.")
     return out

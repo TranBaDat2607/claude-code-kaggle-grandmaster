@@ -5,7 +5,7 @@ selection noise: changes that happened to land positive on *these* folds. The te
 the folds with the same strategy and a different seed, re-run the old and the current pipeline on
 the new split, and compare. A real gain survives, while an overfit one shrinks or vanishes.
 
-    python -m kgkit recheck --seed 7 \\
+    kgkit recheck --seed 7 \\
         --run "git stash && python src/train_gbdt.py --name root_rc; git stash pop" \\
         --run "python src/train_gbdt.py --name base_rc" \\
         --exp 0001 0042 --truth data/train.csv:target

@@ -296,9 +296,9 @@ def test_the_read_hint_names_another_competition(live_ws, capsys):
     for action in (["search", "leak"], ["top"], ["solutions"]):
         cli.main(["discussions", *action, "--competition", "other-comp"])
         out = capsys.readouterr().out
-        assert "read one: python -m kgkit discussions read <id> --competition other-comp" in out, (action, out[-400:])
+        assert "read one: kgkit discussions read <id> --competition other-comp" in out, (action, out[-400:])
     cli.main(["discussions", "search", "leak", "--competition", "live-comp"])  # the workspace's own: no flag needed
-    assert "read one: python -m kgkit discussions read <id>   (" in capsys.readouterr().out
+    assert "read one: kgkit discussions read <id>   (" in capsys.readouterr().out
     # the printed command works
     cli.main(["discussions", "read", "103", "--competition", "other-comp"])
     assert "Opening post" in capsys.readouterr().out
@@ -310,7 +310,7 @@ def test_read_of_a_topic_listed_for_another_competition_says_where_it_is(live_ws
     cli.main(["discussions", "read", "103"])  # as the old hint printed it: the workspace's slug, a 404
     out = capsys.readouterr().out
     assert "topic 103 was listed for other-comp" in out
-    assert "python -m kgkit discussions read 103 --competition other-comp" in out
+    assert "kgkit discussions read 103 --competition other-comp" in out
     assert "/other-comp/discussion/103" in out and "/live-comp/discussion/103" not in out
     with pytest.raises(SystemExit, match="--competition other-comp"):
         cli.main(["discussions", "read", "103", "--source", "live"])
@@ -337,13 +337,13 @@ def test_pages_and_kernels_hints_name_another_competition(live_ws, monkeypatch, 
 
     monkeypatch.setattr(P, "fetch", lambda slug: [{"name": "overview", "text": "x"}, {"name": "rules", "text": "y"}])
     cli.main(["pages", "--competition", "other-comp"])
-    assert "read one: python -m kgkit pages <name> --competition other-comp" in capsys.readouterr().out
+    assert "read one: kgkit pages <name> --competition other-comp" in capsys.readouterr().out
     cli.main(["pages"])
-    assert "read one: python -m kgkit pages <name>   (" in capsys.readouterr().out
+    assert "read one: kgkit pages <name>   (" in capsys.readouterr().out
     monkeypatch.setattr(K, "top", lambda slug, n, sort_by: [])
     monkeypatch.setattr(K, "format_top", lambda rows, scores=True: "(none)")
     cli.main(["kernels", "top", "--competition", "other-comp", "--no-score"])
-    assert "next: python -m kgkit kernels pull <ref> --competition other-comp" in capsys.readouterr().out
+    assert "next: kgkit kernels pull <ref> --competition other-comp" in capsys.readouterr().out
 
 
 # ----------------------------------------------------------------------------- #165 the accepted chain

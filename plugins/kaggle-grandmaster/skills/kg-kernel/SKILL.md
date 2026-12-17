@@ -1,6 +1,6 @@
 ---
 name: kg-kernel
-description: "Packages the best solution as an offline Kaggle code-competition kernel, then pushes and polls it. Use when a code competition needs its submission notebook."
+description: "Packages the best solution as an offline Kaggle code-competition kernel, then pushes it and waits for the run. Use when a code competition needs its submission notebook."
 argument-hint: "[experiment-id or blend id]"
 allowed-tools:
   - Read
@@ -10,6 +10,7 @@ allowed-tools:
   - 'Bash(kgkit validate *)'
   - 'Bash(kgkit ledger *)'
   - 'Bash(kgkit status *)'
+  - 'Bash(kgkit gpu wait *)'
   - 'Bash(kaggle kernels status *)'
   - 'PowerShell(kaggle kernels status *)'
 disable-model-invocation: true
@@ -18,8 +19,7 @@ disable-model-invocation: true
 # /kg-kernel
 
 Run kgkit with the Bash tool as `kgkit <command>`: the plugin puts it on PATH, also on Windows (Git Bash),
-and this command pre-approves the kgkit calls it makes. Older text that says `python -m kgkit` means the same
-command. Submitting, pushing or publishing still asks.
+and this command pre-approves the kgkit calls it makes. Submitting, pushing or publishing still asks.
 
 Target: `$ARGUMENTS` (default: the best blend/experiment in the ledger).
 

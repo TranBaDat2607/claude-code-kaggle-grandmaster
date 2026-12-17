@@ -10,7 +10,7 @@ and the OOF / test predictions needed for ensembling are never lost::
     exp = Ledger().log("lgbm_te_v3", cv=0.8123, fold_scores=scores, params=params,
                        features=feature_cols, oof=oof, test_pred=test_pred,
                        notes="added OOF target encoding of city x month")
-    # after submitting:  python -m kgkit ledger lb <exp_id> 0.8150
+    # after submitting:  kgkit ledger lb <exp_id> 0.8150
 
 The ledger also remembers *decisions*: each experiment can name its ``parent`` (the baseline it
 was compared against) and carry a ``decision`` (baseline / keep / discard / inconclusive). The

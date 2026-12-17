@@ -16,6 +16,10 @@ local training process sometimes. So the grind lives in ``.kaggle-gm/grind.json`
   alive on this machine? which folds are done, which resume from a checkpoint?) and the Kaggle run log (running,
   finished and waiting for ``gpu collect``, or collected).
 
+- **What the user allowed is kept with it** (``grants``: remote GPU hours, autonomous submissions, ``--unaudited``),
+  not only in the conversation, where a compaction can blur it and a new session never sees it (#185). The tool
+  hooks check pushes and submits against it while the grind is in progress.
+
 ``stop`` appends the grind to ``.kaggle-gm/grinds.jsonl`` and removes the state. Standard library only: the
 session brief reads it.
 """
@@ -35,6 +39,8 @@ from . import state as S
 STATE_FILE = "grind.json"
 HISTORY_FILE = "grinds.jsonl"
 STALE_S = 1800  # a session silent for longer no longer drives the grind: another may resume it
+# what a grind may do without asking: nothing until the user says so at its start (`grind start --gpu-hours ...`)
+NO_GRANTS = {"gpu_hours": 0.0, "submit": False, "unaudited": False}
 
 
 class GrindError(Exception):
@@ -85,9 +91,19 @@ def parse_budget(text: str) -> dict:
     return out
 
 
+def _granted(g: dict, grants: dict | None) -> None:
+    """Set the grants given (keys of NO_GRANTS; a None value leaves that one as it is)."""
+    cur = {**NO_GRANTS, **(g.get("grants") or {})}
+    for k, v in (grants or {}).items():
+        if k in NO_GRANTS and v is not None:
+            cur[k] = float(v) if k == "gpu_hours" else bool(v)
+    g["grants"] = cur
+
+
 def start(root, session: str, hours: float | None = None, experiments: int | None = None, focus: str = "",
-          resume: bool = False, takeover: bool = False, now: float | None = None) -> dict:
-    """Start a grind, or with ``resume`` continue the one in progress from ``session``."""
+          resume: bool = False, takeover: bool = False, now: float | None = None, grants: dict | None = None) -> dict:
+    """Start a grind, or with ``resume`` continue the one in progress from ``session``. ``grants``: what the user
+    allowed for it (``gpu_hours``, ``submit``, ``unaudited``); on a resume only the ones given change."""
     now = time.time() if now is None else now
     with FL.locked(_path(root)):
         g = load(root)
@@ -98,16 +114,19 @@ def start(root, session: str, hours: float | None = None, experiments: int | Non
         if g is None and resume:
             raise GrindError("no grind in progress to resume: start one with `kgkit grind start --budget <4h|10>`")
         if g is not None:  # resume
-            if g["owner"] == session:
+            if g["owner"] == session and not g.get("yielded"):
                 g["segments"][-1]["last"] = now
             else:
                 idle = now - g["segments"][-1]["last"]
-                if idle < STALE_S and not takeover:
+                if idle < STALE_S and not takeover and not g.get("yielded"):
                     raise GrindError(f"the grind is driven by another session ({g['owner'][:12]}, active "
                                      f"{_ago(idle)}): two loops would race each other. If that session is gone, "
                                      "resume with --takeover")
                 g["owner"] = session
+                g.pop("yielded", None)
                 g["segments"].append({"session": session, "start": now, "last": now})
+            if grants or "grants" not in g:
+                _granted(g, grants)
             _save(root, g)
             return g
         budget = {}
@@ -120,12 +139,13 @@ def start(root, session: str, hours: float | None = None, experiments: int | Non
         g = {"id": time.strftime("%Y%m%d-%H%M%S", time.localtime(now)), "started": now, "owner": session,
              "budget": budget, "focus": focus or "", "segments": [{"session": session, "start": now, "last": now}],
              "in_flight": []}
+        _granted(g, grants)
         _save(root, g)
         return g
 
 
 def _beat(g: dict, session: str | None, now: float) -> bool:
-    if session and g["owner"] == session:
+    if session and g["owner"] == session and not g.get("yielded"):
         g["segments"][-1]["last"] = max(g["segments"][-1]["last"], now)
         return True
     return False
@@ -288,6 +308,46 @@ def _kaggle(root, g: dict) -> list[dict]:
     return out
 
 
+def accel_hours(root, g: dict) -> tuple[float, float]:
+    """The remote accelerator hours (GPU and TPU) of the runs pushed since the grind began: (used by the runs that
+    ended, still reserved by the runs in flight, each by its cap less what it has run)."""
+    from . import gpu as G  # standard library only too
+
+    used = reserved = 0.0
+    for r in G.runs(root):
+        t = G._parse_time(r.get("pushed_at"))
+        if t is None or t.timestamp() < g["started"] - 5 or G.run_resource(r) not in ("GPU", "TPU"):
+            continue
+        if r.get("status") in G.ACTIVE or r.get("status") == G.PENDING:
+            reserved += G.reserved_hours(r)
+        elif r.get("status") not in (G.DELETED, "superseded"):
+            used += G.used_hours(r) or 0.0
+    return used, reserved
+
+
+def gpu_hours_left(root, g: dict) -> float | None:
+    """Granted remote GPU hours not yet used or reserved by the grind's runs; None for a grind with no grants (one
+    started before #185)."""
+    if not g.get("grants"):
+        return None
+    used, reserved = accel_hours(root, g)
+    return max(0.0, float(g["grants"].get("gpu_hours") or 0) - used - reserved)
+
+
+def grants_line(root, g: dict) -> str:
+    gr = g.get("grants")
+    if not gr:
+        return "grants: not recorded (a grind started before kgkit kept them): ask the user before a push or a submit"
+    gpu = float(gr.get("gpu_hours") or 0)
+    if gpu:
+        used, reserved = accel_hours(root, g)
+        gpu_text = f"remote GPU {gpu:g} h ({used:.1f} h used, {reserved:.1f} h reserved by runs in flight)"
+    else:
+        gpu_text = "remote GPU none"
+    return (f"grants: {gpu_text}, submissions {'yes' if gr.get('submit') else 'no'}, "
+            f"--unaudited {'yes' if gr.get('unaudited') else 'no'}")
+
+
 def reconcile(root, g: dict) -> list[dict]:
     """Every run the grind started, and the Kaggle runs pushed since it began: done, running, stopped (with how to
     resume), finished on Kaggle (to collect) or unknown."""
@@ -315,7 +375,29 @@ def status(root, session: str | None = None, now: float | None = None) -> dict |
         out["experiments_left"] = max(0, g["budget"]["experiments"] - out["experiments_done"])
     out["spent"] = out.get("hours_left", 1) <= 0 or out.get("experiments_left", 1) <= 0
     out["idle_s"] = now - g["segments"][-1]["last"]
+    out["driver"] = (f"released by session {g['owner'][:12]} {_ago(now - g['yielded'])}: `--resume` needs no "
+                     "--takeover" if g.get("yielded") else
+                     f"driven by session {g['owner'][:12]}, last active {_ago(out['idle_s'])}")
+    try:
+        out["grants_line"] = grants_line(root, g)
+    except (OSError, ValueError, KeyError):
+        out["grants_line"] = ""
     return out
+
+
+def yield_(root, session: str | None, now: float | None = None) -> dict | None:
+    """``session`` stops driving the grind but leaves it in progress (it ends, or hands over to a fresh context): the
+    time until another session resumes it does not count, and that one needs no ``--takeover`` (#186). None when
+    there is no grind or ``session`` does not drive it."""
+    now = time.time() if now is None else now
+    with FL.locked(_path(root)):
+        g = load(root)
+        if g is None or not session or g["owner"] != session or g.get("yielded"):
+            return None
+        _beat(g, session, now)
+        g["yielded"] = now
+        _save(root, g)
+        return g
 
 
 def stop(root, session: str | None = None, reason: str = "", now: float | None = None) -> dict | None:
@@ -360,22 +442,117 @@ def brief_line(root, now: float | None = None) -> str:
     for r in runs:
         counts[r["state"]] = counts.get(r["state"], 0) + 1
     flight = ", ".join(f"{n} {k}" for k, n in counts.items() if k != "done")
-    return (f"Grind in progress since {_when(s['started'])} (session {s['owner'][:12]}, last active "
-            f"{_ago(s['idle_s'])}): {_progress(s)}" + ("; BUDGET SPENT" if s["spent"] else "")
+    return (f"Grind in progress since {_when(s['started'])} ({s['driver']}): {_progress(s)}" + ("; BUDGET SPENT" if s["spent"] else "")
             + (f"; runs it started: {flight}" if flight else "")
+            + (f"; {s['grants_line']}" if s.get("grants_line") else "")
             + ". Continue it with `/kg-grind resume` (`kgkit grind status` lists each run and how to pick it up); "
               "end it with `kgkit grind stop`.")
 
 
 def format_status(s: dict) -> str:
     lines = [f"grind {s['id']}: {_progress(s)}" + (f", focus: {s['focus']}" if s.get("focus") else ""),
-             f"driven by session {s['owner'][:12]}, last active {_ago(s['idle_s'])}; {len(s['segments'])} session(s)"]
+             f"{s['driver']}; {len(s['segments'])} session(s)"]
     if "hours_left" in s:
         lines.append(f"hours left: {s['hours_left']:.2f}")
     if "experiments_left" in s:
         lines.append(f"experiments left: {s['experiments_left']}")
+    lines.append(s.get("grants_line") or "")
+    lines = [x for x in lines if x]
     if s["spent"]:
         lines.append("BUDGET SPENT: finish the run in flight, write the report, then `kgkit grind stop`")
     for r in s.get("runs", []):
         lines.append(f"  [{r['state']}] {r['name']}: {r['detail']}" + (f" -> {r['resume']}" if r.get("resume") else ""))
     return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------------------------------- one orient call
+DECISIONS_WARN = {"kfold": 20, "holdout": 10}  # as `kgkit status`
+
+
+def _said_key(line: str) -> str:
+    """A warning's identity across calls: its words, not its numbers ("23 decisions" and "24 decisions" are one)."""
+    return "".join(c for c in line[:80] if not c.isdigit())
+
+
+def next_lines(root, session: str | None, now: float | None = None, extra: tuple = ()) -> list[str] | None:
+    """`kgkit grind next`: what one iteration of the loop needs, in a few lines, instead of `grind status` +
+    `kgkit status` + `ledger tracks` + reading reports every time (#184): the budget and grants, the runs in flight
+    and what to do with each, the accepted baseline of each model line, the top backlog ideas with their challenge
+    tier, and the warnings this session has not been given yet (each once; ``extra``: more of them, worked out by
+    the caller, such as the seed noise, which needs numpy). None without a grind in progress."""
+    from . import backlog as B
+    from . import challenge as CH
+    from . import evalset as E
+    from . import permissions as PM
+    from . import progress as PG
+
+    now = time.time() if now is None else now
+    s = status(root, session, now)
+    if s is None:
+        return None
+    out = [f"grind {s['id']}: {_progress(s)}" + (f", focus: {s['focus']}" if s.get("focus") else "")
+           + ("; BUDGET SPENT: finish the run in flight, write the report, then `kgkit grind stop`" if s["spent"] else "")]
+    if s.get("grants_line"):
+        out.append(s["grants_line"])
+    runs = [r for r in reconcile(root, s) if r["state"] != "done"]
+    for r in runs:
+        out.append(f"  [{r['state']}] {r['name']}: {r['detail']}" + (f" -> {r['resume']}" if r.get("resume") else ""))
+    st = S.load(root)
+    recs = []
+    p = Path(root) / S.STATE_DIR / "ledger.jsonl"
+    try:
+        for line in p.read_text(encoding="utf-8").splitlines():
+            try:
+                recs.append(json.loads(line))
+            except ValueError:
+                continue
+    except OSError:
+        pass
+    base = E.accepted_baseline(recs)
+    if base is not None:
+        cv = f"CV {base['cv']:.5f}" if isinstance(base.get("cv"), (int, float)) else "LB-only"
+        heads = [f"track {t} {h['id']}" for t, h in E.track_heads(recs).items() if h["id"] != base["id"]]
+        out.append(f"accepted baseline: {base['id']} {cv} (the parent of the next run)"
+                   + (f"; other lines: {', '.join(heads)}" if heads else ""))
+    else:
+        out.append("no accepted baseline: decide one before the loop goes on (`kgkit ledger decide <id> baseline`)")
+    holdout = bool(st and getattr(st, "holdout", False))
+    noise = E.recent_noise(root, E.current_key(root, st)) if st else None
+    if noise:
+        out.append(f"recent paired noise: {E.format_noise(noise)}")
+    out += CH.top_lines(root, B.Backlog(root).ranked()[:3], "backlog top") or [
+        "backlog: no open idea: refill it (loop step 2) before picking"]
+    warn = []
+    if st is not None:
+        warn += PG.lines(root, st, recs)
+        n_dec = E.decisions_on(recs, E.current_key(root, st), holdout)
+        if n_dec >= DECISIONS_WARN["holdout" if holdout else "kfold"]:
+            warn.append(f"{n_dec} decisions on this evaluation set: the CV is getting optimistic; recheck the "
+                        "accepted chain (loop step 8)")
+    warn += [w for w in extra if w]
+    perm = PM.status_line(Path(root))
+    if perm:
+        warn.append(perm)
+    with FL.locked(_path(root)):
+        g = load(root)
+        if g is not None:
+            said = g.setdefault("said", {})
+            mine = said.get(session or "", [])
+            new = [w for w in warn if _said_key(w) not in mine]
+            if session and new:
+                said[session] = mine + [_said_key(w) for w in new]
+                _save(root, g)
+            warn = new
+    out += [f"note: {w}" for w in warn]
+    return out
+
+
+def forget_said(root, session: str | None) -> None:
+    """After a compaction the warnings `next` gave this session may be gone from it: give them again."""
+    if not session:
+        return
+    with FL.locked(_path(root)):
+        g = load(root)
+        if g is not None and session in g.get("said", {}):
+            del g["said"][session]
+            _save(root, g)

@@ -34,8 +34,8 @@ Pin the exact Kaggle docker image version used when developing (notebook setting
 
 Kernel push via CLI: `kaggle kernels init -p kernels/infer`, edit `kernel-metadata.json`
 (`"enable_gpu"`, `"enable_internet": false`, `"competition_sources"`, `"dataset_sources"`,
-`"model_sources"`), then `kaggle kernels push -p kernels/infer` and poll
-`kaggle kernels status <user>/<kernel>`. Template: `templates/inference_kernel.py`.
+`"model_sources"`), then `kaggle kernels push -p kernels/infer` and, in the background, `kgkit gpu wait
+<user>/<kernel>` (it polls in its own process and prints only changes). Template: `templates/inference_kernel.py`.
 
 ## 3. Hidden test pitfalls
 

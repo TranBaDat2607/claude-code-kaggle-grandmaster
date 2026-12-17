@@ -1380,7 +1380,7 @@ def test_post_hook_explains_a_refused_push(plugin_root, ws):
     assert G.runs(ws) == []
     # --accelerator is what the CLI sends: an accepted one rules the folder's shape out
     ctx = _hook(plugin_root, "post_tool.py", cmd + " --accelerator NvidiaTeslaT4", ws, stdout=SAVE_400)["additionalContext"]
-    assert "Highmem" not in ctx and "`python -m kgkit gpu push <dir> --hours H`, which shows it" in ctx
+    assert "Highmem" not in ctx and "`kgkit gpu push <dir> --hours H`, which shows it" in ctx
 
 
 def test_post_hook_names_inputs_kaggle_left_out(plugin_root, ws):
@@ -1644,7 +1644,7 @@ def test_vendor_never_removes_the_kgkit_it_runs_from(tmp_path, plugin_root):
     _kgkit(tmp_path, plugin_root, "vendor", "src")
     r = _kgkit(tmp_path, tmp_path / "src", "vendor", "src")
     assert r.returncode == 1 and "is the kgkit running this command" in r.stderr
-    assert "python -m kgkit vendor src" in r.stderr and (tmp_path / "src" / "kgkit" / "gpu.py").is_file()
+    assert "kgkit vendor src" in r.stderr and (tmp_path / "src" / "kgkit" / "gpu.py").is_file()
     r = _kgkit(tmp_path, tmp_path / "src", "vendor", "lib")  # a copy of the copy: nothing is removed
     assert r.returncode == 0 and (tmp_path / "lib" / "kgkit" / "kaggle_gpu_runner.py").is_file()
 
@@ -2248,7 +2248,7 @@ def test_status_and_the_brief_warn_that_kaggle_would_select_the_fitted_files(tmp
     honest = warning.split("Honest candidates: ")[1]
     assert "0001_stack (accepted baseline, best CV; CV 0.96220, LB 0.96185)" in honest
     assert "0002_blend (best public score neither fitted nor public-tuned; LB-only, LB 0.96214)" in honest
-    assert "Then run `python -m kgkit final`" in warning and "final_picks=<id>,<id>" not in warning
+    assert "Then run `kgkit final`" in warning and "final_picks=<id>,<id>" not in warning
     assert ("best public LB: 0.96214 (0002_blend, CV LB-only); display only, public-LB fitted (never a final): "
             "0.96297 (0003_tilt-a)") in out  # #85: the honest score leads
     assert "| 0.96297 (fitted) |" in out
@@ -2375,14 +2375,14 @@ def test_hand_recorded_picks_do_not_silence_the_warning_until_kaggle_confirms(tm
     pled.attach_lb(pled.log("stack", 0.9622)["id"], 0.96185)
     text = " ".join(FN.lines(plain, S.load(plain), pled.records()))
     assert text.startswith("final picks (intended, NOT confirmed on Kaggle): 0001_stack; select them on the website")
-    assert "then run `python -m kgkit final`" in text
+    assert "then run `kgkit final`" in text
     st = S.load(plain)  # in the last days the reminder becomes a warning (#70)
     st.deadline = _utc_in(3)
     text = " ".join(FN.lines(plain, st, pled.records()))
     assert text.startswith("WARNING: no finals confirmed on Kaggle (3 days left).")
     assert text.endswith("Intended picks (NOT confirmed on Kaggle): 0001_stack.")
 
-    with pytest.raises(SystemExit, match="set by `python -m kgkit final`"):
+    with pytest.raises(SystemExit, match="set by `kgkit final`"):
         cli.main(["config", "final_picks_confirmed=2026-10-30"])
 
 
@@ -2394,7 +2394,7 @@ def test_a_confirmation_belongs_to_the_exact_list_kaggle_returned(tmp_path, monk
     cli.main(["status"])
     out = capsys.readouterr().out
     assert ("finals selected on Kaggle (checked 2026-10-30 09:15 UTC): 0001_stack; after any change on the website "
-            "run `python -m kgkit final` again") in out
+            "run `kgkit final` again") in out
     assert "WARNING" not in out
 
     cli.main(["config", "final_picks=0001"])  # the same list: still confirmed
@@ -2926,7 +2926,7 @@ def test_collect_of_a_hand_written_kernel_takes_its_outcome_from_kaggle_and_keep
     assert "GPU-hours (session wall time)" in out
     assert "2 file(s) in data/ext/kout-k/: llr_test.npy, llr_train.npy (+ k.log, the session log)" in out
     assert "weights (.pt" in out and "nothing went into the ledger" in out
-    assert "`python -m kgkit ledger import <name> data/ext/kout-k/<oof>.npy" in out and "ledger add" in out
+    assert "`kgkit ledger import <name> data/ext/kout-k/<oof>.npy" in out and "ledger add" in out
     run = G.runs(ws)[-1]
     assert run["status"] == "complete" and run["gpu_hours"] == pytest.approx(3.9, abs=0.01)
     assert run["outputs"] == "data/ext/kout-k" and run["collected_at"] and "stopped_by" not in run
@@ -3072,9 +3072,9 @@ def test_collect_of_a_failed_hand_written_kernel_shows_the_log_tail(ws, monkeypa
 
 def test_stop_lines_offer_collect_for_every_kernel_and_name_the_folder_of_a_hand_written_one():
     lines = G.stop_lines("me/k", {"hours": 2.0}, "cancelled", 7100.0, ["a.npy"], False, None)
-    assert "`python -m kgkit gpu collect me/k` (into data/ext/kout-k/, with the hours it used)" in lines[1]
+    assert "`kgkit gpu collect me/k` (into data/ext/kout-k/, with the hours it used)" in lines[1]
     built = G.stop_lines("me/k", {"hours": 2.0, "cmd": "x"}, "cancelled", 7100.0, ["a.npy"], False, None)
-    assert "`python -m kgkit gpu collect me/k`." in built[1] and "kout" not in built[1]
+    assert "`kgkit gpu collect me/k`." in built[1] and "kout" not in built[1]
     assert G.kernel_output_dir("me/k") == "data/ext/kout-k"
     assert G.input_sources([], ["me/k"], "nested")[0]["dest"] == G.kernel_output_dir("me/k")
 

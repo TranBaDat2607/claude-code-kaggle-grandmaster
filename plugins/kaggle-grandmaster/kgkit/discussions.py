@@ -11,12 +11,12 @@ are cached once per machine in ``~/.kaggle-gm/meta-kaggle`` (override with ``KGK
 refreshed when older than ``--max-age`` days. The export leaves ``ForumId`` empty for every competition
 that has not ended, so this path only serves finished competitions (post-mortems, prior art).
 
-    python -m kgkit discussions sync                    # index this competition's topics -> .kaggle-gm/cache/ (git-ignored)
-    python -m kgkit discussions top -n 20 --sort votes  # votes | recent | replies | views (views: Meta Kaggle only)
-    python -m kgkit discussions search "leak|shake|cv.*lb"
-    python -m kgkit discussions solutions --competition <finished-slug>   # write-ups, ranked by the leaderboard
-    python -m kgkit discussions writeup 1 --competition <finished-slug>   # one write-up's markdown (or topic:<id>)
-    python -m kgkit discussions read <topic_id>         # full thread
+    kgkit discussions sync                    # index this competition's topics -> .kaggle-gm/cache/ (git-ignored)
+    kgkit discussions top -n 20 --sort votes  # votes | recent | replies | views (views: Meta Kaggle only)
+    kgkit discussions search "leak|shake|cv.*lb"
+    kgkit discussions solutions --competition <finished-slug>   # write-ups, ranked by the leaderboard
+    kgkit discussions writeup 1 --competition <finished-slug>   # one write-up's markdown (or topic:<id>)
+    kgkit discussions read <topic_id>         # full thread
 
 ``solutions`` reads the competition's Writeups tab through Kaggle's internal web API (``kgkit.kaggle_web``): each
 write-up with its team's rank on the private leaderboard (the public one while the competition runs). When that API

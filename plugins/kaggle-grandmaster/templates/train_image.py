@@ -13,7 +13,7 @@ Copy to src/, edit CONFIG, then:
     CUDA_VISIBLE_DEVICES=0 python src/train_image.py --name cnx --folds 0 2 4 &
     CUDA_VISIBLE_DEVICES=1 python src/train_image.py --name cnx --folds 1 3
     # on Kaggle GPUs (quota-aware, resumable, both T4s busy): see the kaggle-gpu skill
-    python -m kgkit gpu build --name cnx --hours 6 --cmd "python src/train_image.py --name cnx --folds {fold}"
+    kgkit gpu build --name cnx --hours 6 --cmd "python src/train_image.py --name cnx --folds {fold}"
 
 Speed defaults (skill compute-efficiency): AMP, channels_last model and inputs, cudnn.benchmark, fused AdamW,
 pinned memory and persistent workers. --compile adds torch.compile (Linux, sm_70+ GPUs: T4 yes, P100 no; pays on
@@ -61,7 +61,7 @@ from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 
 try:
-    import kgkit  # noqa: F401  (a copy in third_party/: `python -m kgkit vendor third_party/`)
+    import kgkit  # noqa: F401  (a copy in third_party/: `kgkit vendor third_party/`)
 except ImportError:  # <workspace>/third_party/kgkit, else the plugin's (KGKIT_HOME, set by its session hook)
     _tp = Path(__file__).resolve().parents[1] / "third_party"
     sys.path.insert(0, str(_tp) if (_tp / "kgkit").is_dir() else os.environ.get("KGKIT_HOME", ""))

@@ -1,8 +1,8 @@
 """A competition's own pages (description, evaluation, rules, data description, FAQ) as text.
 
-    python -m kgkit pages                          # page names of this competition
-    python -m kgkit pages --page evaluation        # one page as text
-    python -m kgkit pages --save reports/pages     # every page -> reports/pages/<name>.md
+    kgkit pages                          # page names of this competition
+    kgkit pages --page evaluation        # one page as text
+    kgkit pages --save reports/pages     # every page -> reports/pages/<name>.md
 
 Kaggle renders competition pages with JavaScript, so WebFetch of ``/overview`` or ``/rules`` often
 returns an empty shell. The Kaggle CLI (2.2.4+) serves the hosts' HTML: ``kaggle competitions pages``.

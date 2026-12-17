@@ -20,9 +20,9 @@ PRELOAD = {
     "solution-researcher": ["competition-recon"],
     "data-detective": ["validation-strategy"],
     "validation-auditor": ["validation-strategy", "cv-lb-debugging"],
-    "error-analyst": ["grandmaster-playbook"],
+    "error-analyst": [],  # #192: its procedure is self-contained
     "feature-engineer": ["tabular-mastery"],
-    "experiment-runner": ["grandmaster-playbook"],
+    "experiment-runner": [],  # #192: the judging rules of the playbook's §2 are in its prompt
     "ensemble-architect": ["ensembling"],
     "kernel-packager": ["code-competitions"],
 }
@@ -31,7 +31,14 @@ MODEL = {  # sonnet: reading, summarising, assembling; inherit: judgement, train
     "validation-auditor": "inherit", "data-detective": "inherit", "error-analyst": "inherit", "ensemble-architect": "inherit",
     "experiment-runner": "inherit", "feature-engineer": "inherit",
 }
-PRELOAD_BUDGET = 20_000  # characters of preloaded SKILL.md per agent, paid every time it starts
+# #190: a ceiling on every agent (at maxTurns Claude Code returns its output marked partial, and it can be resumed);
+# effort: medium for the Sonnet agents that read, summarise or assemble, the session's effort for the others
+LIMITS = {
+    "competition-analyst": (60, "medium"), "solution-researcher": (60, "medium"), "kernel-packager": (80, "medium"),
+    "validation-auditor": (40, None), "data-detective": (80, None), "error-analyst": (50, None),
+    "ensemble-architect": (80, None), "feature-engineer": (120, None), "experiment-runner": (150, None),
+}
+PRELOAD_BUDGET = 17_500  # characters of preloaded SKILL.md per agent, paid every time it starts
 
 
 def _agent(path: Path) -> tuple[dict, str]:
@@ -46,13 +53,22 @@ def _skill_fields(name: str) -> dict:
 
 
 def test_every_agent_is_covered():
-    assert {p.stem for p in AGENTS} == set(PRELOAD) == set(MODEL)
+    assert {p.stem for p in AGENTS} == set(PRELOAD) == set(MODEL) == set(LIMITS)
+
+
+@pytest.mark.parametrize("path", AGENTS, ids=lambda p: p.stem)
+def test_agent_has_a_turn_ceiling_and_its_effort(path):
+    fields, _ = _agent(path)
+    turns, effort = LIMITS[path.stem]
+    assert fields.get("maxTurns") == turns and fields.get("effort") == effort, (fields.get("maxTurns"),
+                                                                              fields.get("effort"))
+    assert effort is None or MODEL[path.stem] == "sonnet"  # a judge or a trainer keeps the session's effort
 
 
 @pytest.mark.parametrize("path", AGENTS, ids=lambda p: p.stem)
 def test_agent_preloads_its_skills_and_runs_on_its_model(path):
     fields, _ = _agent(path)
-    assert fields.get("skills") == PRELOAD[path.stem], f"{path.stem}: skills {fields.get('skills')!r}"
+    assert (fields.get("skills") or []) == PRELOAD[path.stem], f"{path.stem}: skills {fields.get('skills')!r}"
     assert fields.get("model") == MODEL[path.stem], f"{path.stem}: model {fields.get('model')!r}"
 
 
