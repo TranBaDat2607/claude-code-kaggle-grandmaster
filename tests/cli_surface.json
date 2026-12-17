@@ -367,7 +367,7 @@
   ]
  },
  "findings": {
-  "subcommands": ["add", "list", "render", "set"],
+  "subcommands": ["add", "list", "render", "set", "show"],
   "fn": "cmd_findings",
   "subcommand_dest": "action",
   "subcommand_required": true,
@@ -380,6 +380,7 @@
    {"choices": ["question", "finding"], "dest": "kind", "flags": ["--kind"], "kind": "StoreAction"},
    {"dest": "status", "flags": ["--status"], "kind": "StoreAction"},
    {"dest": "lens", "flags": ["--lens"], "kind": "StoreAction"},
+   {"dest": "answer", "flags": ["--answer"], "kind": "StoreAction"},
    {"dest": "evidence", "flags": ["--evidence"], "kind": "StoreAction"},
    {"dest": "script", "flags": ["--script"], "kind": "StoreAction"},
    {"dest": "implication", "flags": ["--implication"], "kind": "StoreAction"},
@@ -394,7 +395,8 @@
    {"dest": "by", "flags": ["--by"], "kind": "StoreAction"},
    {"dest": "search", "flags": ["--search"], "kind": "StoreAction"},
    {"const": true, "dest": "all", "flags": ["--all"], "kind": "StoreTrueAction", "nargs": 0},
-   {"default": 50, "dest": "n", "flags": ["-n"], "kind": "StoreAction", "type": "int"}
+   {"dest": "n", "flags": ["-n"], "kind": "StoreAction", "type": "int"},
+   {"const": true, "dest": "full", "flags": ["--full"], "kind": "StoreTrueAction", "nargs": 0}
   ]
  },
  "findings render": {
@@ -411,11 +413,18 @@
    {"choices": ["question", "finding"], "dest": "kind", "flags": ["--kind"], "kind": "StoreAction"},
    {"dest": "status", "flags": ["--status"], "kind": "StoreAction"},
    {"dest": "lens", "flags": ["--lens"], "kind": "StoreAction"},
+   {"dest": "answer", "flags": ["--answer"], "kind": "StoreAction"},
    {"dest": "evidence", "flags": ["--evidence"], "kind": "StoreAction"},
    {"dest": "script", "flags": ["--script"], "kind": "StoreAction"},
    {"dest": "implication", "flags": ["--implication"], "kind": "StoreAction"},
    {"dest": "idea", "flags": ["--idea"], "kind": "StoreAction", "type": "int"},
    {"dest": "by", "flags": ["--by"], "kind": "StoreAction"}
+  ]
+ },
+ "findings show": {
+  "subcommands": [],
+  "options": [
+   {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs", "nargs": "+"}
   ]
  },
  "folds": {

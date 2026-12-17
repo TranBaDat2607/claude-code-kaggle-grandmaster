@@ -25,7 +25,7 @@ Commands
   audit       check | dossier | status | record  - the experiment audit: edge checks, the dossier for
               validation-auditor, what each record still needs
   backlog     add | list | set | render | fidelity  — the ranked idea backlog (human vs GPU hours)
-  findings    add | set | list | render  — what data-detective asked of the data and found
+  findings    add | set | list | show | render  — what data-detective asked of the data and found
   challenge   tier | dossier | evidence | status | calibration | record  — data-detective's challenge of a costly
               or bold idea before it runs (GO / PROBE / DROP)
   features    search  — generate and screen thousands of candidate features on the frozen folds
@@ -218,9 +218,12 @@ _AUDIT_ACTIONS = {
 
 _FINDINGS_OPTIONS = [
     ("--kind", dict(choices=["question", "finding"], help="question (default) or finding")),
-    ("--status", dict(help="open (default) | confirmed | refuted; `list --status all` shows refuted too")),
+    ("--status", dict(help="open (default for add) | confirmed | refuted; with list, only those (`all` shows "
+                           "every status)")),
     ("--lens", dict(help="where the question came from: process | test-split | assumption | scan | signal (how "
                          "the target depends on the features) | model | failure-mode")),
+    ("--answer", dict(help="the result in one sentence (at most 120 characters), printed after the question in "
+                           "every list")),
     ("--evidence", dict(help="numbers and aggregates (never data rows: the file is committed)")),
     ("--script", dict(help="the reproducible check, e.g. src/eda/dupes.py")),
     ("--implication", dict(help="comma list: validation, ideas, audit")),
@@ -228,13 +231,14 @@ _FINDINGS_OPTIONS = [
     ("--by", dict(help="who recorded it (data-detective; competition-analyst for recon's leads); with list, only "
                        "theirs")),
     ("--search", dict(help="regex over text and evidence")),
-    ("--all", dict(action="store_true", help="include refuted")),
-    ("-n", dict(type=int, default=50)),
+    ("--all", dict(action="store_true", help="every item, refuted ones too (same as --status all)")),
+    ("-n", dict(type=int, default=None, help="items to list (default: as many as fit ~4 KB)")),
+    ("--full", dict(action="store_true", help="each item in full (evidence, script), not on one short line")),
     ("--out", dict(help="output path (default reports/findings.md)")),
 ]
 
 
-_FINDINGS_FIELDS = "--kind --status --lens --evidence --script --implication --idea --by"
+_FINDINGS_FIELDS = "--kind --status --lens --answer --evidence --script --implication --idea --by"
 
 
 _FINDINGS_ACTIONS = {
@@ -242,8 +246,9 @@ _FINDINGS_ACTIONS = {
             _FINDINGS_FIELDS),
     "set": ("update an item (options left out keep their value)",
             [("id", None, "finding id"), ("text", "*", "new text (optional)")], _FINDINGS_FIELDS),
-    "list": ("open questions first, then confirmed findings (refuted with --all or --status refuted)", [],
-             "--status --search --by --all -n"),
+    "list": ("one line each: the open questions, then the confirmed findings no idea uses yet (filters: "
+             "--status, --search, --by, --all)", [], "--status --search --by --all -n --full"),
+    "show": ("items in full", [("id", "+", "finding id(s)")], ""),
     "render": ("write reports/findings.md", [], "--out"),
 }
 

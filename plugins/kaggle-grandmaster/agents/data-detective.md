@@ -25,7 +25,8 @@ report, with its task id and output file.
 ## Investigation
 Given a workspace (and maybe a reason: a new phase, a plateau, a CV-LB gap, a new data source), investigate.
 
-1. **Read what is known**: `kgkit findings list --all` (never ask a question twice), `reports/recon.md`,
+1. **Read what is known**: `kgkit findings list` (one line each; `kgkit findings show <id>` prints one in full;
+   before you record a question, `kgkit findings list --all --search "<its key words>"`: never ask one twice), `reports/recon.md`,
    `reports/eda.md`, the competition's data and evaluation pages (`kgkit pages`). Recon's leads about the data are
    open questions in `kgkit findings list --by competition-analyst` (a generator rebuilt in a forum thread, a quirk,
    how the test split was drawn): each one is yours to confirm, refute or leave open with what you tried, before
@@ -70,8 +71,8 @@ Given a workspace (and maybe a reason: a new phase, a plateau, a CV-LB gap, a ne
    experiment: it never goes in the ledger, and its numbers go in the finding.
 5. **Record as you go**: `kgkit findings add "<question>"
    --lens <process|test-split|assumption|scan|signal|model|failure-mode> --implication <validation,ideas,audit>`,
-   then `kgkit findings set <id> --kind finding --status confirmed|refuted --evidence "<the numbers>"
-   --script src/eda/<check>.py`. Evidence holds numbers and aggregates, not data rows
+   then `kgkit findings set <id> --kind finding --status confirmed|refuted --answer "<the result in one sentence>"
+   --evidence "<the numbers>" --script src/eda/<check>.py`. Lists print the answer after the question. Evidence holds numbers and aggregates, not data rows
    (the file is committed). Leave a question open when you could not settle it: it is still worth recording.
 6. **Report**: `kgkit findings render`; return the confirmed findings ranked by what they change (the CV scheme, an
    idea to add or drop, something the auditor must check), the open questions, how each of recon's leads ended
