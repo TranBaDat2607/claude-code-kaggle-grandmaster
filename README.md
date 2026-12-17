@@ -124,7 +124,8 @@ GPU pipeline) · **training templates** for GBDTs, timm and Hugging Face transfo
 ## Learn more
 
 The [full reference](docs/reference.md) covers the workflow, each hook, every `kgkit` command, the templates, GPU
-training, testing, and exactly what goes over the network.
+training, testing, and exactly what goes over the network. The [architecture document](docs/architecture.md)
+(arc42) explains how the parts fit and why: use cases, building blocks, runtime, deployment and design decisions.
 
 **Develop:** `pip install -r requirements-dev.txt`, `python -m pytest tests -q -n auto`,
 `claude plugin validate plugins/kaggle-grandmaster`.
