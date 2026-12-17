@@ -2618,52 +2618,55 @@ def live_curve_lines(root: str | Path, kernel: str, log_text: str | None = None)
                 log_text = kaggle_for_kernel(kernel, ["kernels", "logs", kernel], timeout=120).stdout or ""
             except (OSError, subprocess.SubprocessError):
                 return []
-        entries = log_entries(log_text)
+    try:
+        entries = log_entries(log_text)  # `kaggle kernels logs` prints a JSON list of entries; session.log is text
         if entries:
             log_text = "".join(str(e.get("data") or "") for e in entries)
-    try:
         return C.live_lines(C.from_log(log_text))
     except Exception:  # noqa: BLE001  - a curve that does not read never stops a wait or a status
         return []
 
 
-def _check_curves(root: Path, kernel: str, state: dict) -> None:
+def _check_curves(root: Path, kernel: str, state: dict, log_text: str | None = None) -> None:
     """While a kernel runs: every CURVE_CHECK_EVERY_S seconds, print its curve lines when they changed, so a wait in
-    the background shows a run going wrong (NaN, divergence, past its peak) before it ends."""
-    now = time.time()
-    if state.get("last") is not None and now - state["last"] < CURVE_CHECK_EVERY_S:
+    the background shows a run going wrong (NaN, divergence, past its peak) before it ends. ``log_text``: the log the
+    machine check read at this poll, so one poll reads the log once."""
+    now = _now()
+    if state.get("last") is not None and (now - state["last"]).total_seconds() < CURVE_CHECK_EVERY_S:
         return
     state["last"] = now
-    lines = live_curve_lines(root, kernel)
+    lines = live_curve_lines(root, kernel, log_text)
     if lines and lines != state.get("lines"):
         state["lines"] = lines
         for line in lines:
             print(f"{_iso(_now())} {kernel} curve: {line}", flush=True)
 
 
-def _check_machine(root: Path, kernel: str, state: dict) -> None:
+def _check_machine(root: Path, kernel: str, state: dict) -> str | None:
     """While a GPU kernel runs: read its log every MACHINE_CHECK_EVERY_S seconds in its first MACHINE_CHECK_MIN
-    minutes, until it shows the machine is right or wrong; on a bad machine, say so once (`machine_advice`)."""
+    minutes, until it shows the machine is right or wrong; on a bad machine, say so once (`machine_advice`). Returns
+    the log it read at this poll, else None."""
     run = latest_run(root, kernel)
     if state["known"] or run_resource(run) != "GPU":
-        return
+        return None
     now = _now()
     state["first"] = state["first"] or now
     if (now - state["first"]).total_seconds() > MACHINE_CHECK_MIN * 60:
         state["known"] = True  # no verdict in the first minutes: the log will not tell
-        return
+        return None
     if state["last"] is not None and (now - state["last"]).total_seconds() < MACHINE_CHECK_EVERY_S:
-        return
+        return None
     state["last"] = now
     try:
         log = kaggle_for_kernel(kernel, ["kernels", "logs", kernel], timeout=120).stdout or ""
     except (OSError, subprocess.SubprocessError):
-        return
+        return None
     verdict, what = _machine_verdict(log, run.get("accelerator"))
     if verdict:
         state["known"] = True
     if verdict == "bad":
         print(machine_advice(root, kernel, what), flush=True)
+    return log
 
 
 def wait(root: str | Path | None, kernel: str, interval: float = 60, max_hours: float = SESSION_LIMIT_H + 1) -> str:
@@ -2694,8 +2697,7 @@ def wait(root: str | Path | None, kernel: str, interval: float = 60, max_hours: 
             last = s
         if s == "running":
             seen_running = _now()
-            _check_machine(root, kernel, machine)
-            _check_curves(root, kernel, curve_state)
+            _check_curves(root, kernel, curve_state, _check_machine(root, kernel, machine))
         if s == "queued" and not warned:
             run = latest_run(root, kernel)
             mins = queued_minutes(run)

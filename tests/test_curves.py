@@ -723,20 +723,26 @@ def test_gpu_reads_the_curve_lines_of_a_running_log():
 
     log = json.dumps([{"stream_name": "stdout", "time": 1.0, "data":
                        '[kgcurve] {"f":0,"x":2,"u":"epoch","of":4,"m":"auc","hi":1,"val":{"auc":0.81}}\n'}])
-    assert G.live_curve_lines(".", "u/k", log_text=log) == []  # log_text as given is read as plain text
+    # the JSON entries `kaggle kernels logs` prints (what the bad-machine check passes on) and plain text alike
+    assert G.live_curve_lines(".", "u/k", log_text=log)[0].startswith("fold 0: auc 0.81 at epoch 2/4")
     text = '[kgcurve] {"f":0,"x":2,"u":"epoch","of":4,"m":"auc","hi":1,"val":{"auc":0.81}}\n'
     assert G.live_curve_lines(".", "u/k", log_text=text)[0].startswith("fold 0: auc 0.81 at epoch 2/4")
 
 
 def test_gpu_wait_prints_curve_lines_when_they_change(monkeypatch, capsys):
+    import datetime as dt
+
     from kgkit import gpu as G
 
     seq = iter([["fold 0: a"], ["fold 0: a"], ["fold 0: b"]])
-    monkeypatch.setattr(G, "live_curve_lines", lambda root, k: next(seq))
-    clock = iter([0, 400, 800])
-    monkeypatch.setattr(G.time, "time", lambda: next(clock))
+    monkeypatch.setattr(G, "live_curve_lines", lambda root, k, log_text=None: next(seq))
+    t0, now = G._now(), [None]
+    monkeypatch.setattr(G, "_now", lambda: now[0])
     st: dict = {}
-    for _ in range(3):
+    for s in (0, 100, 400, 800):  # read at 0, 400 and 800: not at 100, inside CURVE_CHECK_EVERY_S
+        now[0] = t0 + dt.timedelta(seconds=s)
         G._check_curves(".", "u/k", st)
     out = capsys.readouterr().out
     assert out.count("u/k curve: fold 0: a") == 1 and out.count("u/k curve: fold 0: b") == 1
+
+
