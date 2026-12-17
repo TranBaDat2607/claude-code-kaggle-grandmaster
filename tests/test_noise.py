@@ -51,7 +51,7 @@ def _cli(*args):
 
 # ----------------------------------------------------------------------------- phase 1: predictions on the eval set
 def test_multi_column_truth_and_id_aligned_preds(hws):
-    from kgkit import cli
+    from kgkit import cli_common as cli
     from kgkit import metrics as M
 
     y = cli._truth(SPEC)

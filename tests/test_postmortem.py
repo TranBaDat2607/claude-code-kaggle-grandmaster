@@ -13,7 +13,7 @@ from types import SimpleNamespace as N
 
 import pytest
 
-from kgkit import cli
+from kgkit import cli, cli_ledger
 from kgkit import finals as FN
 from kgkit import gpu as G
 from kgkit import predictiveness as P
@@ -231,7 +231,7 @@ def test_sync_lb_wait_reads_kaggle_in_process_until_the_record_is_scored(tmp_pat
                     ({"scored": [new, old], "selected": []}, None))
     cli.main(["ledger", "sync-lb", "--wait", "0005"])
     out = capsys.readouterr().out
-    assert "0005_a17: Kaggle scored its submission." in out and sleeps == [cli.SYNC_WAIT_POLL_S] * 2
+    assert "0005_a17: Kaggle scored its submission." in out and sleeps == [cli_ledger.SYNC_WAIT_POLL_S] * 2
     assert Ledger(tmp_path).get("0005")["lb_public"] == 0.9612 and S.kaggle_list(tmp_path).exists()
 
 

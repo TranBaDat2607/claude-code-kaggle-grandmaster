@@ -220,7 +220,7 @@ def main_speedcheck(a) -> None:
     """``kgkit speedcheck FILE...``: slow patterns and the domain's compute defaults (advisory; exits 0)."""
     from pathlib import Path
 
-    from . import cli
+    from . import cli_workspace as cli
 
     for name in a.files:
         p = Path(name)

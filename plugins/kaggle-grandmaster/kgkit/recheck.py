@@ -263,7 +263,7 @@ def main_recheck(a) -> None:
         old_rc, new_rc = recs[0], recs[-1]
     boot = None
     if a.truth and old_rc.get("oof_path") and new_rc.get("oof_path"):
-        from .cli import _truth
+        from .cli_common import _truth
 
         boot = paired_bootstrap(_truth(a.truth), led.load_oof(new_rc["id"]), led.load_oof(old_rc["id"]),
                                 (st.metric if st else None) or a.metric, n_boot=a.boot)
