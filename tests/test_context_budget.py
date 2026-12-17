@@ -24,6 +24,7 @@ BUDGETS = {
     "status": 4_000,
     "backlog list": 6_000,
     "findings list": TC.LIST_BYTES + 400,  # the list, then its "more" and "not listed" lines
+    "search": 2_200,  # kgkit.search.SEARCH_BYTES and its "more" line
 }
 GROWTH = 64  # bytes a surface may gain at 10x the records: wider counts and ids, nothing per record
 SCALE = {"experiments": 500, "findings": 100, "ideas": 50, "lessons": 10}
@@ -77,11 +78,13 @@ def _brief(plugin_root, root, home) -> str:
     return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
 
 
-# The kgkit commands the skills' `!` lines run, as this test runs them (status offline: no network in tests).
+# The kgkit commands the skills' `!` lines run, as this test runs them (status offline: no network in tests), and the
+# ones skills and agents are told to run instead of reading files.
 SKILL_COMMANDS = {
     "status": ["status", "--offline", "-n", "15"],
     "backlog list": ["backlog", "list", "--all"],
     "findings list": ["findings", "list"],
+    "search": ["search", "slice", "folds", "encoding"],
 }
 
 

@@ -493,6 +493,11 @@ def cmd_backlog(a):
             i = bl.set(i["id"], exp=a.exp)
         print(f"#{i['id']} {i['idea']} (status {i['status']}, score {bl.score(i):.2f})"
               + (f": {i['result']}" if i.get("result") else ""))
+        from .search import similar_lines  # ideas and runs it may repeat: proposed twice only knowingly
+
+        for line in similar_lines(bl.root, i["idea"] + " " + (a.evidence or ""), kinds=("idea", "exp", "phase"),
+                                  skip=(("idea", str(i["id"])),)):
+            print(line)
     elif a.action == "list":
         print(bl.table(include_closed=a.all, n=a.n))
     elif a.action == "set":

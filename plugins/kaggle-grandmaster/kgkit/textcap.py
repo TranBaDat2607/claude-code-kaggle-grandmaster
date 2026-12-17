@@ -13,6 +13,8 @@ Standard library only: the session hook imports the modules that use it.
 
 from __future__ import annotations
 
+import re
+
 # Budgets in bytes of UTF-8 (about 4 bytes per token). One place, so a test can hold every surface to them.
 LIST_BYTES = 4000  # a list command's default output (findings, ...)
 HEADLINE_CHARS = 120  # one item's text in a list: a sentence, the rest is in `show`
@@ -30,6 +32,16 @@ def cut(text, n: int = HEADLINE_CHARS) -> str:
     if space >= len(keep) * 0.6:
         keep = keep[:space]
     return keep.rstrip(" ,;:-") + ELLIPSIS
+
+
+_SENTENCE_END = re.compile(r"(?<=[a-z0-9%)\]])[.!?](?=\s+[A-Z0-9\"'(])")
+
+
+def sentence(text, n: int = HEADLINE_CHARS) -> str:
+    """The first sentence of ``text`` (a rule, a result: what comes after it is the evidence), cut to ``n``."""
+    s = " ".join(str(text or "").split())
+    m = _SENTENCE_END.search(s)
+    return cut(s[: m.end()] if m else s, n)
 
 
 def size(lines) -> int:

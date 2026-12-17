@@ -11,6 +11,7 @@ allowed-tools:
   - 'Bash(kgkit challenge tier *)'
   - 'Bash(kgkit curves *)'
   - 'Bash(kgkit findings *)'
+  - 'Bash(kgkit search *)'
   - 'Bash(kgkit discussions *)'
   - 'Bash(kgkit kernels top *)'
   - 'Bash(kgkit kernels pull *)'
@@ -36,8 +37,8 @@ Workspace state and backlog when this command loaded:
 !`kgkit findings list || true`
 
 1. Read what was already tried: the backlog above (done/dropped ideas with their results; don't re-propose a
-   failed idea unless the evidence changed) and, for a longer history than the status shows,
-   `kgkit ledger list -n 50`. Check the status for a **PLATEAU** or **CROWD** line. Either one means the stack is saturated:
+   failed idea unless the evidence changed). For any idea, `kgkit search "<its key words>" --closed` finds the runs
+   and ideas already closed on it, however old (`backlog add` prints the closest too). Check the status for a **PLATEAU** or **CROWD** line. Either one means the stack is saturated:
    the last experiments added ~0, or many teams sit within noise of your score. Then rank first an idea that
    brings what the stack, the public notebooks and the public datasets lack: a new model family, a new data view
    (a representation, another granularity, the data-generation process), or a new signal. Give more members of a

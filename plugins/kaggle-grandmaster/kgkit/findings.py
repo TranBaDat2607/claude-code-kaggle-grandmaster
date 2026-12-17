@@ -356,6 +356,10 @@ def cli_findings(a):
         if a.action == "add":
             i = add(root, " ".join(a.args), **{k: v for k, v in fields.items() if v is not None})
             print(f"#{i['id']} {i['kind']} ({i['status']}): {i['text']}")
+            from .search import similar_lines  # asked before? the closest items, instead of reading them all
+
+            for note in similar_lines(root, i["text"], kinds=("finding",), skip=(("finding", str(i["id"])),)):
+                print(note)
         elif a.action == "set":
             text = " ".join(a.args[1:]) or None
             i = update(root, int(a.args[0]), text=text, **fields)

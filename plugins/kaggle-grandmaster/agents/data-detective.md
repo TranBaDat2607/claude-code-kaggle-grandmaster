@@ -26,7 +26,8 @@ report, with its task id and output file.
 Given a workspace (and maybe a reason: a new phase, a plateau, a CV-LB gap, a new data source), investigate.
 
 1. **Read what is known**: `kgkit findings list` (one line each; `kgkit findings show <id>` prints one in full;
-   before you record a question, `kgkit findings list --all --search "<its key words>"`: never ask one twice), `reports/recon.md`,
+   before you record a question, `kgkit search "<its key words>" --kind finding`: never ask one twice; `findings add`
+   also prints the closest ones), `reports/recon.md`,
    `reports/eda.md`, the competition's data and evaluation pages (`kgkit pages`). Recon's leads about the data are
    open questions in `kgkit findings list --by competition-analyst` (a generator rebuilt in a forum thread, a quirk,
    how the test split was drawn): each one is yours to confirm, refute or leave open with what you tried, before

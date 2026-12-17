@@ -1,0 +1,10 @@
+"""Commands that answer from what the workspace tracks without printing all of it: `search`, and the later
+`context`, `pin`, `note`, `journal` and `index` (docs/design: tracking at scale)."""
+
+from __future__ import annotations
+
+
+def cmd_search(a):
+    from .search import cli_search
+
+    cli_search(a)

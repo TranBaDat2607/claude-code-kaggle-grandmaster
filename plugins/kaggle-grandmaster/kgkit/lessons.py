@@ -26,7 +26,6 @@ PER_COMPETITION = 3
 TASKS = ("tabular", "cv", "nlp", "llm", "timeseries", "audio", "rl", "optimization", "recsys", "other")
 _TAG = re.compile(r"\[([a-z, ]+)\]", re.IGNORECASE)
 _ITEM = re.compile(r"^\s*(?:\d+[.)]|[-*])\s+(?P<text>\S.*)$")
-_SENTENCE_END = re.compile(r"(?<=[a-z0-9%)\]])[.!?](?=\s+[A-Z0-9\"'(])")
 
 
 def path() -> Path:
@@ -53,8 +52,7 @@ def sections(text: str) -> list[dict]:
 
 def rule(item: str) -> str:
     """A lesson's rule: its first sentence (the evidence follows it), cut to a headline."""
-    m = _SENTENCE_END.search(item)
-    return TC.cut(item[: m.end()] if m else item)
+    return TC.sentence(item)
 
 
 def short_title(title: str) -> str:

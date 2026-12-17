@@ -26,6 +26,7 @@ Commands
               validation-auditor, what each record still needs
   backlog     add | list | set | render | fidelity  — the ranked idea backlog (human vs GPU hours)
   findings    add | set | list | show | render  — what data-detective asked of the data and found
+  search      one capped search over experiments, ideas, findings, phases, pins and notes ("did we try X?")
   challenge   tier | dossier | evidence | status | calibration | record  — data-detective's challenge of a costly
               or bold idea before it runs (GO / PROBE / DROP)
   features    search  — generate and screen thousands of candidate features on the frozen folds
@@ -62,6 +63,7 @@ from .cli_experiments import (
 from .cli_finals import cmd_final, cmd_standing
 from .cli_kaggle import cmd_datasets, cmd_discussions, cmd_gpu, cmd_kernels, cmd_pages
 from .cli_ledger import cmd_ledger
+from .cli_tracking import cmd_search
 from .cli_workspace import (
     cmd_adopt, cmd_audit_repo, cmd_config, cmd_init, cmd_permissions, cmd_repo_guard, cmd_status,
     cmd_update_check, cmd_vendor, cmd_whoami,
@@ -438,6 +440,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--time-col", help="pick, timeseries: the time column of the labels file, for the time blocks")
     s.set_defaults(fn=cmd_final)
+
+    s = sub.add_parser("search", help="experiments, ideas, findings, phases, pins and notes that match, best first, "
+                                      "one line each (capped)")
+    s.add_argument("terms", nargs="+", help="words to look for")
+    s.add_argument("--kind", help="comma list of exp, idea, finding, phase, pin, note (default: all)")
+    s.add_argument("--closed", action="store_true",
+                   help="only closed records: discarded runs, done/dropped ideas, refuted findings, closed directions")
+    s.add_argument("-n", type=int, default=None, help="results to show (default: as many as fit ~2 KB)")
+    s.set_defaults(fn=cmd_search)
 
     s = sub.add_parser("standing", help="rank, team count, medal cut-offs and ties on the leaderboard Kaggle shows",
                        description="Read the whole leaderboard Kaggle shows (the private one after the end; "
