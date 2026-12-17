@@ -20,7 +20,7 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
   Runs use your plan's usage (or API billing): batch large runs with `--case` / `--tag`.
 
 ## Conventions
-- `kgkit/state.py`, `kgkit/gpu.py`, `kgkit/budget.py`, `kgkit/backlog.py`, `kgkit/adopt.py`, `kgkit/safety.py`,
+- `kgkit/state.py`, `kgkit/gpu.py` and the sections split out of it (`kgkit/gpu_quota.py`, `kgkit/gpu_runs.py`, `kgkit/gpu_build.py`, `kgkit/gpu_push.py`, `kgkit/gpu_accounts.py`, `kgkit/gpu_wait.py`, `kgkit/gpu_collect.py`, `kgkit/gpu_plan.py`), `kgkit/budget.py`, `kgkit/backlog.py`, `kgkit/adopt.py`, `kgkit/safety.py`,
   `kgkit/evalset.py`, `kgkit/finals.py`, `kgkit/audit.py`, `kgkit/progress.py`, `kgkit/speedcheck.py`, `kgkit/bench.py`,
   `kgkit/snapshot.py`, `kgkit/dag.py`, `kgkit/layout.py`, `kgkit/repoguard.py`, `kgkit/filelock.py`, `kgkit/grind.py`, `kgkit/permissions.py`, `kgkit/journey.py`, `kgkit/monitor.py`, `kgkit/kaggle_monitor_cell.py`, `kgkit/localrun.py`, `kgkit/findings.py`, `kgkit/challenge.py`, `kgkit/bias.py`, `kgkit/resolution.py`, `kgkit/provenance.py`, `kgkit/pyrun.py`, `kgkit/curves.py` (budget imports it), `kgkit/vault.py` (at import time: numpy and pandas only inside its functions),
   `kgkit/kaggle_gpu_runner.py` and everything under `hooks/` must stay **standard-library only** (hooks import them, the runner executes inside Kaggle; they must be fast and never fail closed).
