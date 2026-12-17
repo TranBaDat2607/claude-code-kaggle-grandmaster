@@ -74,7 +74,9 @@ def _walk(parser: argparse.ArgumentParser, path: tuple[str, ...], out: dict) -> 
             "const": _plain(action.const),
             "choices": _plain(list(action.choices)) if action.choices is not None else None,
             "type": _plain(action.type),
-            "required": action.required,
+            # a positional's `required` follows from its nargs, and Python 3.12.10+ derives it differently for
+            # nargs="*": the snapshot keeps nargs for positionals and `required` for options only
+            "required": action.required if action.option_strings else None,
         }
         entry["options"].append({k: v for k, v in opt.items() if v is not None and v is not False or k == "dest"})
     out[" ".join(path) or "kgkit"] = entry
