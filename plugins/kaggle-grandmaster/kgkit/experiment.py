@@ -180,6 +180,9 @@ def report_comparison(rec: dict, parent: str | None = None, truth: str | None = 
         print(f"not compared: {e}")
     except Exception as e:  # noqa: BLE001
         print(f"not compared ({type(e).__name__}: {e})")
+    cur = rec.get("curves") or {}
+    if cur.get("line"):  # L0 of its training curves; the digest is one command away
+        print(f"{cur['line']} (digest: `kgkit curves {rec['id']}`)")
     try:  # the edge checks: whether, and how, the run is audited before it is kept (a decided record: already was)
         if rec.get("decision"):
             return res
@@ -356,6 +359,7 @@ class Ledger:
         units=None,
         vault_pred: np.ndarray | None = None,
         change: dict | str | None = None,
+        curves: str | Path | None = None,
         **extra,
     ) -> dict:
         """Append an experiment. ``folds_hash`` fingerprints the CV split (``folds`` if given, else the fold
@@ -368,7 +372,10 @@ class Ledger:
         beside the arrays (see :meth:`log_units`). ``vault_pred``: predictions on the sealed vault's rows
         (``data/vault.csv``, ``kgkit.vault``), fingerprinted by ``vault_hash``; only ``kgkit vault check`` scores
         them. ``change``: the one change the run tests, ``{"summary", "kind"}`` or a summary (else KG_CHANGE and
-        KG_CHANGE_KIND), the kind one of ``kgkit.dag.KINDS``: it decides how closely the run is audited."""
+        KG_CHANGE_KIND), the kind one of ``kgkit.dag.KINDS``: it decides how closely the run is audited.
+        ``curves``: the run's output directory, whose training curves (``kgkit.curves``: ``curves/*.jsonl``, else the
+        legacy ``curve_fold<k>.json``) are copied beside the record with their digest and ``curves.png``; the
+        record's ``curves`` field holds the diagnosis (``log_curves``)."""
         if track:
             E.check_track(track)
         from . import dag as D
@@ -441,10 +448,81 @@ class Ledger:
             path = self.artifacts / exp_id / "units.npz"
             rec["units"] = {**units.save(path),
                             "path": str(path.relative_to(self.root)).replace("\\", "/")}
+        if curves is not None:
+            summary = self.log_curves(exp_id, curves, rec)
+            if summary:
+                rec["curves"] = summary
         self.dir.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(rec) + "\n")
         return rec
+
+    # ------------------------------------------------------------------ training curves
+    CURVE_KEYS = ("unit", "total", "folds", "series", "select", "source", "status", "shape", "agree", "peak_frac",
+                  "plateau_from", "kept_frac", "gap", "health", "select_tracks_val", "fold_disagree", "seed_sd", "hint_key",
+                  "hint", "line")
+
+    def curves_dir(self, rec: dict) -> Path | None:
+        """Where a record's training curves are: its own copy (``curves.path``), else the template's output folder
+        ``artifacts/<name>`` when that holds curve files (a record logged before traces were kept)."""
+        path = (rec.get("curves") or {}).get("path")
+        if path and (self.root / path).is_dir():
+            return self.root / path
+        old = self.artifacts / str(rec.get("name") or "")
+        if rec.get("name") and ((old / "curves").is_dir() or any(old.glob("curve_fold*.json"))):
+            return old
+        return None
+
+    def load_curves(self, exp_id: str) -> list[dict]:
+        """The training curves (``kgkit.curves`` traces) of a record; [] when it has none."""
+        from . import curves as C
+
+        rec = exp_id if isinstance(exp_id, dict) else self.get(exp_id)
+        d = self.curves_dir(rec)
+        return C.find(d, metric=rec.get("metric")) if d is not None else []
+
+    def log_curves(self, exp_id: str, source: str | Path, rec: dict) -> dict | None:
+        """Copy the traces of ``source`` (a run's output folder) to ``artifacts/<exp_id>/curves``, diagnose them
+        against the parent's, write ``digest.txt`` and ``curves.png`` there, and return the summary the record keeps.
+        Never raises: a run that trained is not failed by its curves."""
+        from . import curves as C
+
+        try:
+            src = Path(source)
+            # a folder of traces, or the log (or notebook) of code that writes none: parsed (`kgkit.curves.parse_log`)
+            traces = (C.parse_log(C.log_text(src)) if src.is_file() else C.find(src, metric=rec.get("metric")))
+            if not traces:
+                return None
+            dest = self.artifacts / exp_id / "curves"
+            C.save_run(traces, dest)
+            traces = C.find(dest, metric=rec.get("metric"))
+            parent, parent_id = [], rec.get("parent")
+            if parent_id:
+                try:
+                    parent = self.load_curves(parent_id)
+                except KeyError:
+                    parent = []
+            d = C.diagnose(traces, parent or None)
+            rel = str(dest.relative_to(self.root)).replace("\\", "/")
+            try:
+                from . import curveplot as CP
+
+                png, why = CP.run_figure(traces, dest / "curves.png", parent or None, title=exp_id, diag=d)
+            except Exception as e:  # noqa: BLE001
+                png, why = None, f"{type(e).__name__}: {e}"
+            d["plot"] = f"{rel}/curves.png" if png else f"skipped ({why}); `kgkit curves {exp_id} --plot` draws it"
+            (dest / "digest.txt").write_text(C.digest(traces, d, parent or None, title=exp_id,
+                                                      parent_id=parent_id if parent else None), encoding="utf-8")
+            out = {k: d[k] for k in self.CURVE_KEYS if d.get(k) is not None}
+            vs = d.get("vs_parent")
+            if vs:
+                out["vs_parent"] = {"id": parent_id, **{k: vs[k] for k in ("folds", "leads_from",
+                                                                           "reaches_parent_final_at", "end_gain",
+                                                                           "time_ratio") if k in vs}}
+            return {"path": rel, **out, "plot": d["plot"]}
+        except Exception as e:  # noqa: BLE001
+            print(f"note: training curves not kept ({type(e).__name__}: {e})")
+            return None
 
     def log_units(self, name: str, units, fold_scores: Sequence[float] | None = None, **kw) -> dict:
         """Log a run scored on a unit table (``kgkit.units``): a custom pipeline (segmentation, detection, a

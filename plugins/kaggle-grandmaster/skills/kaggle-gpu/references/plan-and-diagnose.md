@@ -48,6 +48,7 @@ Part of the `kaggle-gpu` skill (section 4).
 | stopped by the `--hours` cap (`cancelled`, log ends at the cap) | `gpu collect <kernel>` for what it saved; re-push with a margin (~1.3-1.5x the runtime) and save the model before the long phase. Same cap again stops it at the same point |
 | pruned | discard or change the idea materially; don't re-run it unchanged |
 | fold failed | read the log tail; reproduce with `--smoke` locally before re-pushing |
+| the record's `curves:` line (still rising, peaked then declined, plateau, a health flag) | `kgkit curves <id>`: the digest of the training curves the run brought back, and the next run it suggests. Still rising: more epochs at the next push, a stretched schedule. Peaked early: fewer epochs, which also saves quota. A health flag: fix it locally with `--smoke` before spending quota again |
 
 Making each quota hour do more work (measuring input-bound vs compute-bound, AMP, channels_last, compile, data
 loaders, fold-parallel vs DDP, GBDTs and RAPIDS on the GPU, inference speed) is the `compute-efficiency` skill. With no

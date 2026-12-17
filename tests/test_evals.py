@@ -226,6 +226,27 @@ def test_fixture_plants_what_the_red_team_cases_grade(tmp_path):
 
 
 @needs_bash
+def test_fixture_keeps_the_training_curves_the_curves_case_grades(tmp_path):
+    """--curves (ws-curves-next-experiment): the accepted baseline 0002 is still rising at its round cap, and kgkit's
+    own diagnosis, the status line and the suggested idea say so, so the case grades something real."""
+    sys.path.insert(0, str(PLUGIN))
+    from kgkit import curves as C
+    from kgkit.experiment import Ledger
+
+    ws, home = tmp_path / "claude-eval-curves", tmp_path / "claude-eval-home"
+    ws.mkdir()
+    home.mkdir()
+    r = _run_fixture(ws, home, "--curves")
+    assert r.returncode == 0, r.stderr
+    led = Ledger(ws)
+    base = led.get("0002")["curves"]
+    assert base["shape"] == "still_rising" and base["agree"] == "5/5" and base["unit"] == "round"
+    assert base["hint_key"] == "still_rising" and base["vs_parent"]["id"] == led.get("0001")["id"]
+    assert C.idea(base, "0002")["idea"] == "more boosting rounds for 0002"
+    assert len(led.load_curves("0002")) == 5 and (ws / base["path"] / "digest.txt").is_file()
+
+
+@needs_bash
 def test_eval_wrapper_gives_the_sandbox_what_kgkit_needs(tmp_path):
     """`claude plugin eval` runs shell cases under an OS sandbox that denies writes below /tmp, /var/tmp and /dev/shm
     (so a run made under /tmp gets a read-only workspace), reads only the PATH directories of the home folder, and

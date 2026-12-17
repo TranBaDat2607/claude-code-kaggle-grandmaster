@@ -14,6 +14,7 @@ allowed-tools:
   - 'Bash(kgkit challenge dossier *)'
   - 'Bash(kgkit challenge status *)'
   - 'Bash(kgkit challenge tier *)'
+  - 'Bash(kgkit curves *)'
   - 'Bash(kgkit exp *)'
   - 'Bash(kgkit ledger *)'
   - 'Bash(kgkit status *)'
@@ -105,5 +106,8 @@ verdict, the bookkeeping is two kgkit calls: mark the idea running, then `kgkit 
    loads into every session. Rewrite `## Current state` in CLAUDE.md only when this decision changes it (the plan,
    a direction now closed, a new standing gotcha); a longer narrative goes in `reports/journal.md`. Commit code. A
    sweep of runs is decided at once: `kgkit ledger decide 12..20 discard "<why>"`.
-8. Suggest the next experiment based on what was learned. When it changes direction (a new model family, new data,
+8. Suggest the next experiment based on what was learned, the run's training curves included: the verdict's
+   `curves:` line, and `kgkit curves <new>` for the digest and the idea it suggests (still rising: a longer
+   schedule; peaked then declined: regularize; a plateau: the gain is elsewhere; a health flag: fix it first). Queue
+   that idea with the `kgkit backlog add` line it prints when you agree. When it changes direction (a new model family, new data,
    ensembling, the final week), name the new phase first: `kgkit ledger phase "<name>"`.

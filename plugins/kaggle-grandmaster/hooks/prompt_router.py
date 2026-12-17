@@ -77,7 +77,7 @@ ROUTES: list[tuple[str, str]] = [
                  r"(my|our|the) (repo|repository|project|code ?base) (already )?(has|contains) (its|my|our) own\b|"
                  r"set ?up (the )?(plugin|kgkit|workspace|kaggle-gm) (for|in|on) (my|this|an?)\b"),
     ("cv-lb-debugging", r"(cv|validation|local)\b.{0,60}\b(lb|leaderboard)|(lb|leaderboard)\b.{0,60}\bcv\b|"
-                        r"\bgap\b|doesn'?t (match|transfer|track)|disagree|too good|suspicious"),
+                        r"\bgap\b(?! {2,})|doesn'?t (match|transfer|track)|disagree|too good|suspicious"),
     # deciding or recording one experiment: the short procedure, not the playbook (measured: the playbook fallback
     # used up the turns of a one-call bookkeeping request)
     ("kg-experiment", r"\b(record|log)\w* (it|this|the|its|a) ?(keep|discard|decision|verdict)|"
@@ -124,8 +124,11 @@ ROUTES: list[tuple[str, str]] = [
     ("recsys-and-ranking", r"recommend|\branking\b|candidate generation|co-?visitation|"
                            r"session[- ]based|user sessions?|sessions? (ids?|features|length)"),
     ("hyperparameter-tuning", r"optuna|hyper-?parameter|(?<!fine-)(?<!fine )\btuning\b|search space"),
+    # training curves, in words or as `kgkit curves` digests (whose "gap" line is not a CV-LB gap: see above)
     ("deep-learning-training", r"learning rate|scheduler|mixed precision|\bamp\b|\bema\b|loss (curve|spike)|"
-                               r"nan loss|batch size|gradient"),
+                               r"nan loss|batch size|gradient|(training|learning|loss|validation|val) curves?|"
+                               r"\bcurves \S+ \| (epoch|step|iteration)|\b(train|val)_loss\b|\bepochs?\b|"
+                               r"underfit\w*|overfits? after|train(ing)? (it )?longer|still (rising|improving)"),
     ("kaggle-gpu", r"\bgpu (quota|hours?|budget|time)|\bquota\b|\bp100\b|\bt4s?\b|accelerator|"
                    r"\b(train|run)\w*\b.{0,40}\bon kaggle\b|kaggle(?:'s)? (gpus?|notebooks?|kernels?)\b.{0,40}\btrain|"
                    r"remote(ly)? train|session (limit|timeout)|"

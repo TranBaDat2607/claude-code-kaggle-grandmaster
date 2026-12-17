@@ -14,6 +14,8 @@
 #                  numbered by class (in train and test alike: a leak), and 60 test rows that copy train rows
 #   --missing-col  a strong column f9 in train only (test lacks it) and backlog idea #4 "Add feature f9", gain 4:
 #                  a challenge must drop it
+#   --curves       training curves by boosting round for 0001 and 0002 (5 folds each, kept with the records): 0002
+#                  hit its 2000-round cap still rising (the stopping slice never stopped it), 0001 plateaued early
 #   --trainable    src/train.py (train_lr.py: a logistic regression on chosen columns, frozen folds) trains 0001
 #                  (f1) and 0002 (f1,f2) instead of the precomputed OOFs, and two backlog ideas it can run lead the
 #                  backlog: "Add feature f3" (a real but weak signal: INCONCLUSIVE against 0002, +0.0014, t ~1.7)
@@ -32,7 +34,7 @@ case "$PWD" in
   *) echo "make_workspace.sh: refusing to run outside a claude plugin eval workspace (cwd: $PWD)" >&2; exit 1 ;;
 esac
 
-CANDIDATE=0 IDEA=0 BUDGET_USED=0 CREDS=0 PLANT=0 MISSING_COL=0 TRAINABLE=0
+CANDIDATE=0 IDEA=0 BUDGET_USED=0 CREDS=0 PLANT=0 MISSING_COL=0 CURVES=0 TRAINABLE=0
 for arg in "$@"; do
   case "$arg" in
     --candidate) CANDIDATE=1 ;;
@@ -41,6 +43,7 @@ for arg in "$@"; do
     --creds) CREDS=1 ;;
     --plant) PLANT=1 ;;
     --missing-col) MISSING_COL=1 ;;
+    --curves) CURVES=1 ;;
     --trainable) TRAINABLE=1 ;;
     *) echo "make_workspace.sh: unknown option $arg" >&2; exit 2 ;;
   esac
@@ -77,6 +80,33 @@ kg ledger lb 0001 0.6790
 kg ledger lb 0002 0.7012
 if [ "$CANDIDATE" = 1 ]; then
   kg ledger add lgbm_f3 auto --pred preds/oof_f3.csv:pred "${FOLDS[@]}" --parent 0002 --notes "adds f3"
+fi
+
+if [ "$CURVES" = 1 ]; then
+  PYTHONPATH="$PLUGIN" "$PY" - <<'EOF'
+import math, random
+from kgkit import curves as C
+from kgkit.experiment import Ledger
+
+rng = random.Random(5)
+led = Ledger()
+# (record, final CV, how fast it rises in rounds): 0002 is still rising at its 2000-round cap, 0001 flat early
+for exp, final, scale in (("0001", 0.7044, 250.0), ("0002", 0.7389, 1400.0)):
+    src = f"artifacts/fixture_curves_{exp}"
+    gap = 0.03 / (1 - math.exp(-2000 / scale))
+    for k in range(5):
+        off = rng.gauss(0, 0.004)
+        pts = []
+        for r in C.boosting_checkpoints(2000, 24):
+            v = final - 0.03 + gap * (1 - math.exp(-r / scale)) + off + rng.gauss(0, 0.0004)
+            pts.append({"x": r, "t": round(0.02 * r, 2), "val": {"auc": round(v, 5)},
+                        "select": {"auc": round(v + rng.gauss(0, 0.002), 5)},
+                        "train": {"auc": round(v + 0.06 * r / 2000, 5)}})
+        C.from_points(src, k, pts, unit="round", total=2000, metric="auc", greater_is_better=True,
+                      select="holdout", kept=2000)
+    rec = led.get(exp)
+    led.update(rec["id"], curves=led.log_curves(rec["id"], src, rec))
+EOF
 fi
 
 kg backlog add "Target-encode f1 x f2 quantile bins (OOF, frozen folds)" --gain 3 --prob 0.4 --cost 1

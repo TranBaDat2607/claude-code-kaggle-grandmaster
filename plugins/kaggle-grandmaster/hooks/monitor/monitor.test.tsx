@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Kernel, KernelLive } from '../../types'
 import { describe, lastLine } from './describe'
 import { type Paths, accountsBrief, editRegistry, parseKgmon, parseQuota, status, utc } from './kaggle'
-import { HISTORY_MAX, LiveTracker, parseProgress, spark } from './live'
+import { HISTORY_MAX, LOSS_MAX, LiveTracker, curveNotes, curveSpark, curveState, parseKgcurve, parseProgress, spark } from './live'
 import { etime, parseGpus } from './probe'
 import { age, clockOf, endNotes, limitText, runOf, toastKey } from './session'
 
@@ -454,6 +454,88 @@ test('a running kernel opens to its history, progress and log, and closes to one
   expect(await ui.find({ type: 'Text', text: /step 818 loss/ })).toBeUndefined()
   // closed, the card keeps its border
   expect((await ui.find({ key: 'live-u2/train-a' }))?.props).toMatchObject(border)
+  await ui.unmount()
+})
+
+// ----------------------------------------------------------------------------- training curves
+const kgcurve = (j: Record<string, unknown>) => `[fold] [kgcurve] ${JSON.stringify(j)}`
+
+test('[kgcurve] lines become per-fold curves: evaluations, live loss, a resumed fold, never the tail', () => {
+  expect(parseKgcurve('loss 0.3')).toBeUndefined()
+  expect(parseKgcurve('[kgcurve] {broken')).toBeUndefined()
+  const tr = new LiveTracker()
+  for (let e = 1; e <= 6; e++) {
+    tr.curve(parseKgcurve(kgcurve({ f: 0, x: e - 0.5, u: 'epoch', of: 12, m: 'auc', hi: 1, live: 1, train: { loss: 0.7 - 0.05 * e } }))!)
+    tr.curve(parseKgcurve(kgcurve({ f: 0, x: e, u: 'epoch', of: 12, m: 'auc', hi: 1, val: { auc: 0.8 + 0.01 * e, loss: 0.5 }, ref: 0.81 }))!)
+  }
+  tr.curve(parseKgcurve(kgcurve({ f: 1, x: 1, u: 'epoch', of: 12, m: 'auc', hi: 1, val: { auc: 0.7 }, health: { nan_steps: 3 } }))!)
+  expect(tr.tail).toEqual([])
+  const [c0, c1] = tr.curves
+  expect(c0!.pts.length).toBe(6)
+  expect(c0!.loss.length).toBe(6)
+  expect(c0!.ref).toBe(0.81)
+  expect(c1!.nanSteps).toBe(3)
+  // resumed from epoch 3: the points after it are replaced
+  tr.curve(parseKgcurve(kgcurve({ f: 0, x: 3, u: 'epoch', of: 12, m: 'auc', hi: 1, val: { auc: 0.7 } }))!)
+  expect(tr.curves[0]!.pts.map(p => p[0])).toEqual([1, 2, 3])
+  for (let i = 0; i < 300; i++) tr.curve({ f: 0, x: 3, live: 1, train: { loss: 0.3 } })
+  expect(tr.curves[0]!.loss.length).toBeLessThanOrEqual(LOSS_MAX)
+})
+
+test('a curve is rising, flat or past its peak beyond its own noise; NaN and divergence are flagged', () => {
+  const base = { fold: 0, unit: 'epoch', of: 10, metric: 'auc', hi: true, loss: [0.7, 0.5, 0.4], nanSteps: 0 }
+  const at = (vs: number[]) => vs.map((v, i) => [i + 1, v] as [number, number])
+  expect(curveState({ ...base, pts: at([0.8, 0.82]) }).shape).toBe('early')
+  expect(curveState({ ...base, pts: at([0.8, 0.82, 0.84, 0.86, 0.88]) }).shape).toBe('rising')
+  expect(curveState({ ...base, pts: at([0.8, 0.85, 0.8501, 0.8499, 0.85, 0.8502]) }).shape).toBe('flat')
+  const peak = curveState({ ...base, pts: at([0.8, 0.86, 0.9, 0.88, 0.85, 0.82]) })
+  expect(peak.shape).toBe('past_peak')
+  expect(peak.best).toEqual([3, 0.9])
+  // lower is better: a falling logloss is rising
+  expect(curveState({ ...base, metric: 'logloss', hi: false, pts: at([0.6, 0.55, 0.5, 0.45]) }).shape).toBe('rising')
+  expect(curveState({ ...base, pts: at([0.8]), nanSteps: 2 }).health).toEqual(['nan'])
+  expect(curveState({ ...base, pts: [], loss: [0.7, 0.3, 0.5, 0.9] }).health).toEqual(['diverged'])
+  const notes = curveNotes([{ ...base, pts: at([0.8, 0.86, 0.9, 0.88, 0.85, 0.82]), nanSteps: 4 }])
+  expect(notes.map(n => n.tone)).toEqual(['error', 'warning'])
+  expect(notes[0]!.text).toMatch(/^NaN loss in 4 training steps \(fold 0\)/)
+  expect(notes[1]!.text).toBe('auc is past its peak (fold 0): 0.82 now, 0.9 at epoch 3, beyond its noise.')
+})
+
+test('a curve sparkline sits on its schedule: the blank on the right is the schedule left', () => {
+  const pts: [number, number][] = [[1, 0.8], [2, 0.85], [3, 0.9]]
+  const s = curveSpark(pts, 12, true, 12)
+  expect(s).toHaveLength(12)
+  expect(s.trimEnd().length).toBe(3)
+  expect(s[0]).toBe('▁')
+  expect(s[2]).toBe('█')
+  // 3 evaluations of 6 over 12 columns: the columns between them are drawn, not left blank
+  expect(curveSpark([[1, 0.8], [3, 0.9]], 6, true, 12).trim()).not.toMatch(/ /)
+  // lower is better is drawn better-up
+  expect(curveSpark([[1, 0.6], [2, 0.4]], undefined, false, 2)).toBe('▁█')
+  // noise is not stretched: a tiny range drawn within a wider span stays mid-height
+  expect(curveSpark([[1, 0.9], [2, 0.9001]], undefined, true, 2, 0.01)).toMatch(/^[▄▅]{2}$/)
+})
+
+test('a running kernel draws its curves open and a short line folded; warnings show folded too', async ($, on) => {
+  const now = Date.UTC(2026, 10, 6, 12)
+  on('clock.now', () => ({ value: now }))
+  const seeded: Record<string, unknown> = runningKernels(now, ['u2/train-a'])
+  const live = (seeded.live as { value: Record<string, KernelLive> }).value
+  live['u2/train-a']!.curves = [{
+    fold: 0, unit: 'epoch', of: 12, metric: 'auc', hi: true, nanSteps: 0, valLoss: 0.4011, ref: 0.8912,
+    pts: [[1, 0.871], [2, 0.887], [3, 0.897], [4, 0.9031], [5, 0.8995], [6, 0.89]],
+    loss: [0.62, 0.5, 0.41, 0.35, 0.32, 0.31],
+  }]
+  on('state.get', ($, e, next) => (e.key in seeded ? { value: { value: seeded[e.key], version: 1 } } : next(e)))
+  on('store.set', () => ({ value: undefined }))
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /^AUC$/ }))?.text).toBe('AUC')
+  expect((await ui.find({ type: 'Text', text: /0\.89 · best 0\.9031 @ep4 · past its peak · vs baseline -0\.0012$/ }))?.text).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /train 0\.31 · val 0\.4011/ }))?.text).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /auc is past its peak \(fold 0\)/ }))?.text).toBeDefined()
+  await ui.press({ key: 'card-u2/train-a' })
+  expect((await ui.find({ type: 'Text', text: /step 820\/858 · epoch 1\.9 · AUC 0\.89 ↓/ }))?.text).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /└ auc is past its peak/ }))?.text).toBeDefined()
   await ui.unmount()
 })
 

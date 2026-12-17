@@ -114,6 +114,8 @@ export type KernelLive = {
   stats?: LiveStats
   /** The newest progress its training log reported. */
   progress?: Progress
+  /** Its training curves, one per fold, from the `[kgcurve]` lines its log carries (kgkit.curves). */
+  curves?: CurveLive[]
   /** Its script has ended: the log shows the notebook converted to HTML (Kaggle then saves the outputs), or
    * nbconvert's error. `at`: when (local clock, ms), when the log tells it. */
   scriptEnd?: { at?: number; isError: boolean }
@@ -149,6 +151,28 @@ export type LiveStats = {
   /** Per GPU, by position in the reading. */
   gpuAvg?: number[]
   gmemPeak?: number[]
+}
+
+/** One fold's training curve as its `[kgcurve]` lines tell it: the metric at each evaluation, the training loss. */
+export type CurveLive = {
+  fold: number | null
+  /** The schedule's unit: epoch, step, round, ... */
+  unit: string
+  /** The schedule's length in that unit, when the script gave it. */
+  of?: number
+  /** The metric drawn: the competition metric on the scored fold, else on the stopping slice, else the val loss. */
+  metric: string
+  /** Higher is better for that metric. */
+  hi: boolean
+  /** [x, value] at each evaluation, oldest first (a resumed fold replaces the points from its checkpoint on). */
+  pts: [number, number][]
+  /** The training loss over the run (evaluations and the live points between them), thinned, oldest first. */
+  loss: number[]
+  valLoss?: number
+  /** The baseline's metric at the newest evaluation's fraction of the schedule, when the run prunes against one. */
+  ref?: number
+  /** Training steps whose loss was not finite, over the run. */
+  nanSteps: number
 }
 
 /** Where a training log says it is: `step 820/858`. */

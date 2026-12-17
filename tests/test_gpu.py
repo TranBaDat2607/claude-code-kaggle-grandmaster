@@ -43,7 +43,7 @@ folds = pd.read_csv("data/folds.csv")["fold"].to_numpy()
 out = Path("artifacts") / a.name
 out.mkdir(parents=True, exist_ok=True)
 for f in ([] if a.assemble else a.folds):
-    tb = TrainBudget(out, f, a.epochs, True)
+    tb = TrainBudget(out, f, a.epochs, True, metric="auc")
     stopped = None
     for e in range(a.epochs):
         tb.start_epoch()
@@ -72,7 +72,7 @@ if all(( out / f"fold{f}_oof.npy").exists() for f in all_folds):
         idx = np.load(out / f"fold{f}_idx.npy")
         oof[idx] = np.load(out / f"fold{f}_oof.npy")
         scores.append(float(oof[idx].mean()))
-    rec = Ledger().log(a.name, float(np.mean(scores)), fold_scores=scores, oof=oof, test_pred=np.zeros(4))
+    rec = Ledger().log(a.name, float(np.mean(scores)), fold_scores=scores, oof=oof, test_pred=np.zeros(4), curves=out)
     print("logged", rec["id"])
 '''
 
@@ -438,6 +438,9 @@ def test_runner_end_to_end_and_collect(gws, tmp_path):
     assert rec["id"].startswith("0002_") and rec["remote"]["kernel"] == "tester/fk-train"
     assert rec["remote"]["gpus"] == ["fake-gpu", "fake-gpu"] and rec["gpu_hours"] >= 0
     assert Ledger(gws).load_oof(rec["id"]).shape == (40,)
+    # the training curves came back with the record, under its new id
+    assert rec["curves"]["path"] == f"artifacts/{rec['id']}/curves" and rec["curves"]["folds"] == 4
+    assert len(Ledger(gws).load_curves(rec["id"])) == 4
     assert rec["folds_hash"] == Ledger(gws)._folds_hash(None)  # same frozen split remotely and locally
     run = G.runs(gws)[-1]
     assert run["status"] == "collected" and run["exp_ids"] == [rec["id"]] and run["gpu_hours"] is not None

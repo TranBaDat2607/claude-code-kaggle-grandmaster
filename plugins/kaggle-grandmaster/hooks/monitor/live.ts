@@ -1,4 +1,4 @@
-import type { LiveStats, Progress, Sample } from '../../types'
+import type { CurveLive, LiveStats, Progress, Sample } from '../../types'
 import type { Reading } from './kaggle'
 
 /** Samples a sparkline draws from: when more arrive, neighbours are merged, so they stay evenly spaced over the run. */
@@ -64,6 +64,173 @@ export function parseProgress(line: string): Progress | undefined {
   return undefined
 }
 
+// ----------------------------------------------------------------------------- training curves ([kgcurve] lines)
+const CURVE_TAG = '[kgcurve] '
+/** Training-loss values a curve keeps: when more arrive, neighbours are averaged. */
+export const LOSS_MAX = 96
+const EVALS_MAX = 400
+
+const group = (j: Record<string, unknown>, g: string): Record<string, unknown> | undefined => {
+  const v = j[g]
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined
+}
+
+/** The JSON a `[kgcurve]` line carries (kgkit.curves.Trace._echo), or undefined for any other line. */
+export function parseKgcurve(line: string): Record<string, unknown> | undefined {
+  const at = line.indexOf(CURVE_TAG)
+  if (at < 0) return undefined
+  try {
+    const j = JSON.parse(line.slice(at + CURVE_TAG.length).trim()) as unknown
+    return j && typeof j === 'object' && !Array.isArray(j) && num((j as Record<string, unknown>).x) !== undefined
+      ? (j as Record<string, unknown>)
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Adds one `[kgcurve]` record to the curves of a log, by fold. */
+export function addCurvePoint(curves: CurveLive[], j: Record<string, unknown>): void {
+  const fold = num(j.f) ?? null
+  let c = curves.find(x => x.fold === fold)
+  const m = typeof j.m === 'string' && j.m ? j.m : undefined
+  if (!c) {
+    c = { fold, unit: typeof j.u === 'string' ? j.u : 'epoch', metric: m ?? 'loss', hi: m ? j.hi !== 0 : false, pts: [], loss: [], nanSteps: 0 }
+    const of = num(j.of)
+    if (of) c.of = of
+    curves.push(c)
+    curves.sort((a, b) => (a.fold ?? -1) - (b.fold ?? -1))
+  }
+  const train = group(j, 'train')
+  const val = group(j, 'val')
+  const health = group(j, 'health')
+  const loss = num(train?.loss)
+  if (loss !== undefined) {
+    c.loss.push(loss)
+    if (c.loss.length > LOSS_MAX) {
+      const thinned: number[] = []
+      for (let i = 0; i + 1 < c.loss.length; i += 2) thinned.push((c.loss[i]! + c.loss[i + 1]!) / 2)
+      if (c.loss.length % 2) thinned.push(c.loss[c.loss.length - 1]!)
+      c.loss = thinned
+    }
+  }
+  c.nanSteps += num(health?.nan_steps) ?? 0
+  if (j.live) return
+  const x = num(j.x)!
+  const v = m ? (num(val?.[m]) ?? num(group(j, 'select')?.[m])) : num(val?.loss)
+  // a resumed fold re-evaluates from its checkpoint: what came after it is replaced
+  c.pts = c.pts.filter(p => p[0] < x)
+  if (v !== undefined) c.pts.push([x, v])
+  if (c.pts.length > EVALS_MAX) c.pts = c.pts.filter((_, i) => i % 2 === 0 || i === c!.pts.length - 1)
+  const vl = num(val?.loss)
+  if (vl !== undefined) c.valLoss = vl
+  const ref = num(j.ref)
+  if (ref !== undefined) c.ref = ref
+  else delete c.ref
+}
+
+export type CurveState = {
+  /** rising, flat, past its peak (beyond the curve's own noise), or too few evaluations to tell. */
+  shape: 'rising' | 'flat' | 'past_peak' | 'early'
+  /** The newest value, the best one and where it was. */
+  last?: [number, number]
+  best?: [number, number]
+  /** How far a change must go to count: three times the curve's jitter (the spread around its neighbours' line). */
+  tol: number
+  /** Health flags: non-finite losses, a training loss that diverges. */
+  health: ('nan' | 'diverged')[]
+}
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b)
+  const m = s.length >> 1
+  return s.length ? (s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2) : 0
+}
+
+/** What a running curve shows so far (the rules of kgkit.curves, simplified for a live view). */
+export function curveState(c: CurveLive): CurveState {
+  const health: CurveState['health'] = []
+  if (c.nanSteps > 0) health.push('nan')
+  const L = c.loss
+  if (L.length >= 3) {
+    const lo = Math.min(...L)
+    if (L[L.length - 1]! > 1.5 * lo + 1e-12 && L[L.length - 1]! > L[0]! && L[L.length - 1]! >= L[L.length - 2]!) health.push('diverged')
+  }
+  const P = c.pts
+  if (!P.length) return { shape: 'early', tol: 0, health }
+  const sign = c.hi ? 1 : -1
+  const s = P.map(p => sign * p[1])
+  let ib = 0
+  s.forEach((v, i) => (v > s[ib]! ? (ib = i) : undefined))
+  const last = P[P.length - 1]!
+  const best = P[ib]!
+  const res: number[] = []
+  for (let i = 1; i + 1 < P.length; i++) {
+    const [x0, x1, x2] = [P[i - 1]![0], P[i]![0], P[i + 1]![0]]
+    const line = x2 > x0 ? s[i - 1]! + ((s[i + 1]! - s[i - 1]!) * (x1 - x0)) / (x2 - x0) : (s[i - 1]! + s[i + 1]!) / 2
+    res.push(Math.abs(s[i]! - line))
+  }
+  const tol = Math.max(3 * median(res), 1e-4 * Math.abs(best[1]), 1e-12)
+  if (P.length < 3) return { shape: 'early', last, best, tol, health }
+  const n = s.length
+  if (s[ib]! - s[n - 1]! > tol && ib < n - 1) return { shape: 'past_peak', last, best, tol, health }
+  if (s[n - 1]! - s[Math.max(0, n - 3)]! > tol) return { shape: 'rising', last, best, tol, health }
+  return { shape: 'flat', last, best, tol, health }
+}
+
+/** A sparkline of a curve's evaluations placed by their fraction of the schedule (``of``), so the blank on the right
+ * is the schedule still to run; better is up. Columns between two evaluations are interpolated. Without ``of``: the
+ * points left to right. ``minSpan``: the least value range drawn, so noise is not stretched into cliffs. */
+export function curveSpark(pts: [number, number][], of: number | undefined, hi: boolean, width: number, minSpan = 0): string {
+  if (width <= 0) return ''
+  if (!pts.length) return ' '.repeat(width)
+  const s = pts.map(p => (hi ? p[1] : -p[1]))
+  let lo = Math.min(...s)
+  let top = Math.max(...s)
+  if (top - lo < minSpan) {
+    const mid = (top + lo) / 2
+    lo = mid - minSpan / 2
+    top = mid + minSpan / 2
+  }
+  const norm = (v: number) => (top > lo ? (v - lo) / (top - lo) : 0.5)
+  if (!of) return spark(s.map(norm), width)
+  const cols: (number | undefined)[] = Array.from({ length: width }, () => undefined)
+  // the column whose share of the schedule ends at x: the first evaluation of 12 epochs in 12 columns is column 0
+  const at = (x: number) => Math.max(0, Math.min(width - 1, Math.ceil((x / of) * width - 1e-9) - 1))
+  const xs = pts.map(p => at(p[0]))
+  for (let i = 0; i < pts.length; i++) {
+    cols[xs[i]!] = norm(s[i]!)
+    if (i > 0 && xs[i]! - xs[i - 1]! > 1) {
+      for (let c = xs[i - 1]! + 1; c < xs[i]!; c++) {
+        const f = (c - xs[i - 1]!) / (xs[i]! - xs[i - 1]!)
+        cols[c] = norm(s[i - 1]! + f * (s[i]! - s[i - 1]!))
+      }
+    }
+  }
+  return spark(cols, width)
+}
+
+/** The value as a short number: 0.9012, 0.0003, 1.2e-5, 1234. */
+export function short(v: number): string {
+  if (v !== 0 && (Math.abs(v) < 1e-4 || Math.abs(v) >= 1e5)) return v.toExponential(1)
+  return String(Number(v.toPrecision(4)))
+}
+
+/** The card's notes from a kernel's curves: NaN losses and a diverging loss (errors), a metric past its peak
+ * beyond its noise (a warning). Shown folded too: a run going wrong is worth knowing before the card is opened. */
+export function curveNotes(curves: CurveLive[] | undefined): { text: string; tone: 'error' | 'warning' }[] {
+  const out: { text: string; tone: 'error' | 'warning' }[] = []
+  for (const c of curves ?? []) {
+    const st = curveState(c)
+    const f = c.fold !== null ? ` (fold ${c.fold})` : ''
+    if (st.health.includes('nan')) out.push({ text: `NaN loss in ${c.nanSteps} training step${c.nanSteps === 1 ? '' : 's'}${f}: fix the instability before comparing this run.`, tone: 'error' })
+    if (st.health.includes('diverged')) out.push({ text: `Training loss is diverging${f}: ${short(Math.min(...c.loss))} at best, ${short(c.loss[c.loss.length - 1]!)} now.`, tone: 'error' })
+    if (st.shape === 'past_peak' && st.best && st.last)
+      out.push({ text: `${c.metric} is past its peak${f}: ${short(st.last[1])} now, ${short(st.best[1])} at ${c.unit} ${short(st.best[0])}, beyond its noise.`, tone: 'warning' })
+  }
+  return out
+}
+
 function merge(a: Sample, b: Sample): Sample {
   const avg = (x?: number, y?: number) => (x === undefined ? y : y === undefined ? x : (x + y) / 2)
   const avgs = (x?: number[], y?: number[]) =>
@@ -82,6 +249,8 @@ export class LiveTracker {
   private sums = { n: 0, cpu: 0, cpuN: 0, gpu: [] as number[], gpuN: 0, ramPeak: undefined as number | undefined, gmemPeak: [] as number[] }
   tail: string[] = []
   progress: Progress | undefined
+  /** Its training curves, one per fold (`[kgcurve]` lines). */
+  curves: CurveLive[] = []
   /** When the kernel's clock started (Unix seconds): the earliest `t0` of its readings. */
   t0: number | undefined
   /** Its script has ended (SCRIPT_END_RE, SCRIPT_ERROR_RE); `t`: the kernel's time at the last reading before. */
@@ -135,6 +304,11 @@ export class LiveTracker {
       this.hist = thinned
       this.stride *= 2
     }
+  }
+
+  /** A `[kgcurve]` record (parseKgcurve): a point of a fold's training curve, never a line of the tail. */
+  curve(j: Record<string, unknown>) {
+    addCurvePoint(this.curves, j)
   }
 
   /** A log line other than a reading. */

@@ -197,6 +197,9 @@ def _wait_setup(ws, monkeypatch, log, statuses):
                        "resource": "GPU", "hours": 9.5, "pushed_at": G._iso(G._now()), "status": "pushed",
                        "dir": "kern"})
     it, last = iter(statuses), [None]
+    # these tests count the bad-machine check's reads; the curve check (a read every CURVE_CHECK_EVERY_S for the
+    # whole run) is out of their window, and test_one_poll_reads_the_log_once checks the two together
+    monkeypatch.setattr(G, "CURVE_CHECK_EVERY_S", 10 ** 9)
 
     def status(kernel):
         last[0] = next(it, last[0])
@@ -240,6 +243,19 @@ def test_wait_gives_up_on_a_log_without_a_verdict(ws, monkeypatch, capsys):
     G.wait(ws, "me/x-train", interval=60)
     n = calls.count(["kernels", "logs"])
     assert 2 <= n <= G.MACHINE_CHECK_MIN * 60 / G.MACHINE_CHECK_EVERY_S + 1
+
+
+def test_one_poll_reads_the_log_once(ws, monkeypatch, capsys):
+    """The machine check and the curve check share the poll's read; after the verdict, the curve check alone reads
+    the log every CURVE_CHECK_EVERY_S and prints the curve lines when they change."""
+    Clock(monkeypatch)
+    log = _log(_reading(2, want=2), '[kgcurve] {"f":0,"x":1,"u":"epoch","of":10,"m":"auc","hi":1,"val":{"auc":0.8}}')
+    calls = _wait_setup(ws, monkeypatch, log, ["running"] * 11 + ["complete"])
+    monkeypatch.setattr(G, "CURVE_CHECK_EVERY_S", 300)
+    G.wait(ws, "me/x-train", interval=60)
+    out = capsys.readouterr().out
+    assert calls.count(["kernels", "logs"]) == 3  # minute 0 (both checks), then the curve check at 5 and 10
+    assert out.count("me/x-train curve: fold 0: auc 0.8 at epoch 1/10") == 1 and "bad machine" not in out
 
 
 def test_a_run_stopped_by_a_bad_machine_says_so(ws, monkeypatch, capsys):

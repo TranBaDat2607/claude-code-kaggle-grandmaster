@@ -74,6 +74,8 @@ does around the existing work: submission logging and the daily budget, the sess
      [--test <test preds>] --truth <train FILE:target> --folds <FILE:fold> --source notebook --notes "<origin>"`
      so the CV is recomputed on the repo's folds and the run is blendable;
    - with a score only: `kgkit ledger add <name> <cv> <notes>`;
+   - either way, a training log or a notebook with saved outputs: add `--curves <file>` (parsed: HF Trainer,
+     Keras, Lightning, tqdm, `epoch 3 loss 0.41 val auc 0.91`), so `kgkit curves <id>` can say how it trained;
    - with no validation score at all (a fork of public notebooks, a blend with public files):
      `kgkit ledger add <name> lb-only <notes>`, then attach its public score.
    Attach public scores: `kgkit ledger sync-lb` attaches them to every record a submission's

@@ -3441,7 +3441,8 @@ def test_brief_and_plan_with_accounts_never_read(ws, tmp_path, monkeypatch):
 def test_plan_counts_the_other_accounts_hours_once_read(ws, tmp_path, monkeypatch):
     _registry(tmp_path, monkeypatch)
     st = S.load(ws)
-    st.deadline = (dt.date.today() + dt.timedelta(days=2)).isoformat()  # < 72 h of wall time
+    st.deadline = (dt.date.today() + dt.timedelta(days=1)).isoformat()  # 24-48 h of wall time: under
+    # the 69 GPU-hours at any time of day (two days ahead gave ~70 h before 03:00 UTC, and the plan said QUOTA-BOUND)
     st.save(ws)
     soon = G._iso(G._now() + dt.timedelta(days=5)).replace("Z", "")
     _quota(ws, gpu_left=9.0, refresh=soon + "Z")

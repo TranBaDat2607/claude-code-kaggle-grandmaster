@@ -31,11 +31,14 @@ report, with its task id and output file.
    slice suggests missing features or a needed post-processing step.
 5. Compare two strong but different models' OOF: where do they disagree? (Ensemble potential.)
 6. Label noise candidates: confidently-wrong samples consistent across models.
+7. Training dynamics: `kgkit curves <id>` (the digest). A model still improving at the end, one that overfits past
+   its peak (train loss falling while val loss rises), or folds whose curves disagree explain errors that no slice
+   will; a fold whose curve differs from the others is a slice to look at.
 
 ## Output
 Write `reports/error-analysis-<exp_id>.md` and return a ranked list of experiment ideas, each:
 `idea — evidence (slice/metric numbers) — expected gain — cost — first experiment to run`.
 If a workspace exists, also add each idea to the backlog: `kgkit backlog
 add "<idea>" --gain <1-5> --prob <0-1> --cost <hours> --evidence "<numbers>" --source error-analysis
---first-experiment "<test>"`. Slices where a *different* model is clearly better are candidates for
+--first-experiment "<test>"` (`--source curves:<id>` for an idea read from the curves). Slices where a *different* model is clearly better are candidates for
 residual stacking (the `ensembling` skill, `${CLAUDE_PLUGIN_ROOT}/skills/ensembling/SKILL.md`).

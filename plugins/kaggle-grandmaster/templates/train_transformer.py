@@ -71,6 +71,10 @@ try:  # a kgkit vendored before #134 has no screens: every run is then a full ru
     from kgkit import screen as SC
 except ImportError:
     SC = None
+try:  # a kgkit vendored before training curves: the run trains and logs without them
+    from kgkit import curves as CV
+except ImportError:
+    CV = None
 try:  # a kgkit vendored before #141 has no vault: its split has no VAULT rows
     from kgkit.cv import VAULT
 except ImportError:
@@ -259,6 +263,21 @@ def to_pred(task, logits):
     if task in ("binary", "multilabel"):
         return logits.sigmoid()
     return logits
+
+
+def pred_loss(task, pred, y):
+    """The training loss computed on predictions (after softmax / sigmoid): the validation loss the training curve
+    sets beside the training loss, so a widening gap shows."""
+    eps = 1e-7
+    pred = np.asarray(pred, dtype=np.float64)
+    if task == "multiclass":
+        p = np.clip(pred, eps, 1.0)
+        return float(-np.mean(np.log(p[np.arange(len(p)), np.asarray(y).astype(int).reshape(-1)])))
+    if task in ("binary", "multilabel"):
+        p = np.clip(pred, eps, 1 - eps)
+        t = np.asarray(y, dtype=np.float64).reshape(p.shape)
+        return float(-np.mean(t * np.log(p) + (1 - t) * np.log(1 - p)))
+    return float(np.mean((pred.reshape(-1) - np.asarray(y, dtype=np.float64).reshape(-1)) ** 2))
 
 
 @torch.no_grad()
@@ -555,9 +574,15 @@ def main():
         # best: best val score so far (progress, pruning); kept/kept_pred: the evaluation that becomes the OOF
         best, kept, kept_pred, start_epoch = metric.worst(), metric.worst(), None, 0
         es_best, es_bad, early = None, 0, None  # holdout: best score on the held-out slice, evals since, early stop
+        kept_x = None  # the epoch's last evaluation kept its checkpoint: marked on the curve after end_epoch
         # pruning judges the score this run keeps: its last evaluation, or with --select best its best one (#119)
+        resume = out_dir / f"fold{fold}_resume.pt"
+        curving = CV is not None and not a.smoke
+        # the training curve (kgkit.curves) beside the pruning curve, with every evaluation; a smoke run writes neither
         budget = TrainBudget(out_dir, fold, cfg["epochs"], metric.greater_is_better,
-                             mode="best" if cfg["select"] == "best" else "last")
+                             mode="best" if cfg["select"] == "best" else "last",
+                             **(dict(metric=metric.name, select=cfg["select"], resume=resume.exists()) if curving
+                                else {}))
         if a.bench:
             def bench_step(batch):  # one optimiser step per batch, the cost of a training step
                 labels = batch.pop("labels")
@@ -574,7 +599,6 @@ def main():
             model.train()
             bench(a.bench, dl, bench_step, device, cfg)
             return
-        resume = out_dir / f"fold{fold}_resume.pt"
         if resume.exists() and not a.smoke:  # continue a fold the previous session checkpointed
             ck = torch.load(resume, map_location=device, weights_only=False)
             model.load_state_dict(ck["model"])
@@ -601,6 +625,8 @@ def main():
                                     dtype=torch.bfloat16 if use_bf16 else torch.float16):
                     loss = crit(model(**batch).float(), labels) / cfg["grad_accum"]
                 scaler.scale(loss).backward()
+                if curving:
+                    budget.train(loss=loss.detach() * cfg["grad_accum"])  # a running mean: no GPU sync per step
                 if step % cfg["grad_accum"] == 0 or step == len(dl):
                     scaler.unscale_(opt)
                     nn.utils.clip_grad_norm_(model.parameters(), cfg["grad_clip"])
@@ -612,6 +638,8 @@ def main():
                     pred = predict(model, ds_va, collate, device, task, amp, cfg["batch_size"] * 4)
                     score = metric(y_metric[va], metric_input(task, metric, pred))
                     print(f"fold {fold} epoch {epoch} step {step}/{len(dl)} val {metric.name} {score:.5f}", flush=True)
+                    curve_x = epoch + step / len(dl)
+                    curve = {"val": {"loss": pred_loss(task, pred, y[va])}, "opt": {"lr": opt.param_groups[0]["lr"]}}
                     if metric.is_better(score, best):
                         best = score
                     if holdout:  # the held-out slice of the training part chooses the checkpoint
@@ -621,19 +649,32 @@ def main():
                               f"{es_score:.5f}", flush=True)
                         keep = es_best is None or metric.is_better(es_score, es_best)
                         es_best, es_bad = (es_score, 0) if keep else (es_best, es_bad + 1)
+                        curve["select"] = {metric.name: es_score}
                     else:
                         keep = cfg["select"] == "last" or kept_pred is None or metric.is_better(score, kept)
                     if keep:
                         kept, kept_pred = score, pred
                         torch.save(model.state_dict(), out_dir / f"fold{fold}.pt")
                     model.train()
-                    if (holdout and cfg["es_patience"] and es_bad >= cfg["es_patience"]
-                            and not (epoch + 1 == cfg["epochs"] and step == len(dl))):
+                    stop_now = (holdout and cfg["es_patience"] and es_bad >= cfg["es_patience"]
+                                and not (epoch + 1 == cfg["epochs"] and step == len(dl)))
+                    if step != len(dl) and not stop_now:  # inside the epoch: the curve only (end_epoch takes the last)
+                        if curving:
+                            budget.eval(curve_x, val={metric.name: score, **curve.pop("val")}, **curve)
+                            if keep:
+                                budget.kept(epoch, x=curve_x)
+                    elif keep:
+                        kept_x = curve_x
+                    if stop_now:
                         early = f"epoch {epoch} step {step}"
                         break
             # the curve gets this epoch's last evaluation, the score a run that keeps its final weights would keep:
             # a run that peaks and then declines shows it (#119); TrainBudget tracks the best one itself
-            action = "continue" if a.smoke else budget.end_epoch(epoch, score)
+            action = "continue" if a.smoke else budget.end_epoch(
+                epoch, score, **(dict(x=curve_x, **curve) if curving else {}))
+            if kept_x is not None and curving:
+                budget.kept(epoch, x=kept_x)
+                kept_x = None
             if action == "timeout":
                 save_resume(epoch)
                 budget.write_status("timeout", next_epoch=epoch + 1)
@@ -709,7 +750,7 @@ def main():
                        params={k: v for k, v in cfg.items() if k != "notes"},
                        oof=oof[:, 0] if n_out == 1 else oof,
                        test_pred=None if test_pred is None else (test_pred[:, 0] if n_out == 1 else test_pred),
-                       runtime_s=round(time.time() - t0, 1),
+                       runtime_s=round(time.time() - t0, 1), **({"curves": out_dir} if CV is not None else {}),
                        oof_selection="scored-fold" if cfg["select"] == "best" else "independent",
                        **({"vault_pred": vault_pred} if vault_pred is not None else {}))
     print(f"[{cfg['name']}] {metric.name} CV {cv:.5f} +/- {np.std(fold_scores):.5f} -> {rec['id']}")

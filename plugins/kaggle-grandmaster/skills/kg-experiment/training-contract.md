@@ -4,6 +4,9 @@ The templates (`train_gbdt.py`, `train_image.py`, `train_transformer.py`) follow
 DICOM, 3D, an LLM harness, a game agent) follows it too, and then every kgkit tool works with it: the paired verdict
 when it logs, `kgkit recheck`, screens and sweeps, Kaggle GPU runs.
 
+Contents: [Folds](#folds) · [Command line](#command-line) · [Logging](#logging) · [Screens](#screens-kg_screen) ·
+[Seeds](#seeds-kg_seed) · [Curves](#curves) · [Output](#output)
+
 ## Folds
 - Read the frozen split from `os.environ.get("KG_FOLDS_FILE", "data/folds.csv")`: `kgkit recheck` points it at a
   re-drawn split. Never draw folds in the script.
@@ -76,6 +79,32 @@ Train with `seeds = run_seeds(args.seeds)` (`from kgkit.experiment import run_se
 `KG_SEED` it returns new seeds, as many as configured, and `Ledger.log` records the run as a seed replica of
 `KG_REPLICA_OF`: the re-run `kgkit ledger seed-noise` prints, which measures the training noise every paired
 comparison then adds. `SC.run_tag()` keeps its files apart from the record it re-runs.
+
+## Curves
+The templates write each fold's training curve. A loop of your own writes it with one call per evaluation:
+
+```python
+from kgkit import curves as CV
+
+tr = CV.Trace(out_dir, fold=k, unit="epoch", total=epochs, metric="auc", greater_is_better=True,
+              select="holdout")                     # how the model is chosen: last, holdout or best
+for epoch in range(epochs):
+    for batch in loader:
+        ...
+        tr.train(loss=loss)                         # every step: averaged per evaluation, NaN steps counted
+    tr.eval(epoch + 1, val={"auc": auc, "loss": val_loss}, select={"auc": slice_auc}, opt={"lr": lr})
+tr.event("kept", x=best_epoch)                      # the checkpoint kept, when it is not the last
+tr.end("done")
+```
+- `x` is in the schedule's unit (`epoch`, `step`, `round`, `iteration`, `episode`, `seconds`), fractional for an
+  evaluation inside an epoch. Groups: `train`, `select`, `val`, `eval`, `opt`, `health`; never vault or test rows.
+- `TrainBudget(..., metric="auc", select="holdout")` writes it with the pruning curve, one `end_epoch` per epoch.
+  A GBDT: `CV.from_boosting(model, "lgbm", out_dir, k, score_fn=..., greater_is_better=True, metric="auc",
+  X_val=X_scored_fold)` after the fit (`xgb`, `cat` too), with the scored fold never in `eval_set`.
+- HF Trainer, Lightning, Keras: one callback writes it, `from kgkit.curve_adapters import hf_callback`
+  (`lightning_callback`, `keras_callback`; `out_dir, fold=k, metric="auc"`): `eval_*` / `val_*` metrics become `val`.
+- `Ledger().log(..., curves=out_dir)` keeps them with the record, diagnosed against the parent; `kgkit curves <id>`
+  prints the digest. Only the main process writes under DDP.
 
 ## Output
 - Print ASCII only: Windows consoles are often cp1252.

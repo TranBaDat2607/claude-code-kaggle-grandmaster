@@ -53,6 +53,9 @@ report, with its task id and output file.
    `--member` run is decided on its `member/final:` line; BLOCKED (bias flags) → name the flagged member, don't KEEP.
    Log it with what it changed: `--change "<the one change>" --change-kind <kind>` (features, preprocessing, data,
    postproc, inference, model, training, hparams, seed, speed, blend).
+   Read the run's training curves (`kgkit curves <new>`: its digest against the parent). A `health` flag (nan,
+   diverged, dead) means the run is broken, not worse: stop there, record nothing, and report the flag with the
+   digest's lines. A gain that comes only from training longer shows in its `time` line: say so.
 7. **Audit**, when the run could be kept: the logged run ends with an `audit:` line (else run `kgkit audit check
    <new>`). Tier 0: nothing to audit. Tier 1 or 2: `kgkit audit dossier <new> --out work/audit/<new>.md`, then start
    the `validation-auditor` agent (Agent tool) with: "Audit the dossier work/audit/<new>.md and end your report
@@ -72,7 +75,8 @@ Experiment <id>: <hypothesis>
 CV <new> vs <baseline> (Δ <+/-x>, folds improved k/K, paired SE s, bootstrap z) → KEEP | DISCARD | INCONCLUSIVE
 Audit: tier <0|1|2>; <verdict and the findings that matter, or "none needed">
 Runtime: <train time>, <inference time per fold>
+Curves: <the curves: line and its hint, or "none recorded">
 Notes / surprises: ...
-Suggested next experiment: ...
+Suggested next experiment: ... (from the verdict and the curves)
 ```
 Never submit to Kaggle yourself; never modify `data/` or the frozen folds.

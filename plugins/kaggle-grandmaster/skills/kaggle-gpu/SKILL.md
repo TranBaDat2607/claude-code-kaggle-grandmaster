@@ -152,7 +152,7 @@ input layouts, a kernel of your own (caps, pruning, log echoes), resuming.
 - **Budget to the deadline:** `gpu plan` (hours left, resets, final-week reserve, measured costs, the regime). Plan
   ~4-6 screens per promotion; re-plan after every `collect`.
   [references/plan-and-diagnose.md](references/plan-and-diagnose.md).
-- **A run that disappoints:** act on each `collect` finding (idle T4, input-bound, deadline, cap, pruned):
+- **A run that disappoints:** act on each `collect` finding (idle T4, input-bound, deadline, cap, pruned, curves):
   [references/plan-and-diagnose.md](references/plan-and-diagnose.md#when-a-run-disappoints). Speed: `compute-efficiency`.
 - **TPU v5e-8 when the GPU quota is gone:** a separate 20 h/week quota, ~5 T4s per chip, but a 10-24 h queue and a
   torch_xla port validated before queueing: [references/tpu-xla.md](references/tpu-xla.md).
