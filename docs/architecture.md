@@ -384,12 +384,14 @@ flowchart TB
 
 ### 5.2 Level 2: kgkit
 
-kgkit has about 66 modules. `cli.py` is the single command layer: it builds the argparse tree (`build_parser`) and
-dispatches each subcommand to a `cmd_*` function, which calls the domain modules. Grouped by responsibility:
+kgkit has 82 modules. `cli.py` builds the argparse tree (`build_parser`) and dispatches each subcommand to a `cmd_*`
+function in the command module of its area (`cli_workspace`, `cli_data`, `cli_ledger`, `cli_experiments`,
+`cli_finals`, `cli_kaggle`), which sit on `cli_compare` (the paired comparisons `ledger` and `exp` share) and
+`cli_common`; the command modules call the domain modules. Grouped by responsibility:
 
 ```mermaid
 flowchart TB
-  cli["Command layer<br/>cli · __main__ · pyrun · permissions · update"]
+  cli["Command layer<br/>cli · cli_workspace · cli_data · cli_ledger · cli_experiments<br/>cli_finals · cli_kaggle · cli_compare · cli_common<br/>__main__ · pyrun · permissions · update"]
   subgraph core["Domain"]
     state["Workspace and state<br/>state · layout · adopt · filelock · snapshot · grind"]
     valid["Validation and data<br/>cv · evalset · vault · adversarial · eda · scans<br/>features · featsearch · metrics · thresholds · submission"]
@@ -400,7 +402,7 @@ flowchart TB
     hyg["Repository hygiene and safety<br/>audit · repoguard · safety"]
   end
   subgraph kag["Kaggle integration"]
-    gpu["gpu · localrun · monitor"]
+    gpu["gpu (+ gpu_quota · gpu_runs · gpu_build · gpu_push<br/>gpu_accounts · gpu_wait · gpu_collect · gpu_plan)<br/>localrun · monitor"]
     remote["kaggle_gpu_runner · kaggle_monitor_cell<br/>(run inside Kaggle)"]
     clis["kaggle_cli · kaggle_web · kaggle_search<br/>kaggle_submissions · kaggle_outputs<br/>(run under the Kaggle CLI's Python)"]
     pub["kernels · datasets · pages · discussions"]
@@ -416,7 +418,7 @@ flowchart TB
 
 | Group | Main modules | Responsibility | Notes |
 |---|---|---|---|
-| Command layer | `cli` (≈4,900 lines), `pyrun`, `permissions`, `update` | Parse, dispatch, print; `kgkit python`; allow rules; release check | The CLI surface is pinned by `tests/cli_surface.json` |
+| Command layer | `cli` (parser and dispatch), `cli_*` (one module per area of commands), `pyrun`, `permissions`, `update` | Parse, dispatch, print; `kgkit python`; allow rules; release check | The CLI surface is pinned by `tests/cli_surface.json` |
 | Workspace and state | `state`, `layout`, `adopt`, `filelock`, `snapshot`, `grind` | `competition.json`; layout drift; adopting a repo; a lock around shared files; snapshot commits under `refs/kg/`; `/kg-grind` state that outlives a conversation | Standard library only (hooks read them) |
 | Validation and data | `cv`, `vault`, `evalset`, `adversarial`, `eda`, `scans`, `metrics`, `submission` | Leak-free folds; the sealed vault; the evaluation set and its noise; EDA red flags; anomaly scans for the data-detective; 35+ metrics; submission validation | numpy/pandas/sklearn, imported inside functions where hooks reach the module |
 | Experiment record and judgement | `experiment`, `compare`, `units`, `edgecheck`, `dag`, `bias`, `resolution` | The ledger; paired comparison (rows or per-unit tables); edge checks and audit tiers; the experiment graph with its audit log; bias gates; whether small gains count | The decision gate lives here: keep is refused while an owed audit is missing |
@@ -424,7 +426,7 @@ flowchart TB
 | Ideas and findings | `backlog`, `findings`, `challenge`, `progress` | Ranked backlog; the data-detective's findings ledger; challenge tiers and verdicts; plateau detection | |
 | Ensembles and finals | `ensemble`, `finalpick`, `finals`, `provenance`, `predictiveness`, `journey` | Hill climbing and stacking with honest nested scores; choosing k finals by simulated private LB; what Kaggle selected; whose work each part is; what predicted private; the journey write-up | |
 | Repository hygiene and safety | `audit`, `repoguard`, `safety` | Competition data in git and remote visibility; what a commit or push must never send; credential hygiene and the untrusted-text boundary | Shared with the git hooks and the PreToolUse hook |
-| Kaggle integration | `gpu` (≈3,400 lines), `localrun`, `monitor`, `kernels`, `datasets`, `pages`, `discussions`, `kaggle_*` | Quota and accounting, build/push/wait/collect, multi-account best fit; local backend; monitor cell insertion; public notebooks; datasets; pages; forums; thin Kaggle API wrappers | `gpu` is standard library only (hooks check the quota) |
+| Kaggle integration | `gpu` and its sections `gpu_quota`, `gpu_runs`, `gpu_build`, `gpu_push`, `gpu_accounts`, `gpu_wait`, `gpu_collect`, `gpu_plan`; `localrun`, `monitor`, `kernels`, `datasets`, `pages`, `discussions`, `kaggle_*` | Quota and accounting, build/push/wait/collect, multi-account best fit; local backend; monitor cell insertion; public notebooks; datasets; pages; forums; thin Kaggle API wrappers | Standard library only (hooks check the quota). `gpu` re-exports its sections' names and keeps the names tests patch; the sections reach them as `G.<name>` at call time, so a patch of `gpu.<name>` applies everywhere |
 
 ### 5.3 Level 2: hooks
 
@@ -782,7 +784,7 @@ flowchart LR
 
 | ID | Risk or debt | Impact | Mitigation |
 |---|---|---|---|
-| T-1 | **Very long modules**: `cli.py` ≈4,900 lines, `gpu.py` ≈3,400, `tests/test_uat_fixes.py` ≈3,600 | Slow to read and change, for people and for Claude; changes collide | Planned split (test file first, then `cli.py` into a commands package, then `gpu.py` behind a re-export), pure moves only, guarded by `test_refactor_safety.py` |
+| T-1 | **Long modules** (resolved 2026-12-17): `cli.py` was ≈4,900 lines, `gpu.py` ≈3,400 and `tests/test_uat_fixes.py` ≈3,600 | They were slow to read and change, for people and for Claude | Split by area with code moved unchanged, guarded by `test_refactor_safety.py`: `cli.py` ≈1,000 lines plus `cli_*`; `gpu.py` ≈970 plus `gpu_*`; the UAT tests in eleven feature files. Keep new code in the module of its area |
 | T-2 | **Kaggle's internal web API** (`/api/i`) is undocumented | Private per-version scores and some reads can break without notice | Used only for reads the public API lacks; fallback paths; failures reported, not fatal |
 | T-3 | **Kaggle CLI version drift** (features need 2.2 or 2.2.4+) and silent failures that exit 0 | Commands fail or mislead | `post_tool.py` points out known exit-0 failures; kgkit prints Kaggle's reason for refusals; docs name the version needed |
 | T-4 | **Kaggle platform behaviour**: lagging kernel status, machines with fewer GPUs than promised, quota rules | Wasted quota, lost outputs | Session clock in the pane; `KG_BAD_MACHINE` stop and `gpu repush`; quota read live; checkpoint/resume |
@@ -791,6 +793,7 @@ flowchart LR
 | T-7 | **Thin coverage of some CLI branches** (`kernels inputs/lineage/pull/top/versions`, `permissions`, `validate`, `metrics`, `whoami`) | A logic change there could pass CI | Pure moves are covered by the safety net and Ruff F821; add tests before changing their logic |
 | T-8 | **Overlapping standard-library tests** (per-module static checks and the new import-time check) | Duplicate maintenance | Consolidate into `test_refactor_safety.py` in a later cleanup |
 | T-9 | **Python-version drift in the stdlib** (for example argparse's `required` on positionals changed in 3.12.10) | Snapshot tests flap across patch releases | Snapshot records only version-stable fields; CI covers 3.10 and 3.12 on two OSes |
+| T-10 | **A patch on `gpu` must reach the split code**: the `gpu_*` modules read `gpu`'s names as `G.<name>`; a moved function that called a patched name directly, or a test that patched a name inside a `gpu_*` module while code reached it through `gpu`, would quietly test the real code | Tests silently stop testing what they say | `test_refactor_safety.py` flags patches of re-exported names; keep patched names in `gpu.py` and reach them as `G.<name>` from the sections; a patched module attribute (such as `G.time`) is not checked by it |
 
 ---
 
