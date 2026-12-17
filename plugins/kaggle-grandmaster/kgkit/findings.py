@@ -8,15 +8,23 @@ cites them, and the validation-auditor's dossier lists them as leads. Nothing is
     kgkit findings add "Is the test split by time?" --lens test-split --implication validation
     kgkit findings set 3 --kind finding --status confirmed --evidence "test dates all after 2021-06" \\
         --script src/eda/dates.py
-    kgkit findings list [--status open] [--search "store|patient"] [--by competition-analyst]
+    kgkit findings set 3 --answer "yes: every test date is after the last train date"
+    kgkit findings list [--status open|confirmed|refuted|all] [--search "store|patient"] [--by competition-analyst]
+    kgkit findings show 3                  # one item in full: text, answer, evidence, script
     kgkit findings render                  # reports/findings.md
 
 An item: ``id``, ``kind`` (question | finding), ``status`` (open | confirmed | refuted), ``text``, ``evidence``
 (numbers and aggregates: the file is committed with ``.kaggle-gm/``, so rows of competition data never go in it),
+``answer`` (the result in one sentence, at most 120 characters: what lists print after the question),
 ``script`` (the reproducible check, under ``src/eda/``), ``implication`` (validation, ideas, audit), ``lens`` (where
 the question came from), ``idea`` (a backlog id), ``by`` (who recorded it: recon's leads about the data come
 in as open questions ``by competition-analyst``, for the detective to settle), ``at``. The file is append-only: an ``add`` event per item
 and a ``set`` event per change, folded on read, so the history of a question stays visible.
+
+A list prints one line per item (the question and its answer, else the evidence cut short) and stops at a byte
+budget (``kgkit.textcap``): the file grows with the competition, the context each list costs does not. By default it
+shows what still asks for action: the open questions, then the confirmed findings no backlog idea uses yet.
+``show`` prints an item in full.
 
 Standard library only: the session hook imports it.
 """
@@ -30,6 +38,7 @@ from pathlib import Path
 
 from . import filelock as FL
 from . import state as S
+from . import textcap as TC
 
 FILE = "findings.jsonl"
 KINDS = ("question", "finding")
@@ -41,7 +50,8 @@ IMPLICATIONS = ("validation", "ideas", "audit")
 LENSES = ("process", "test-split", "assumption", "scan", "signal", "model", "failure-mode")
 EVIDENCE_MAX = 600  # characters: a few numbers and a sentence, never a table of rows
 EVIDENCE_LINES = 6
-FIELDS = ("kind", "status", "text", "evidence", "script", "implication", "lens", "idea", "by")
+ANSWER_MAX = TC.HEADLINE_CHARS  # characters: the result in one sentence, printed after the question in every list
+FIELDS = ("kind", "status", "text", "answer", "evidence", "script", "implication", "lens", "idea", "by")
 _STOP = frozenset("the and for with from that this are was were has have not but its into over per via any all "
                   "does did can than then them they there what when which while how why who out off our".split())
 
@@ -100,6 +110,12 @@ def _check(fields: dict) -> dict:
             v = " ".join(str(v).split())
             if not v:
                 raise ValueError("a finding needs its text")
+        if k == "answer":
+            v = " ".join(str(v).split())
+            if len(v) > ANSWER_MAX:
+                raise ValueError(f"the answer is the result in one sentence (at most {ANSWER_MAX} characters, this "
+                                 f"is {len(v)}), printed after the question in every list: put the numbers in "
+                                 "--evidence")
         if k == "evidence":
             v = str(v).strip()
             if len(v) > EVIDENCE_MAX or v.count("\n") >= EVIDENCE_LINES:
@@ -120,9 +136,10 @@ def _append(root, event: dict) -> None:
 
 
 def add(root, text: str, kind: str = "question", status: str = "open", lens: str = "", evidence: str = "",
-        script: str = "", implication=(), idea: int | None = None, by: str = "") -> dict:
+        script: str = "", implication=(), idea: int | None = None, by: str = "", answer: str = "") -> dict:
     """Record a question (or a finding) and return it with its new id."""
-    fields = _check({"kind": kind, "status": status, "text": text, "evidence": evidence, "script": script,
+    fields = _check({"kind": kind, "status": status, "text": text, "answer": answer, "evidence": evidence,
+                     "script": script,
                      "implication": list(implication) if not isinstance(implication, str) else implication,
                      "lens": lens, "idea": idea, "by": by})
     p = path(root)
@@ -219,6 +236,7 @@ def brief_line(root) -> str:
 
 
 def line(i: dict) -> str:
+    """An item in full: tags, text, answer, evidence and script (render, show, a challenge's dossier)."""
     tags = [f"{i.get('status')} {i.get('kind')}"]
     if i.get("lens"):
         tags.append(f"lens {i['lens']}")
@@ -229,11 +247,55 @@ def line(i: dict) -> str:
     if i.get("by") and i["by"] != "data-detective":
         tags.append(f"by {i['by']}")  # a lead another agent handed over (recon's: competition-analyst)
     out = f"#{i['id']} [{'; '.join(tags)}] {i.get('text', '')}"
+    if i.get("answer"):
+        out += f" => {i['answer']}"
     if i.get("evidence"):
         out += f" -- {i['evidence']}"
     if i.get("script"):
         out += f" ({i['script']})"
     return out
+
+
+SHORT_EVIDENCE = 100  # characters of evidence a list line shows when the item has no answer
+
+
+def short(i: dict) -> str:
+    """An item on one short line, for lists: id, status, what it bears on, the question cut to a headline, then its
+    answer (else the start of its evidence). ``show`` prints the rest."""
+    tags = [str(i.get("status") or "?")]
+    if i.get("implication"):
+        tags.append("-> " + ",".join(i["implication"]))
+    if i.get("idea"):
+        tags.append(f"idea #{i['idea']}")
+    if i.get("by") and i["by"] != "data-detective":
+        tags.append(f"by {i['by']}")
+    out = f"#{i['id']} [{'; '.join(tags)}] {TC.cut(i.get('text', ''))}"
+    if i.get("answer"):
+        out += f" => {i['answer']}"
+    elif i.get("evidence"):
+        out += f" -- {TC.cut(i['evidence'], SHORT_EVIDENCE)}"
+    return out
+
+
+def actionable(its: list[dict]) -> list[dict]:
+    """What still asks for action, in that order: the open questions (oldest first: asked longest ago), then the
+    confirmed findings no backlog idea uses yet (newest first)."""
+    open_ = sorted((i for i in its if i.get("status") == "open"), key=lambda i: i["id"])
+    unused = sorted((i for i in its if i.get("status") == "confirmed" and not i.get("idea")), key=lambda i: -i["id"])
+    return open_ + unused
+
+
+def rest_line(its: list[dict], shown: list[dict]) -> str:
+    """The default list's last line: what it did not include, and how to see it."""
+    ids = {i["id"] for i in shown}
+    left = [i for i in its if i["id"] not in ids]
+    if not left:
+        return ""
+    used = sum(1 for i in left if i.get("status") == "confirmed")
+    refuted = sum(1 for i in left if i.get("status") == "refuted")
+    bits = ([f"{used} confirmed with an idea"] if used else []) + ([f"{refuted} refuted"] if refuted else [])
+    return (f"(not listed: {', '.join(bits)}: `kgkit findings list --status confirmed|refuted|all`; "
+            "`kgkit findings show <id>` prints one in full)") if bits else ""
 
 
 def render(root, out=None) -> Path:
@@ -252,29 +314,67 @@ def render(root, out=None) -> Path:
     return dest
 
 
+def list_lines(root, status: str | None = None, search_: str | None = None, by: str | None = None,
+               all_: bool = False, n: int | None = None, full: bool = False) -> list[str]:
+    """The lines `kgkit findings list` prints. With no filter: what still asks for action (``actionable``), then a
+    line naming what it left out. With ``n``, that many items; without, the items that fit ``textcap.LIST_BYTES``."""
+    every = search(root, search_) if search_ else items(root)
+    its = [i for i in every if i.get("by") == by] if by else every
+    default = not (status or search_ or by or all_)
+    if default:
+        its = actionable(its)
+    else:
+        if status and status != "all":
+            its = [i for i in its if i.get("status") == status]
+        elif not (all_ or status == "all"):
+            its = [i for i in its if i.get("status") != "refuted"]
+        order = {"open": 0, "confirmed": 1, "refuted": 2}
+        its = sorted(its, key=lambda i: (order.get(i.get("status"), 3), i["id"]))
+    if not its:
+        if default and every:
+            return ["no open questions, and every confirmed finding has an idea"] + [rest_line(every, [])]
+        return ["no findings" + (" match" if search_ else " yet")]
+    fmt = line if full else short
+    if n:
+        lines = [fmt(i) for i in its[:n]]
+        if len(its) > n:
+            lines.append(f"... {len(its) - n} more: `-n {len(its)}`, or `--search <regex>`.")
+    else:
+        lines = TC.fit([fmt(i) for i in its], TC.LIST_BYTES, more=f"-n {len(its)}`, or `--search <regex>")
+    if default:
+        rest = rest_line(every, its)
+        if rest:
+            lines.append(rest)
+    return lines
+
+
 def cli_findings(a):
     root = S.find_root() or Path.cwd()
     fields = dict(kind=a.kind, status=a.status, lens=a.lens, evidence=a.evidence, script=a.script,
-                  implication=a.implication, idea=a.idea, by=a.by)
+                  implication=a.implication, idea=a.idea, by=a.by, answer=getattr(a, "answer", None))
     try:
         if a.action == "add":
             i = add(root, " ".join(a.args), **{k: v for k, v in fields.items() if v is not None})
             print(f"#{i['id']} {i['kind']} ({i['status']}): {i['text']}")
+            from .search import similar_lines  # asked before? the closest items, instead of reading them all
+
+            for note in similar_lines(root, i["text"], kinds=("finding",), skip=(("finding", str(i["id"])),)):
+                print(note)
         elif a.action == "set":
             text = " ".join(a.args[1:]) or None
             i = update(root, int(a.args[0]), text=text, **fields)
             print(line(i))
+        elif a.action == "show":
+            byid = {i["id"]: i for i in items(root)}
+            for n in a.args:
+                i = byid.get(int(n))
+                if i is None:
+                    raise KeyError(f"no finding #{n}")
+                print(line(i) + (f" (recorded {i.get('at', '?')}" + (f", changed {i['updated']}" if i.get("updated")
+                                                                      else "") + ")"))
         elif a.action == "list":
-            its = search(root, a.search) if a.search else items(root)
-            if a.by:
-                its = [i for i in its if i.get("by") == a.by]
-            if a.status and a.status != "all":
-                its = [i for i in its if i.get("status") == a.status]
-            elif not (a.all or a.status == "all"):
-                its = [i for i in its if i.get("status") != "refuted"]
-            order = {"open": 0, "confirmed": 1, "refuted": 2}
-            its = sorted(its, key=lambda i: (order.get(i.get("status"), 3), i["id"]))[: a.n]
-            print("\n".join(line(i) for i in its) if its else "no findings" + (" match" if a.search else " yet"))
+            print("\n".join(list_lines(root, status=a.status, search_=a.search, by=a.by, all_=a.all, n=a.n,
+                                       full=getattr(a, "full", False))))
         elif a.action == "render":
             print(f"wrote {render(root, a.out)}")
     except (ValueError, KeyError) as e:

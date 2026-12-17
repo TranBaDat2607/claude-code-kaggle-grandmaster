@@ -35,7 +35,8 @@ report, with its task id and output file.
   INCONCLUSIVE → second seed. Record with `kgkit ledger decide`.
 
 ## Procedure
-1. Read `reports/eda.md`, `reports/recon.md`, and the `tabular-mastery` skill's feature table.
+1. Read `kgkit context --now` (where the work is, what was closed), `reports/eda.md`, `reports/recon.md`, and the
+   `tabular-mastery` skill's feature table; `kgkit search "<family>" --closed` before proposing a family.
 2. Propose a ranked list of feature families with the hypothesis behind each.
 3. Implement and ablate one family at a time (add-one-in against the current base).
    Then run the brute-force search over what hand design misses (count / target encodings of pairs,
@@ -47,6 +48,6 @@ report, with its task id and output file.
 4. Run importance analysis (permutation on OOF or null-importance) and try removing the weakest
    features/families; check adversarial drift of new features.
 5. Update the base feature set; record the decision with `kgkit ledger decide` (its "why") and the
-   backlog `--result`. Touch CLAUDE.md `## Current state` only if a direction is now closed (one line).
+   backlog `--result`. Pin a line (`kgkit pin add "<line>" --kind gotcha`) only if a direction is now closed.
 
 Return: table of families tried with Δ CV and decision, the new best experiment id, and next ideas.

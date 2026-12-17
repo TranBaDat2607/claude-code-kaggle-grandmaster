@@ -229,6 +229,16 @@
    {"dest": "set", "flags": ["set"], "kind": "StoreAction", "nargs": "*"}
   ]
  },
+ "context": {
+  "subcommands": [],
+  "fn": "cmd_context",
+  "options": [
+   {"dest": "idea", "flags": ["idea"], "kind": "StoreAction", "nargs": "?", "type": "int"},
+   {"const": true, "dest": "ideas", "flags": ["--ideas"], "kind": "StoreTrueAction", "nargs": 0},
+   {"const": true, "dest": "now", "flags": ["--now"], "kind": "StoreTrueAction", "nargs": 0},
+   {"dest": "budget", "flags": ["--budget"], "kind": "StoreAction", "type": "int"}
+  ]
+ },
  "curves": {
   "subcommands": [],
   "fn": "cmd_curves",
@@ -367,7 +377,7 @@
   ]
  },
  "findings": {
-  "subcommands": ["add", "list", "render", "set"],
+  "subcommands": ["add", "list", "render", "set", "show"],
   "fn": "cmd_findings",
   "subcommand_dest": "action",
   "subcommand_required": true,
@@ -380,6 +390,7 @@
    {"choices": ["question", "finding"], "dest": "kind", "flags": ["--kind"], "kind": "StoreAction"},
    {"dest": "status", "flags": ["--status"], "kind": "StoreAction"},
    {"dest": "lens", "flags": ["--lens"], "kind": "StoreAction"},
+   {"dest": "answer", "flags": ["--answer"], "kind": "StoreAction"},
    {"dest": "evidence", "flags": ["--evidence"], "kind": "StoreAction"},
    {"dest": "script", "flags": ["--script"], "kind": "StoreAction"},
    {"dest": "implication", "flags": ["--implication"], "kind": "StoreAction"},
@@ -394,7 +405,8 @@
    {"dest": "by", "flags": ["--by"], "kind": "StoreAction"},
    {"dest": "search", "flags": ["--search"], "kind": "StoreAction"},
    {"const": true, "dest": "all", "flags": ["--all"], "kind": "StoreTrueAction", "nargs": 0},
-   {"default": 50, "dest": "n", "flags": ["-n"], "kind": "StoreAction", "type": "int"}
+   {"dest": "n", "flags": ["-n"], "kind": "StoreAction", "type": "int"},
+   {"const": true, "dest": "full", "flags": ["--full"], "kind": "StoreTrueAction", "nargs": 0}
   ]
  },
  "findings render": {
@@ -411,11 +423,18 @@
    {"choices": ["question", "finding"], "dest": "kind", "flags": ["--kind"], "kind": "StoreAction"},
    {"dest": "status", "flags": ["--status"], "kind": "StoreAction"},
    {"dest": "lens", "flags": ["--lens"], "kind": "StoreAction"},
+   {"dest": "answer", "flags": ["--answer"], "kind": "StoreAction"},
    {"dest": "evidence", "flags": ["--evidence"], "kind": "StoreAction"},
    {"dest": "script", "flags": ["--script"], "kind": "StoreAction"},
    {"dest": "implication", "flags": ["--implication"], "kind": "StoreAction"},
    {"dest": "idea", "flags": ["--idea"], "kind": "StoreAction", "type": "int"},
    {"dest": "by", "flags": ["--by"], "kind": "StoreAction"}
+  ]
+ },
+ "findings show": {
+  "subcommands": [],
+  "options": [
+   {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs", "nargs": "+"}
   ]
  },
  "folds": {
@@ -593,6 +612,17 @@
    {"const": true, "dest": "force", "flags": ["--force"], "kind": "StoreTrueAction", "nargs": 0}
   ]
  },
+ "journal": {
+  "subcommands": [],
+  "fn": "cmd_journal",
+  "options": [
+   {"dest": "since", "flags": ["--since"], "kind": "StoreAction"},
+   {"dest": "phase", "flags": ["--phase"], "kind": "StoreAction"},
+   {"const": true, "dest": "all", "flags": ["--all"], "kind": "StoreTrueAction", "nargs": 0},
+   {"const": true, "dest": "render", "flags": ["--render"], "kind": "StoreTrueAction", "nargs": 0},
+   {"dest": "out", "flags": ["--out"], "kind": "StoreAction"}
+  ]
+ },
  "kernels": {
   "subcommands": [],
   "fn": "cmd_kernels",
@@ -613,13 +643,13 @@
   ]
  },
  "kgkit": {
-  "subcommands": ["adopt", "adv", "audit", "audit-repo", "backlog", "bench", "blend", "challenge", "config", "curves", "datasets", "discussions", "eda", "exp", "features", "final", "findings", "folds", "gpu", "grind", "init", "kernels", "ledger", "metrics", "pages", "permissions", "python", "recheck", "repo-guard", "scan", "score", "screen", "speedcheck", "standing", "status", "sweep", "update-check", "validate", "vault", "vendor", "whoami"],
+  "subcommands": ["adopt", "adv", "audit", "audit-repo", "backlog", "bench", "blend", "challenge", "config", "context", "curves", "datasets", "discussions", "eda", "exp", "features", "final", "findings", "folds", "gpu", "grind", "init", "journal", "kernels", "ledger", "metrics", "note", "pages", "permissions", "pin", "python", "recheck", "repo-guard", "scan", "score", "screen", "search", "speedcheck", "standing", "status", "sweep", "update-check", "validate", "vault", "vendor", "whoami"],
   "subcommand_dest": "cmd",
   "subcommand_required": true,
   "options": []
  },
  "ledger": {
-  "subcommands": ["add", "baseline", "best", "calibration", "change", "compare", "dag", "decide", "import", "journey", "lb", "lineage", "list", "members", "noise", "phase", "predictiveness", "seed-noise", "show", "sync-lb", "tag", "tracks"],
+  "subcommands": ["add", "baseline", "best", "calibration", "card", "change", "compare", "dag", "decide", "headline", "import", "journey", "lb", "lineage", "list", "members", "noise", "phase", "predictiveness", "seed-noise", "show", "sync-lb", "tag", "tracks"],
   "fn": "cmd_ledger",
   "subcommand_dest": "action",
   "subcommand_required": true,
@@ -675,6 +705,13 @@
    {"const": true, "dest": "save", "flags": ["--save"], "kind": "StoreTrueAction", "nargs": 0}
   ]
  },
+ "ledger card": {
+  "subcommands": [],
+  "options": [
+   {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs", "nargs": "?"},
+   {"dest": "lesson", "flags": ["--lesson"], "kind": "StoreAction"}
+  ]
+ },
  "ledger change": {
   "subcommands": [],
   "options": [
@@ -720,6 +757,13 @@
    {"dest": "accept_bias", "flags": ["--accept-bias"], "kind": "StoreAction"},
    {"dest": "unaudited", "flags": ["--unaudited"], "kind": "StoreAction"},
    {"dest": "track", "flags": ["--track"], "kind": "StoreAction"}
+  ]
+ },
+ "ledger headline": {
+  "subcommands": [],
+  "options": [
+   {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs"},
+   {"default": "==SUPPRESS==", "dest": "_arg1", "flags": ["_arg1"], "kind": "CollectArgs", "nargs": "+"}
   ]
  },
  "ledger import": {
@@ -790,7 +834,8 @@
   "subcommands": [],
   "options": [
    {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs", "nargs": "*"},
-   {"dest": "records", "flags": ["--records"], "kind": "StoreAction"}
+   {"dest": "records", "flags": ["--records"], "kind": "StoreAction"},
+   {"dest": "lesson", "flags": ["--lesson"], "kind": "StoreAction"}
   ]
  },
  "ledger predictiveness": {
@@ -837,6 +882,14 @@
   "fn": "cmd_metrics",
   "options": []
  },
+ "note": {
+  "subcommands": [],
+  "fn": "cmd_note",
+  "options": [
+   {"dest": "text", "flags": ["text"], "kind": "StoreAction", "nargs": "+"},
+   {"dest": "by", "flags": ["--by"], "kind": "StoreAction"}
+  ]
+ },
  "pages": {
   "subcommands": [],
   "fn": "cmd_pages",
@@ -853,6 +906,41 @@
   "fn": "cmd_permissions",
   "options": [
    {"const": true, "dest": "write", "flags": ["--write"], "kind": "StoreTrueAction", "nargs": 0}
+  ]
+ },
+ "pin": {
+  "subcommands": ["add", "import", "list", "render", "rm"],
+  "fn": "cmd_pin",
+  "subcommand_dest": "action",
+  "subcommand_required": true,
+  "options": []
+ },
+ "pin add": {
+  "subcommands": [],
+  "options": [
+   {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs", "nargs": "+"},
+   {"choices": ["policy", "gotcha", "plan"], "dest": "kind", "flags": ["--kind"], "kind": "StoreAction"},
+   {"dest": "expires", "flags": ["--expires"], "kind": "StoreAction"},
+   {"dest": "idea", "flags": ["--idea"], "kind": "StoreAction", "type": "int"},
+   {"dest": "by", "flags": ["--by"], "kind": "StoreAction"}
+  ]
+ },
+ "pin import": {
+  "subcommands": [],
+  "options": []
+ },
+ "pin list": {
+  "subcommands": [],
+  "options": []
+ },
+ "pin render": {
+  "subcommands": [],
+  "options": []
+ },
+ "pin rm": {
+  "subcommands": [],
+  "options": [
+   {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs", "nargs": "+"}
   ]
  },
  "python": {
@@ -931,6 +1019,16 @@
    {"const": true, "dest": "no_stratify", "flags": ["--no-stratify"], "kind": "StoreTrueAction", "nargs": 0},
    {"dest": "stratify", "flags": ["--stratify"], "kind": "StoreAction"},
    {"dest": "ids", "flags": ["--ids"], "kind": "StoreAction"}
+  ]
+ },
+ "search": {
+  "subcommands": [],
+  "fn": "cmd_search",
+  "options": [
+   {"dest": "terms", "flags": ["terms"], "kind": "StoreAction", "nargs": "+"},
+   {"dest": "kind", "flags": ["--kind"], "kind": "StoreAction"},
+   {"const": true, "dest": "closed", "flags": ["--closed"], "kind": "StoreTrueAction", "nargs": 0},
+   {"dest": "n", "flags": ["-n"], "kind": "StoreAction", "type": "int"}
   ]
  },
  "speedcheck": {

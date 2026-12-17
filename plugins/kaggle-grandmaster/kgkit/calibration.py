@@ -87,9 +87,9 @@ def summary(rec: dict) -> str:
             f"{_held(rec['above_se'])} (`kgkit ledger calibration`)")
 
 
-def save(rec: dict) -> Path:
+def save(rec: dict, task: str | None = None) -> Path:
     """Write the record to ``calibration.jsonl`` (replacing this competition's line) and note it under the
-    competition's heading in ``lessons.md``, once."""
+    competition's heading in ``lessons.md``, once. A heading it adds carries the ``task`` tag (``kgkit.lessons``)."""
     p = R.calibration_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     keep = []
@@ -117,7 +117,8 @@ def save(rec: dict) -> Path:
         lessons.write_text(body + ("\n" + text[end:].lstrip("\n") if end < len(text) else ""), encoding="utf-8")
     else:
         sep = "" if not text or text.endswith("\n") else "\n"
-        lessons.write_text(f"{text}{sep}\n{heading}\n{summary(rec)}\n", encoding="utf-8")
+        tag = f" [{task}]" if task else ""
+        lessons.write_text(f"{text}{sep}\n{heading}{tag}\n{summary(rec)}\n", encoding="utf-8")
     return p
 
 
@@ -133,6 +134,6 @@ def main(led, a) -> None:
                          "leaderboard is out, run `kgkit ledger sync-lb` first")
     print("\n".join(report(rec)))
     if a.save:
-        print(f"saved to {save(rec)} (one line per competition) and noted in lessons.md")
+        print(f"saved to {save(rec, getattr(st, 'task', None))} (one line per competition) and noted in lessons.md")
     else:
         print("not saved: `kgkit ledger calibration --save` keeps it for the next competition's bar")

@@ -15,7 +15,7 @@ Workspace managed by the **kaggle-grandmaster** plugin. `kgkit status` says wher
 decision rests on, with a README · `notebooks/` exploration only · `kernels/` Kaggle notebooks you write ·
 `third_party/` code that is not yours · `work/` scratch, probes and every log (ignored) · `artifacts/<exp_id>/` OOF,
 test predictions, models (ignored) · `subs/` submissions named after the experiment (ignored) · `reports/` markdown
-reports and `journal.md` · `.kaggle-gm/` facts, ledger, backlog (committed).
+reports · `.kaggle-gm/` facts, ledger, backlog, findings, pins, notes (committed).
 
 ## Rules
 
@@ -44,12 +44,10 @@ Commands (`/kaggle-grandmaster:<name>`): `kg-status`, `kg-experiment`, `kg-grind
 
 ## Current state
 
-Rewrite this section in place; never append to it. Keep it under ~20 lines: this file loads into every session and
-most subagents. Only what the tools can't tell you goes here: the baseline, CV, LB and decisions come from
-`kgkit status` and the ledger. The dated narrative (what was tried, day by day) goes in `reports/journal.md`,
-which loads only when opened; results go in `kgkit exp finish` (the decision and the backlog result).
+Kept by `kgkit pin`, never written here by hand: at most 15 lines no tool can tell (the plan, the user's decisions
+in their words, gotchas): `kgkit pin add "<line>" --kind plan|policy|gotcha [--expires <date>]`, `pin rm <id>`.
+Results come from `kgkit status` and the ledger; the narrative from `kgkit journal` (add a line: `kgkit note`).
 
-- Plan: (the next experiments, in order)
-- Closed directions: (one line each, with the reason and the ledger id)
-- Planned finals: (and why)
-- Standing gotchas: (tool bugs, environment quirks, things that waste a day if forgotten)
+<!-- kg:pins: written by `kgkit pin` (add | rm | render); edits here are overwritten -->
+- (no pins yet: `kgkit pin add "<one line>" --kind plan|policy|gotcha`)
+<!-- /kg:pins -->

@@ -10,6 +10,8 @@ allowed-tools:
   - 'Bash(kgkit gpu quota *)'
   - 'Bash(kgkit ledger *)'
   - 'Bash(kgkit standing *)'
+  - 'Bash(kgkit pin *)'
+  - 'Bash(kgkit journal *)'
   - 'Bash(kaggle competitions submissions *)'
   - 'PowerShell(kaggle competitions submissions *)'
 ---
@@ -35,7 +37,7 @@ Workspace state when this command loaded (`kgkit status -n 15`):
    record; `kgkit ledger lb` does one by hand.
 3. If the GPU quota is stale or missing and remote runs are planned: `kgkit gpu quota`.
 4. If `status` prints a **Permissions** line, offer `kgkit permissions --write` once (it lists what it adds).
-5. `kgkit backlog list` and CLAUDE.md `## Current state` (`reports/journal.md` for the history). Flag experiments that were run but never
+5. `kgkit backlog list` and the pins (`kgkit pin list`; `kgkit journal` for the latest days). Flag experiments that were run but never
    decided (no `decision` in the ledger table) and offer to compare/decide them.
 6. If `status` warned about many decisions on the same folds, recommend the CV re-check
    (`grandmaster-playbook`, "Guarding against overfitting the CV itself").

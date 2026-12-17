@@ -11,6 +11,8 @@ allowed-tools:
   - 'Bash(kgkit challenge tier *)'
   - 'Bash(kgkit curves *)'
   - 'Bash(kgkit findings *)'
+  - 'Bash(kgkit search *)'
+  - 'Bash(kgkit context *)'
   - 'Bash(kgkit discussions *)'
   - 'Bash(kgkit kernels top *)'
   - 'Bash(kgkit kernels pull *)'
@@ -33,16 +35,16 @@ Workspace state and backlog when this command loaded:
 
 !`kgkit backlog list --all || true`
 
-!`kgkit findings list || true`
+!`kgkit context --ideas || true`
 
 1. Read what was already tried: the backlog above (done/dropped ideas with their results; don't re-propose a
-   failed idea unless the evidence changed) and, for a longer history than the status shows,
-   `kgkit ledger list -n 50`. Check the status for a **PLATEAU** or **CROWD** line. Either one means the stack is saturated:
+   failed idea unless the evidence changed). For any idea, `kgkit search "<its key words>" --closed` finds the runs
+   and ideas already closed on it, however old (`backlog add` prints the closest too). Check the status for a **PLATEAU** or **CROWD** line. Either one means the stack is saturated:
    the last experiments added ~0, or many teams sit within noise of your score. Then rank first an idea that
    brings what the stack, the public notebooks and the public datasets lack: a new model family, a new data view
    (a representation, another granularity, the data-generation process), or a new signal. Give more members of a
    family already in the stack gain 1, whatever their CV in isolation. Spend the GPU quota left before the
-   deadline on that kind of idea first. Read the findings above (`kgkit findings list`): a confirmed finding can
+   deadline on that kind of idea first. Read the findings above (`kgkit findings show <id>` prints one in full): a confirmed finding can
    suggest an idea, or rule one out; an open question on validation comes before ideas that rely on the CV.
    Read the training curves of the accepted baseline and of each track's head (`kgkit curves <id>`): an
    undertrained model (still rising), one that overfits past its peak, or one flat from early on each points to a

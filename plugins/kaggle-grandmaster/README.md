@@ -178,7 +178,7 @@ network, credential-path and `exec`/`eval` lines before you run it locally.
   contents; ignored by git, so an audit never changes a committed tree).
 - `artifacts/` in the workspace: out-of-fold and test predictions.
 - `~/.kaggle-gm/meta-kaggle/`: the cached forum export (only with `discussions --source meta`).
-- `~/.kaggle-gm/lessons.md`: optional lessons from past competitions, read by the session brief.
+- `~/.kaggle-gm/lessons.md`: optional lessons from past competitions, read by the session brief (the first sentence of the latest lessons whose heading is tagged with the same task, e.g. `[nlp]`, or untagged).
 - `~/.kaggle-gm/calibration.jsonl`: per finished competition, how many keeps below 2 paired SE held on private
   (`kgkit ledger calibration --save`); it sets the floor of the member/final keep bar (counts only, no scores of
   other teams).

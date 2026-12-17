@@ -202,6 +202,12 @@ def brief(root: Path) -> str:
             cv = f"{r['cv']:.5f}" if isinstance(r.get("cv"), (int, float)) else "?"
             lines.append(f"  - {r['id']}: CV {cv} {('— ' + note) if note else ''}")
         lines.extend(journey_lines(st, recs))
+        try:
+            from kgkit import phasecard as PC  # the history in a line per closed phase, however long it was
+
+            lines.extend(PC.brief_lines(root))
+        except Exception:  # noqa: BLE001 - the brief never fails on it
+            pass
     else:
         lines.append("Ledger is empty — next step is usually " + ("/kg-baseline (log holdout scores with `kgkit ledger "
                      "add`)." if holdout else "/kg-cv then /kg-baseline."))
@@ -229,6 +235,14 @@ def brief(root: Path) -> str:
         found = ""
     if found:
         lines.append(found)
+    try:
+        from kgkit import pins as PN  # pins past their date or whose idea is over
+
+        pin_line = PN.brief_line(root)
+    except Exception:  # noqa: BLE001 - the brief never fails on it
+        pin_line = ""
+    if pin_line:
+        lines.append(pin_line)
     lines.append(C.S.submissions_line(root, st) + ".")
     gq = C.G.quota_line(root)
     if gq:
@@ -255,14 +269,15 @@ def brief(root: Path) -> str:
     return "\n".join(lines)
 
 
-def lessons() -> str:
-    p = Path.home() / ".kaggle-gm" / "lessons.md"
-    if not p.is_file():
+def lessons(root: Path | None = None) -> str:
+    """Lessons of past competitions of this workspace's kind, the rule of each (``kgkit.lessons``)."""
+    try:
+        from kgkit import lessons as LS
+
+        st = C.S.load(root) if root is not None else None
+        return LS.brief_from_home(getattr(st, "task", None))
+    except Exception:  # noqa: BLE001 - the brief never fails on it
         return ""
-    text = [l for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
-    if not text:
-        return ""
-    return "Lessons from your past competitions (~/.kaggle-gm/lessons.md, latest):\n" + "\n".join(text[-12:])
 
 
 def no_workspace(cwd: str) -> str:
@@ -401,7 +416,7 @@ def main() -> None:
                 frozen = "fixed holdout" if st.holdout else "frozen folds"
                 parts.append(f"Follow the workspace CLAUDE.md rules ({frozen}, log every run, validate before "
                              "submitting).")
-        les = lessons()
+        les = lessons(root)
         if les:
             parts.append(les)
     else:

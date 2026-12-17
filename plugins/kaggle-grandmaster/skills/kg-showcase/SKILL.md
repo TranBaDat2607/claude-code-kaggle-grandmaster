@@ -15,6 +15,8 @@ allowed-tools:
   - 'Bash(kgkit pages *)'
   - 'Bash(kgkit discussions *)'
   - 'Bash(kgkit status *)'
+  - 'Bash(kgkit pin *)'
+  - 'Bash(kgkit journal *)'
   - 'Bash(kaggle competitions leaderboard *)'
   - 'PowerShell(kaggle competitions leaderboard *)'
   - 'Bash(kaggle datasets files *)'
@@ -81,7 +83,7 @@ commit on a branch; the journey's links point at commits, so moving or deleting 
 4. **The story.** Write `journey/README.md` with [journey-template.md](journey-template.md), in the user's voice
    and with their numbers. Sources, all local: the ledger (notes and decision notes), `journey/experiments.md`, the
    backlog with its evidence and results (`kgkit backlog list --all`), the commit messages,
-   `reports/journal.md` and the workspace `CLAUDE.md`, `studies/*/README.md`, `reports/` (post-mortem, final selection), the figures of
+   `kgkit journal --all` (and any hand-written `reports/journal.md`), `CLAUDE.md`, `studies/*/README.md`, `reports/` (post-mortem, final selection), the figures of
    step 1. Every number comes from these; every claim links to the record, the study or the code. Dead ends get as
    much room as successes: what was expected, what happened, why it failed.
 
@@ -161,7 +163,7 @@ version, no re-run); a new weights dataset is created private and made public by
   post, and never post on the user's behalf. If Claude Code ran part of the work, offer a line saying what it did and
   what the user decided. Whether to include it is the user's call.
 - Update everything that still describes the competition as running, or contradicts `kgkit final`:
-  `## Current state` in the workspace `CLAUDE.md` (the competition is over, the result, where to start reading),
+  the pins (`kgkit pin rm` the plans; `kgkit pin add` the competition is over, the result, where to start reading),
   `reports/final-selection.md` (append the outcome), any README or doc line that states a final pick or a score
   that the output of step 1 contradicts.
 

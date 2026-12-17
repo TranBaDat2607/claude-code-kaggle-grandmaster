@@ -17,7 +17,7 @@ Commands
   score       score a prediction column against a truth column with a registered metric
   metrics     list registered metrics
   ledger      list | best | show | lb | add | change | tag | compare | noise | decide | baseline | lineage | dag |
-              import | phase | journey
+              import | phase | card | headline | journey
   final       which submissions Kaggle has selected as finals, and whether auto-selection would pick a fitted file
               (`final pick`: the set of finals with the best expected private score, simulated)
   standing    rank, team count, medal cut-offs and ties on the leaderboard Kaggle shows (private after the end)
@@ -25,7 +25,12 @@ Commands
   audit       check | dossier | status | record  - the experiment audit: edge checks, the dossier for
               validation-auditor, what each record still needs
   backlog     add | list | set | render | fidelity  — the ranked idea backlog (human vs GPU hours)
-  findings    add | set | list | render  — what data-detective asked of the data and found
+  findings    add | set | list | show | render  — what data-detective asked of the data and found
+  search      one capped search over experiments, ideas, findings, phases, pins and notes ("did we try X?")
+  pin         add | rm | list | render | import  — the few lines every session must keep in mind, in CLAUDE.md
+  context     [<idea>] [--ideas]  — what one task needs from everything tracked, in ~4 KB
+  note        one line of the narrative no record holds (at most 120 characters)
+  journal     the work day by day, generated from what was recorded (--since, --phase, --all, --render)
   challenge   tier | dossier | evidence | status | calibration | record  — data-detective's challenge of a costly
               or bold idea before it runs (GO / PROBE / DROP)
   features    search  — generate and screen thousands of candidate features on the frozen folds
@@ -62,6 +67,7 @@ from .cli_experiments import (
 from .cli_finals import cmd_final, cmd_standing
 from .cli_kaggle import cmd_datasets, cmd_discussions, cmd_gpu, cmd_kernels, cmd_pages
 from .cli_ledger import cmd_ledger
+from .cli_tracking import cmd_context, cmd_journal, cmd_note, cmd_pin, cmd_search
 from .cli_workspace import (
     cmd_adopt, cmd_audit_repo, cmd_config, cmd_init, cmd_permissions, cmd_repo_guard, cmd_status,
     cmd_update_check, cmd_vendor, cmd_whoami,
@@ -150,7 +156,11 @@ _LEDGER_ACTIONS = {
                     "~/.kaggle-gm/calibration.jsonl, where the next competition's member/final bar reads its floor",
                     [], "--save"),
     "phase": ("name the phase new records belong to (no name: list the phases), or put past records in one",
-              [("name", "*", "the phase, e.g. stacking public OOFs")], "--records"),
+              [("name", "*", "the phase, e.g. stacking public OOFs")], "--records --lesson"),
+    "headline": ("set the one line lists, search and the journal show for a record (at most 120 characters; without "
+                 "one they show the first sentence of its decision note)", [_EXP, ("text", "+", "the headline")], ""),
+    "card": ("a phase in a few lines: best, what worked, ideas closed on it, its lesson (no phase: every one, a line "
+             "each)", [("phase", "?", "its name or number (P3)")], "--lesson"),
     "journey": ("write journey/experiments.md: every record by phase, its parent, change, scores, decision and a "
                 "link to the code it ran from, and the lineage as a Mermaid graph", [], "--out --repo-url"),
     "baseline": ("the accepted baseline (the highest CV while nothing is accepted), and the other model lines'",
@@ -218,9 +228,12 @@ _AUDIT_ACTIONS = {
 
 _FINDINGS_OPTIONS = [
     ("--kind", dict(choices=["question", "finding"], help="question (default) or finding")),
-    ("--status", dict(help="open (default) | confirmed | refuted; `list --status all` shows refuted too")),
+    ("--status", dict(help="open (default for add) | confirmed | refuted; with list, only those (`all` shows "
+                           "every status)")),
     ("--lens", dict(help="where the question came from: process | test-split | assumption | scan | signal (how "
                          "the target depends on the features) | model | failure-mode")),
+    ("--answer", dict(help="the result in one sentence (at most 120 characters), printed after the question in "
+                           "every list")),
     ("--evidence", dict(help="numbers and aggregates (never data rows: the file is committed)")),
     ("--script", dict(help="the reproducible check, e.g. src/eda/dupes.py")),
     ("--implication", dict(help="comma list: validation, ideas, audit")),
@@ -228,13 +241,35 @@ _FINDINGS_OPTIONS = [
     ("--by", dict(help="who recorded it (data-detective; competition-analyst for recon's leads); with list, only "
                        "theirs")),
     ("--search", dict(help="regex over text and evidence")),
-    ("--all", dict(action="store_true", help="include refuted")),
-    ("-n", dict(type=int, default=50)),
+    ("--all", dict(action="store_true", help="every item, refuted ones too (same as --status all)")),
+    ("-n", dict(type=int, default=None, help="items to list (default: as many as fit ~4 KB)")),
+    ("--full", dict(action="store_true", help="each item in full (evidence, script), not on one short line")),
     ("--out", dict(help="output path (default reports/findings.md)")),
 ]
 
 
-_FINDINGS_FIELDS = "--kind --status --lens --evidence --script --implication --idea --by"
+_PIN_OPTIONS = [
+    ("--kind", dict(choices=["policy", "gotcha", "plan"], help="policy: the user's standing decision; gotcha: a lasting "
+                                                               "trap or fact; plan: what is being done now (default "
+                                                               "gotcha)")),
+    ("--expires", dict(help="YYYY-MM-DD: flagged as stale after it")),
+    ("--idea", dict(type=int, help="the backlog idea it belongs to: flagged once that idea is done or dropped")),
+    ("--by", dict(help="who decided it (user, for a policy in the user's words)")),
+]
+
+
+_PIN_ACTIONS = {
+    "add": ("pin one line (at most 120 characters; 15 pins at most) and render CLAUDE.md",
+            [("text", "+", "the line")], "--kind --expires --idea --by"),
+    "rm": ("unpin and render CLAUDE.md", [("id", "+", "pin id(s)")], ""),
+    "list": ("the pins in force, stale ones marked", [], ""),
+    "render": ("write the pins into CLAUDE.md's Current state (between its kg:pins markers)", [], ""),
+    "import": ("print `pin add` commands proposed from the hand-written lines of Current state (changes nothing)",
+               [], ""),
+}
+
+
+_FINDINGS_FIELDS = "--kind --status --lens --answer --evidence --script --implication --idea --by"
 
 
 _FINDINGS_ACTIONS = {
@@ -242,8 +277,9 @@ _FINDINGS_ACTIONS = {
             _FINDINGS_FIELDS),
     "set": ("update an item (options left out keep their value)",
             [("id", None, "finding id"), ("text", "*", "new text (optional)")], _FINDINGS_FIELDS),
-    "list": ("open questions first, then confirmed findings (refuted with --all or --status refuted)", [],
-             "--status --search --by --all -n"),
+    "list": ("one line each: the open questions, then the confirmed findings no idea uses yet (filters: "
+             "--status, --search, --by, --all)", [], "--status --search --by --all -n --full"),
+    "show": ("items in full", [("id", "+", "finding id(s)")], ""),
     "render": ("write reports/findings.md", [], "--out"),
 }
 
@@ -433,6 +469,46 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--time-col", help="pick, timeseries: the time column of the labels file, for the time blocks")
     s.set_defaults(fn=cmd_final)
+
+    s = sub.add_parser("context", help="what one task needs from everything tracked, in ~4 KB: an idea's pack, where "
+                                       "the work is (no idea), or what to decide the next ideas from (--ideas)")
+    s.add_argument("idea", nargs="?", type=int, help="a backlog idea: it, its runs, findings, what was closed nearby")
+    s.add_argument("--ideas", action="store_true", help="findings no idea uses yet and the closed directions")
+    s.add_argument("--now", action="store_true", help="where the work is (the default with no idea): phase, card, "
+                                                      "top ideas, open questions, recent decisions, pins")
+    s.add_argument("--budget", type=int, help="bytes (default 4000)")
+    s.set_defaults(fn=cmd_context)
+
+    s = sub.add_parser("note", help="one line of the narrative no record holds (at most 120 characters): it goes "
+                                    "in the journal and search")
+    s.add_argument("text", nargs="+")
+    s.add_argument("--by", help="who said it (user, for the user's words)")
+    s.set_defaults(fn=cmd_note)
+
+    s = sub.add_parser("journal", help="the work day by day, generated from what was recorded: decisions, phases, "
+                                       "submissions, findings, ideas, pins, notes (newest first, ~4 KB)")
+    s.add_argument("--since", help="a date (YYYY-MM-DD) or a number of days (3d)")
+    s.add_argument("--phase", help="one phase's days (its name or P#)")
+    s.add_argument("--all", action="store_true", help="everything, not capped")
+    s.add_argument("--render", action="store_true",
+                   help="write it whole to reports/journal.md, only if that file is missing or kgkit wrote it")
+    s.add_argument("--out", help="with --render: another path")
+    s.set_defaults(fn=cmd_journal)
+
+    s = sub.add_parser("pin", help="the few lines every session must keep in mind (policy, gotcha, plan), rendered "
+                                   "into CLAUDE.md's Current state",
+                       epilog="`kgkit pin <action> --help` shows one action's arguments and options")
+    _action_parsers(s, _PIN_ACTIONS, _PIN_OPTIONS)
+    s.set_defaults(fn=cmd_pin)
+
+    s = sub.add_parser("search", help="experiments, ideas, findings, phases, pins and notes that match, best first, "
+                                      "one line each (capped)")
+    s.add_argument("terms", nargs="+", help="words to look for")
+    s.add_argument("--kind", help="comma list of exp, idea, finding, phase, pin, note (default: all)")
+    s.add_argument("--closed", action="store_true",
+                   help="only closed records: discarded runs, done/dropped ideas, refuted findings, closed directions")
+    s.add_argument("-n", type=int, default=None, help="results to show (default: as many as fit ~2 KB)")
+    s.set_defaults(fn=cmd_search)
 
     s = sub.add_parser("standing", help="rank, team count, medal cut-offs and ties on the leaderboard Kaggle shows",
                        description="Read the whole leaderboard Kaggle shows (the private one after the end; "

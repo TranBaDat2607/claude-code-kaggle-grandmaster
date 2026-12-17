@@ -18,6 +18,9 @@ allowed-tools:
   - 'Bash(kgkit exp *)'
   - 'Bash(kgkit ledger *)'
   - 'Bash(kgkit status *)'
+  - 'Bash(kgkit pin *)'
+  - 'Bash(kgkit note *)'
+  - 'Bash(kgkit context *)'
 ---
 
 # /kg-experiment
@@ -38,7 +41,8 @@ verdict, the bookkeeping is two kgkit calls: mark the idea running, then `kgkit 
    `kgkit status` only if it is missing or out of date. If nothing is accepted yet, make one first
    (`kgkit exp finish <id> baseline "<why>"`). If the idea is in the backlog, mark it
    `kgkit backlog set <n> --status running --first-experiment "<command you will run>"`; otherwise add it (same
-   options). Keep its number `<n>` for step 7.
+   options). Keep its number `<n>` for step 7, and read `kgkit context <n>`: the runs on it, its findings and
+   what was closed nearby (do not repeat a closed run without new evidence).
    **Challenge**: when that call prints `challenge: idea #<n> is tier 1|2` (GPU hours, a big claim, a long build),
    challenge it before building anything: `kgkit challenge dossier <n> --out work/challenge/<n>.md`, then the
    `data-detective` agent on that file ("Challenge the idea in work/challenge/<n>.md and end your report with the
@@ -103,11 +107,12 @@ verdict, the bookkeeping is two kgkit calls: mark the idea running, then `kgkit 
    with the result (`inconclusive` keeps it running for the second seed). Deciding against the verdict is allowed
    with the reason in the note. A model wanted for its diversity is not judged on its own CV: blend it
    (`kgkit blend`), which compares the new blend, paired, with the best accepted blend. The learning goes in the decision's "why" and the idea's result, not in CLAUDE.md, which
-   loads into every session. Rewrite `## Current state` in CLAUDE.md only when this decision changes it (the plan,
-   a direction now closed, a new standing gotcha); a longer narrative goes in `reports/journal.md`. Commit code. A
+   loads into every session. Pin a line (`kgkit pin add|rm`) only when this decision changes the plan, closes a
+   direction or adds a standing gotcha; what no record holds goes in `kgkit note "<line>"`. Commit code. A
    sweep of runs is decided at once: `kgkit ledger decide 12..20 discard "<why>"`.
 8. Suggest the next experiment based on what was learned, the run's training curves included: the verdict's
    `curves:` line, and `kgkit curves <new>` for the digest and the idea it suggests (still rising: a longer
    schedule; peaked then declined: regularize; a plateau: the gain is elsewhere; a health flag: fix it first). Queue
    that idea with the `kgkit backlog add` line it prints when you agree. When it changes direction (a new model family, new data,
-   ensembling, the final week), name the new phase first: `kgkit ledger phase "<name>"`.
+   ensembling, the final week), name the new phase first: `kgkit ledger phase "<name>" --lesson "<what the old one
+   taught, one sentence>"`; the old phase becomes a card (`kgkit ledger card`).

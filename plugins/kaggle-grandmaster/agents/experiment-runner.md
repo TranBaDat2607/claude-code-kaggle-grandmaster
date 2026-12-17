@@ -26,7 +26,8 @@ report, with its task id and output file.
 ## Protocol
 1. Read CLAUDE.md, `.kaggle-gm/competition.json`, and `kgkit
    status` to learn the metric, folds, the **accepted baseline** (`kgkit ledger baseline`: the last
-   KEEP, not necessarily the best CV) and its code path.
+   KEEP, not necessarily the best CV) and its code path. For a backlog idea, `kgkit context <n>`: the idea, the
+   runs on it, its findings and what was closed nearby, so the run does not repeat a closed one.
 2. State the hypothesis and the single change. Use the accepted baseline as the comparison unless
    the delegating request names another.
 3. Implement the change behind a flag/config in the existing training script, never in a copy of it

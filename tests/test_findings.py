@@ -195,3 +195,61 @@ def test_folds_name_the_open_questions_on_validation(tmp_path, monkeypatch, caps
     assert (tmp_path / "data" / "folds.csv").is_file()
     assert "1 open question on validation" in out and "#1" in out
     assert "#2" not in out and "#3" not in out
+
+
+def test_answer_is_one_short_sentence_shown_after_the_question(tmp_path):
+    _ws(tmp_path)
+    F.add(tmp_path, "Is the test split by time?", lens="test-split")
+    i = F.update(tmp_path, 1, status="confirmed", kind="finding", answer="yes:  every test date\nis later",
+                 evidence="min test date 2021-06-02 > max train date 2021-05-31")
+    assert i["answer"] == "yes: every test date is later"
+    assert F.short(i).endswith("=> yes: every test date is later") and "2021-06-02" not in F.short(i)
+    assert "=> yes" in F.line(i) and "2021-06-02" in F.line(i)  # the full line keeps the evidence
+    with pytest.raises(ValueError, match="one sentence"):
+        F.update(tmp_path, 1, answer="x" * (F.ANSWER_MAX + 1))
+
+
+def test_default_list_is_what_asks_for_action(tmp_path):
+    """Open questions (oldest first), then confirmed findings no idea uses (newest first); the rest is named in one
+    line with the command that lists it."""
+    _ws(tmp_path)
+    F.add(tmp_path, "used finding", kind="finding", status="confirmed", idea=4)
+    F.add(tmp_path, "old unused finding", kind="finding", status="confirmed")
+    F.add(tmp_path, "first question")
+    F.add(tmp_path, "refuted one", kind="finding", status="refuted")
+    F.add(tmp_path, "new unused finding", kind="finding", status="confirmed")
+    F.add(tmp_path, "second question")
+    out = F.list_lines(tmp_path)
+    assert [ln.split()[0] for ln in out[:-1]] == ["#3", "#6", "#5", "#2"]
+    assert "1 confirmed with an idea" in out[-1] and "1 refuted" in out[-1] and "--status" in out[-1]
+    assert [ln.split()[0] for ln in F.list_lines(tmp_path, status="all")] == ["#3", "#6", "#1", "#2", "#5", "#4"]
+    assert [ln.split()[0] for ln in F.list_lines(tmp_path, all_=True)] == ["#3", "#6", "#1", "#2", "#5", "#4"]
+    assert [ln.split()[0] for ln in F.list_lines(tmp_path, status="confirmed")] == ["#1", "#2", "#5"]
+
+
+def test_list_output_stays_under_its_budget_however_many_items(tmp_path):
+    from kgkit import textcap as TC
+
+    _ws(tmp_path)
+    ev = "AUC 0.61 vs 0.58 on 5 folds, " * 15
+    for k in range(300):
+        F.add(tmp_path, f"Question {k} about a slice of the data and how it behaves " * 3, evidence=ev[:590])
+    out = F.list_lines(tmp_path)
+    assert TC.size(out[:-1]) <= TC.LIST_BYTES and out[-1].startswith("... ") and "more" in out[-1]
+    assert all(len(ln) < 300 for ln in out)
+    assert len(F.list_lines(tmp_path, n=5)) == 6 and "-n 300" in F.list_lines(tmp_path, n=5)[-1]
+    assert ev[300:400] in "\n".join(F.list_lines(tmp_path, n=1, full=True))
+
+
+def test_show_prints_items_in_full(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    cli.main(["init", "demo", "--metric", "auc", "--target", "target", "--id-col", "id"])
+    long_ev = "fold deltas " + ", ".join(f"+0.00{k}" for k in range(60))
+    cli.main(["findings", "add", "Does", "the", "order", "leak?", "--evidence", long_ev, "--script", "src/eda/o.py"])
+    cli.main(["findings", "set", "1", "--answer", "no leak", "--status", "refuted"])
+    capsys.readouterr()
+    cli.main(["findings", "show", "1"])
+    out = capsys.readouterr().out
+    assert long_ev in out and "src/eda/o.py" in out and "=> no leak" in out and "recorded" in out
+    with pytest.raises(SystemExit):
+        cli.main(["findings", "show", "9"])

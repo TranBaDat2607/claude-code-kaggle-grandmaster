@@ -493,6 +493,11 @@ def cmd_backlog(a):
             i = bl.set(i["id"], exp=a.exp)
         print(f"#{i['id']} {i['idea']} (status {i['status']}, score {bl.score(i):.2f})"
               + (f": {i['result']}" if i.get("result") else ""))
+        from .search import similar_lines  # ideas and runs it may repeat: proposed twice only knowingly
+
+        for line in similar_lines(bl.root, i["idea"] + " " + (a.evidence or ""), kinds=("idea", "exp", "phase"),
+                                  skip=(("idea", str(i["id"])),)):
+            print(line)
     elif a.action == "list":
         print(bl.table(include_closed=a.all, n=a.n))
     elif a.action == "set":
@@ -500,6 +505,11 @@ def cmd_backlog(a):
                    cost=a.cost, gpu_hours=a.gpu_hours, evidence=a.evidence, source=a.source,
                    first_experiment=a.first_experiment, screen_gain=a.screen_gain, full_gain=a.full_gain)
         print(f"#{i['id']} {i['idea']} -> {i['status']}" + (f": {i['result']}" if i.get("result") else ""))
+        from .textcap import long_note
+
+        warn = long_note(a.result, "result")
+        if warn:
+            print(warn)
         if a.status == "running":
             from . import challenge as CH
 
@@ -694,6 +704,10 @@ def _exp_finish(led, a) -> None:
 
     decision = a.args[1].lower() if len(a.args) > 1 else None
     why = " ".join(a.args[2:]).strip()
+    from .textcap import long_note
+
+    if decision is not None and long_note(why, "decision note"):
+        print(long_note(why, "decision note"))
     if decision is not None and decision not in DECISIONS:
         raise SystemExit(f"the decision is keep|discard|inconclusive|baseline, not {a.args[1]!r} (the note goes "
                          "after it)")
@@ -947,6 +961,8 @@ _LEDGER_OPTIONS = [
                                               "by CV (default 10)")),
     ("--save", dict(action="store_true", help="calibration: keep the record for the next competitions")),
     ("--records", dict(help="phase: put these existing records in the phase: an id, a list 3,7,9 or a range 12..20")),
+    ("--lesson", dict(help="phase: the lesson of the phase being closed; card: of that phase (one sentence, at most "
+                           "120 characters)")),
     ("--out", dict(default="journey/experiments.md", help="journey: the file to write (default "
                                                           "journey/experiments.md)")),
     ("--repo-url", dict(help="journey: web address of the repository the code links open (default: the GitHub "

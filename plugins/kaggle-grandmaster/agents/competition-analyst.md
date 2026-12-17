@@ -55,7 +55,7 @@ A competition slug (and optionally a workspace path). Data may already be in `da
 8. Hand the data's leads to the data-detective (if a workspace exists): each lead about the data itself (how rows,
    labels or files were made, such as a generator or its equations rebuilt in a thread or an original dataset; how
    the test split was drawn; a leak, a quirk or an inconsistency someone found) becomes an open question, checked
-   against `kgkit findings list --all` first so none is recorded twice: `kgkit findings add "<the lead, as a question
+   against `kgkit search "<its key words>" --kind finding` first so none is recorded twice: `kgkit findings add "<the lead, as a question
    the data can answer>" --lens process|test-split --implication validation|ideas --by competition-analyst
    --evidence "<its source: thread id or URL, notebook>"`. A modelling trick is a backlog idea (step 7), not a
    question. The detective settles each one; the prose stays in `reports/recon.md`.

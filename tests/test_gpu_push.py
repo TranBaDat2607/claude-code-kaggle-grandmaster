@@ -326,7 +326,7 @@ def test_a_kernel_source_of_1_mb_is_flagged_at_build_and_refused_before_any_kagg
     from kgkit import cli
 
     (ws / "src").mkdir()
-    (ws / "src" / "lookup.txt").write_bytes(base64.b64encode(np.random.default_rng(4).bytes(1_000_000)))
+    (ws / "src" / "lookup.txt").write_bytes(base64.b64encode(np.random.default_rng(4).bytes(850_000)))
     monkeypatch.chdir(ws)
     cli.main(["gpu", "build", "--name", "big", "--cmd", "python src/x.py", "--hours", "1", "--user", "me"])
     kdir = ws / ".kaggle-gm" / "build" / "big-train"
