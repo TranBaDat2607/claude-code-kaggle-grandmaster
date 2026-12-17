@@ -63,8 +63,11 @@ workspace docs: the endgame often left them wrong.
    and intervals), what worked, what didn't, what winners did, validation lessons, process lessons (time
    allocation, mistakes), and 5 reusable takeaways.
 6. Append the reusable takeaways to `~/.kaggle-gm/lessons.md` (create if missing) under a heading that
-   names the competition slug, so future competitions start smarter. The SessionStart hook surfaces this file in
-   every workspace, and after the deadline its brief looks for the slug there to tell whether this step is done.
+   names the competition slug and ends with its task in brackets (`## <slug> - <title> (<result>) [nlp]`, the
+   workspace's `task`; add the tag to the slug's heading if one is there already), so future competitions start
+   smarter. One numbered line per takeaway, its first sentence the rule and the evidence after it: the SessionStart
+   hook shows only the first sentences of the latest lessons of the same task, and after the deadline its brief
+   looks for the slug there to tell whether this step is done.
 7. Fix what the endgame left stale:
    - Append the outcome from step 2 to `reports/final-selection.md`: what was selected or auto-selected, and
      their private scores.

@@ -78,6 +78,12 @@ def test_save_replaces_the_competitions_line_and_notes_it_in_lessons(tmp_path, h
     assert "1 of 2" in lessons
 
 
+def test_a_lessons_heading_calibration_adds_carries_the_task(tmp_path, home):
+    led, _ = _ledger(tmp_path)
+    CA.save(CA.compute(led, S.load(tmp_path)), task="tabular")
+    assert "## pg [tabular]\n" in (home / ".kaggle-gm" / "lessons.md").read_text()
+
+
 def test_before_the_private_board_there_is_nothing_to_calibrate(tmp_path, home, monkeypatch):
     led = _ended(tmp_path)
     led.decide(led.log("base", 0.9)["id"], "baseline")

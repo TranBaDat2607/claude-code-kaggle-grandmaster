@@ -255,14 +255,15 @@ def brief(root: Path) -> str:
     return "\n".join(lines)
 
 
-def lessons() -> str:
-    p = Path.home() / ".kaggle-gm" / "lessons.md"
-    if not p.is_file():
+def lessons(root: Path | None = None) -> str:
+    """Lessons of past competitions of this workspace's kind, the rule of each (``kgkit.lessons``)."""
+    try:
+        from kgkit import lessons as LS
+
+        st = C.S.load(root) if root is not None else None
+        return LS.brief_from_home(getattr(st, "task", None))
+    except Exception:  # noqa: BLE001 - the brief never fails on it
         return ""
-    text = [l for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
-    if not text:
-        return ""
-    return "Lessons from your past competitions (~/.kaggle-gm/lessons.md, latest):\n" + "\n".join(text[-12:])
 
 
 def no_workspace(cwd: str) -> str:
@@ -401,7 +402,7 @@ def main() -> None:
                 frozen = "fixed holdout" if st.holdout else "frozen folds"
                 parts.append(f"Follow the workspace CLAUDE.md rules ({frozen}, log every run, validate before "
                              "submitting).")
-        les = lessons()
+        les = lessons(root)
         if les:
             parts.append(les)
     else:
