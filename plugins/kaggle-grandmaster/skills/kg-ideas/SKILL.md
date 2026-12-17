@@ -12,6 +12,7 @@ allowed-tools:
   - 'Bash(kgkit curves *)'
   - 'Bash(kgkit findings *)'
   - 'Bash(kgkit search *)'
+  - 'Bash(kgkit context *)'
   - 'Bash(kgkit discussions *)'
   - 'Bash(kgkit kernels top *)'
   - 'Bash(kgkit kernels pull *)'
@@ -34,7 +35,7 @@ Workspace state and backlog when this command loaded:
 
 !`kgkit backlog list --all || true`
 
-!`kgkit findings list || true`
+!`kgkit context --ideas || true`
 
 1. Read what was already tried: the backlog above (done/dropped ideas with their results; don't re-propose a
    failed idea unless the evidence changed). For any idea, `kgkit search "<its key words>" --closed` finds the runs

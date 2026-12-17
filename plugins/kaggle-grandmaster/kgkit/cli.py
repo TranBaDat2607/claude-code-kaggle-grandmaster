@@ -28,6 +28,7 @@ Commands
   findings    add | set | list | show | render  — what data-detective asked of the data and found
   search      one capped search over experiments, ideas, findings, phases, pins and notes ("did we try X?")
   pin         add | rm | list | render | import  — the few lines every session must keep in mind, in CLAUDE.md
+  context     [<idea>] [--ideas]  — what one task needs from everything tracked, in ~4 KB
   challenge   tier | dossier | evidence | status | calibration | record  — data-detective's challenge of a costly
               or bold idea before it runs (GO / PROBE / DROP)
   features    search  — generate and screen thousands of candidate features on the frozen folds
@@ -64,7 +65,7 @@ from .cli_experiments import (
 from .cli_finals import cmd_final, cmd_standing
 from .cli_kaggle import cmd_datasets, cmd_discussions, cmd_gpu, cmd_kernels, cmd_pages
 from .cli_ledger import cmd_ledger
-from .cli_tracking import cmd_pin, cmd_search
+from .cli_tracking import cmd_context, cmd_pin, cmd_search
 from .cli_workspace import (
     cmd_adopt, cmd_audit_repo, cmd_config, cmd_init, cmd_permissions, cmd_repo_guard, cmd_status,
     cmd_update_check, cmd_vendor, cmd_whoami,
@@ -464,6 +465,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--time-col", help="pick, timeseries: the time column of the labels file, for the time blocks")
     s.set_defaults(fn=cmd_final)
+
+    s = sub.add_parser("context", help="what one task needs from everything tracked, in ~4 KB: an idea's pack, where "
+                                       "the work is (no idea), or what to decide the next ideas from (--ideas)")
+    s.add_argument("idea", nargs="?", type=int, help="a backlog idea: it, its runs, findings, what was closed nearby")
+    s.add_argument("--ideas", action="store_true", help="findings no idea uses yet and the closed directions")
+    s.add_argument("--now", action="store_true", help="where the work is (the default with no idea): phase, card, "
+                                                      "top ideas, open questions, recent decisions, pins")
+    s.add_argument("--budget", type=int, help="bytes (default 4000)")
+    s.set_defaults(fn=cmd_context)
 
     s = sub.add_parser("pin", help="the few lines every session must keep in mind (policy, gotcha, plan), rendered "
                                    "into CLAUDE.md's Current state",

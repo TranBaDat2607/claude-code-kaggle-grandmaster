@@ -25,6 +25,9 @@ BUDGETS = {
     "backlog list": 6_000,
     "findings list": TC.LIST_BYTES + 400,  # the list, then its "more" and "not listed" lines
     "search": 2_200,  # kgkit.search.SEARCH_BYTES and its "more" line
+    "context": 4_200,  # kgkit.context.BUDGET, every pack
+    "context --now": 4_200,
+    "context <idea>": 4_200,
 }
 GROWTH = 64  # bytes a surface may gain at 10x the records: wider counts and ids, nothing per record
 SCALE = {"experiments": 500, "findings": 100, "ideas": 50, "lessons": 10}
@@ -85,6 +88,9 @@ SKILL_COMMANDS = {
     "backlog list": ["backlog", "list", "--all"],
     "findings list": ["findings", "list"],
     "search": ["search", "slice", "folds", "encoding"],
+    "context": ["context", "--ideas"],
+    "context --now": ["context", "--now"],
+    "context <idea>": ["context", "7"],
 }
 
 

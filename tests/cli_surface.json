@@ -229,6 +229,16 @@
    {"dest": "set", "flags": ["set"], "kind": "StoreAction", "nargs": "*"}
   ]
  },
+ "context": {
+  "subcommands": [],
+  "fn": "cmd_context",
+  "options": [
+   {"dest": "idea", "flags": ["idea"], "kind": "StoreAction", "nargs": "?", "type": "int"},
+   {"const": true, "dest": "ideas", "flags": ["--ideas"], "kind": "StoreTrueAction", "nargs": 0},
+   {"const": true, "dest": "now", "flags": ["--now"], "kind": "StoreTrueAction", "nargs": 0},
+   {"dest": "budget", "flags": ["--budget"], "kind": "StoreAction", "type": "int"}
+  ]
+ },
  "curves": {
   "subcommands": [],
   "fn": "cmd_curves",
@@ -622,7 +632,7 @@
   ]
  },
  "kgkit": {
-  "subcommands": ["adopt", "adv", "audit", "audit-repo", "backlog", "bench", "blend", "challenge", "config", "curves", "datasets", "discussions", "eda", "exp", "features", "final", "findings", "folds", "gpu", "grind", "init", "kernels", "ledger", "metrics", "pages", "permissions", "pin", "python", "recheck", "repo-guard", "scan", "score", "screen", "search", "speedcheck", "standing", "status", "sweep", "update-check", "validate", "vault", "vendor", "whoami"],
+  "subcommands": ["adopt", "adv", "audit", "audit-repo", "backlog", "bench", "blend", "challenge", "config", "context", "curves", "datasets", "discussions", "eda", "exp", "features", "final", "findings", "folds", "gpu", "grind", "init", "kernels", "ledger", "metrics", "pages", "permissions", "pin", "python", "recheck", "repo-guard", "scan", "score", "screen", "search", "speedcheck", "standing", "status", "sweep", "update-check", "validate", "vault", "vendor", "whoami"],
   "subcommand_dest": "cmd",
   "subcommand_required": true,
   "options": []

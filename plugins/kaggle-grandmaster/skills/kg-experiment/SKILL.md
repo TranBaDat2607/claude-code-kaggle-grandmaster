@@ -19,6 +19,7 @@ allowed-tools:
   - 'Bash(kgkit ledger *)'
   - 'Bash(kgkit status *)'
   - 'Bash(kgkit pin *)'
+  - 'Bash(kgkit context *)'
 ---
 
 # /kg-experiment
@@ -39,7 +40,8 @@ verdict, the bookkeeping is two kgkit calls: mark the idea running, then `kgkit 
    `kgkit status` only if it is missing or out of date. If nothing is accepted yet, make one first
    (`kgkit exp finish <id> baseline "<why>"`). If the idea is in the backlog, mark it
    `kgkit backlog set <n> --status running --first-experiment "<command you will run>"`; otherwise add it (same
-   options). Keep its number `<n>` for step 7.
+   options). Keep its number `<n>` for step 7, and read `kgkit context <n>`: the runs on it, its findings and
+   what was closed nearby (do not repeat a closed run without new evidence).
    **Challenge**: when that call prints `challenge: idea #<n> is tier 1|2` (GPU hours, a big claim, a long build),
    challenge it before building anything: `kgkit challenge dossier <n> --out work/challenge/<n>.md`, then the
    `data-detective` agent on that file ("Challenge the idea in work/challenge/<n>.md and end your report with the

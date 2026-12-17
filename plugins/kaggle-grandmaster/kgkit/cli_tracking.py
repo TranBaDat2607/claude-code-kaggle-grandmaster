@@ -4,6 +4,12 @@
 from __future__ import annotations
 
 
+def cmd_context(a):
+    from .context import cli_context
+
+    cli_context(a)
+
+
 def cmd_pin(a):
     from .pins import cli_pin
 

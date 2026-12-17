@@ -81,7 +81,8 @@ def test_kg_start_investigates_before_the_folds_are_frozen():
 
 def test_kg_ideas_reads_the_findings_and_shows_the_challenges_owed():
     _, body = _skill("kg-ideas")
-    assert "kgkit findings list" in body and "data-detective" in body and "--source detective" in body
+    # the findings no idea uses yet come with `kgkit context --ideas` (kgkit.context), then `findings show <id>`
+    assert "kgkit context --ideas" in body and "kgkit findings show" in body and "data-detective" in body and "--source detective" in body
     assert "kgkit challenge tier" in body
 
 

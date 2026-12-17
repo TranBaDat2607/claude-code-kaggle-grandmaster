@@ -27,6 +27,7 @@ allowed-tools:
   - 'Bash(kgkit sweep fidelity *)'
   - 'Bash(kgkit sweep status *)'
   - 'Bash(kgkit pin *)'
+  - 'Bash(kgkit context *)'
 disable-model-invocation: true
 ---
 
@@ -76,8 +77,8 @@ hours or an ungranted submit asks the user. Then the loop runs without waiting o
 ## Loop
 1. **Orient**, in one call: `kgkit grind next --session ${CLAUDE_SESSION_ID}` (budget and grants, runs in flight
    and what to do with each, the accepted baseline of each model line, the backlog top with each idea's challenge
-   tier, and the warnings this session has not had yet; on BUDGET SPENT go to the final report). Read `reports/`
-   (recon, eda, error analyses, `journal.md`) once, before the first iteration, not in every one. Run
+   tier, and the warnings this session has not had yet; on BUDGET SPENT go to the final report). Read
+   `kgkit context --now` once, before the first iteration, not in every one. Run
    `kgkit ledger tracks` only when deciding which model line gets the next hours (step 3).
 2. **Backlog**: `kgkit backlog list`. Refill it when fewer than ~5 open ideas by
    (a) dispatching `error-analyst` on the accepted baseline, (b) the domain skill's untried levers,
