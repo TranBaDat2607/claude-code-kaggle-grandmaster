@@ -37,7 +37,7 @@ def objective(trial):
     )
     scores = []
     for k, (f, tr, va) in enumerate(split_indices(folds)):
-        # early-stop on a slice of the training part, never on the fold that is scored (#109): the same seed and
+        # early-stop on a slice of the training part, never on the fold that is scored: the same seed and
         # fold give every trial the same slice. Grouped or temporal data: hold out whole groups / the latest rows.
         es = np.random.default_rng([42, f]).permutation(tr)[: len(tr) // 10]
         fit = np.setdiff1d(tr, es)

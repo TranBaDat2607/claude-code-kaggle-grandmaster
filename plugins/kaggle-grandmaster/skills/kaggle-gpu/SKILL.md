@@ -51,7 +51,8 @@ Re-check the regime whenever an account is added, the quota resets, or the deadl
 - **A GPU job starts within a minute or two of its push.** Queued for more than 5 minutes with the session
   slots free, it is usually stuck, not waiting: `gpu wait` and `gpu status` say so. Deleting and pushing it
   again starts it at once (`gpu repush <kernel> --yes`; deleting is irreversible, so ask the user first), or
-  build it for the P100 pool. TPU jobs are different: they queue for 10-24 h by design.
+  build it for the P100 pool unless it uses PyTorch (see Accelerators). TPU jobs are different: they queue for
+  10-24 h by design.
 - **A 2×T4 push sometimes lands on a bad machine**: one T4 (or none) visible, often several times slower. A
   `gpu build` kernel, and a hand-written one `gpu push` added the hardware monitor to, stop within seconds with
   a `KG_BAD_MACHINE` line; `gpu wait` reads a running GPU kernel's log in its first minutes and says so (also
@@ -67,9 +68,9 @@ Re-check the regime whenever an account is added, the quota resets, or the deadl
   fp16 tensor cores, no bf16); **`NvidiaTeslaP100`** = 1× P100 16 GB (sm_60, faster fp32/HBM, no tensor
   cores, no Triton → no `torch.compile`). The quota is charged per session-hour either way, so
   **T4×2 is the default**. One quota hour buys two GPUs, but only if both are busy. Choose P100 only for
-  fp32-bound or single-process jobs that cannot be split (verify by measuring step time). Kaggle's PyTorch of
-  November 2026 (2.11, CUDA 13) no longer ships `sm_60` kernels, so PyTorch jobs cannot use the P100 there: check
-  `torch.cuda.get_arch_list()` first. Kaggle answers a
+  fp32-bound or single-process jobs that cannot be split (measure step time) and do not use PyTorch:
+  Kaggle's PyTorch of November 2026 (2.11, CUDA 13) has no `sm_60` kernels (check `torch.cuda.get_arch_list()`).
+  Kaggle answers a
   shape it does not take with a bare 400, e.g. `NvidiaTeslaT4Highmem`, which `kernels pull -m` can record for
   a past session. `kgkit gpu push` checks the shape before pushing (`--force` if Kaggle has added a new one).
 - **A kernel source of 1 MB or more is refused with a bare 400 too** (a script or a notebook, its outputs and
@@ -110,7 +111,7 @@ input layouts, a kernel of your own (caps, pruning, log echoes), resuming.
    - `--prune-against baseline` stops a screen that trails the accepted baseline's learning curve, compared at the
      same fraction of the schedule, by more than the baseline's fold std. Two cases: its best score so far trails (an
      idea bad from the start), or, when the run keeps its last epoch (the templates' default), its current score trails
-     and has been below its own peak for two evaluations (it tied early, then declined: #119). With `--select best`
+     and has been below its own peak for two evaluations (it tied early, then declined). With `--select best`
      only the first case counts. The margin is deliberately generous, so only clearly losing runs stop, and they then
      cost 30-40% of a run instead of 100%. Stopping only discards the run, so the OOF stays honest. (`best` is
      accepted as an alias of `baseline`.)

@@ -57,7 +57,8 @@ workspace docs: the endgame often left them wrong.
    below 2 paired SE held on private, kept across competitions to set the next one's member/final bar.
 4. `kgkit discussions sync` (live, so write-ups posted today are included), then
    `kgkit discussions solutions` (write-ups ranked by the private leaderboard; read one with
-   `kgkit discussions writeup <rank> --save`). Launch `solution-researcher` with those ranks and thread ids to
+   `kgkit discussions writeup <rank> --save`). Save the top 5, then launch `solution-researcher` (it has no shell)
+   with the saved files' paths, their ranks and the URLs of any forum threads that matter, to
    digest the top-5 write-ups of *this* competition: what did winners do that we didn't? Which of our ideas
    matched theirs?
 5. Write `reports/postmortem.md`: result (from step 2), what predicted private (the table from step 3, with n

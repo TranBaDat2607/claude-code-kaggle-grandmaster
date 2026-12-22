@@ -229,7 +229,8 @@ def queue_advice(root: str | Path, kernel: str, minutes: float) -> str:
             + "Kaggle has most likely left it stuck. What usually helps: delete it and push it again, which starts "
             f"a fresh queue: `kgkit gpu repush {kernel} --yes`" + ("" if r.get("dir") else " <folder>")
             + " (deleting is irreversible: every version and output of the kernel goes, so ask the user first); or "
-            "build it for the other GPU pool (P100: `--accelerator NvidiaTeslaP100`, one GPU) and push that.")
+            "if the code does not use PyTorch, build it for the other GPU pool (P100: `--accelerator "
+            "NvidiaTeslaP100`, one GPU; Kaggle's PyTorch of November 2026 has no kernels for it) and push that.")
 
 
 def refresh_runs(root: str | Path) -> dict[str, str]:

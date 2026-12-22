@@ -46,7 +46,8 @@ The general PyTorch loop (precision, memory, input pipeline, fold-parallel vs DD
   slice of the test set) so a run takes minutes.
 - **In your own script:** `kgkit.bench.measure()` and `kgkit.bench.report()` do what `--bench` does
   ([training-loop.md](references/training-loop.md#measuring)).
-- **Remote Kaggle runs:** `kgkit gpu collect` reports utilisation per GPU (`kaggle-gpu`, its diagnosis table). With no local GPU,
+- **Remote Kaggle runs:** `kgkit gpu collect` reports utilisation per GPU (what to do about it: `kaggle-gpu`,
+  `references/plan-and-diagnose.md`). With no local GPU,
   a short bench session costs minutes of quota instead of a screen's hours:
   `gpu build --name bench --cmd "python src/train_image.py --bench" --hours 0.3`, then `gpu push` and
   `gpu wait <kernel> --collect`. Without `{fold}` the command runs once, with both GPUs visible. The session saves
@@ -78,7 +79,7 @@ The general PyTorch loop (precision, memory, input pipeline, fold-parallel vs DD
 
 - A Kaggle GPU session has 4 CPU cores and about 30 GB of RAM for both GPUs. CPU decoding and augmentation are the
   usual bottleneck, and every pandas copy counts.
-- P100: the Kaggle image of November 2026 (PyTorch 2.11, CUDA 13) has dropped `sm_60` (its arch list starts at
+- P100: the Kaggle image of November 2026 (PyTorch 2.11, CUDA 13) has no `sm_60` kernels (its arch list starts at
   `sm_75`), so PyTorch cannot use a P100 there. Check `torch.cuda.get_arch_list()` before choosing one. With fp16 bringing little speed and no compile, RAPIDS or vLLM, the T4 x2 is the default
   choice.
 - CPU sessions spend no GPU quota. Work that measures as CPU-bound (pandas features, LightGBM on CPU, tokenising)

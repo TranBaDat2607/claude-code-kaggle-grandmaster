@@ -40,7 +40,9 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
   `kgkit/kaggle_monitor_cell.py` print is its input, and so is the `KG_BAD_MACHINE` line (`kgkit.gpu.machine_problem`
   reads both too): change all of them together.
 - Hooks exit 0 on any internal error; only deny/ask for credentials (printed, or in an upload folder), invalid or
-  byte-identical repeat submissions, an exhausted daily budget, a GPU push that the cached weekly GPU quota
+  byte-identical repeat submissions, an exhausted daily budget, a submission or a GPU push that the /kg-grind in
+  progress was not granted (ask), a submission from another account than the earlier ones or of another account's
+  notebook (ask), a GPU push that the cached weekly GPU quota
   cannot cover, a download of a public notebook's inputs (`kgkit kernels inputs --download`: ask, naming its
   --max-gb), a read of the sealed vault's labels (`~/.kaggle-gm/vault/`, `kgkit.vault.names_vault`: a
   command naming it, `hooks/pre_file.py` for the file tools), or a `git add`/`commit`/`push` that would send
@@ -48,7 +50,7 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
   (ask; `kgkit/repoguard.py`, whose lists the git hooks share; the git hooks only warn), or a plain `python` that
   imports kgkit (deny with the `kgkit python` rewrite: it cannot work; `PYTHONPATH`, `sys.path` or a vendored copy
   beside the code pass). `hooks/jobs_stop.py` holds a subagent's stop once per set of its own background commands
-  still running (SubagentStop `background_tasks`; `post_tool.py` records which agent started which, #176). `hooks/audit_stop.py` holds a turn (Stop / SubagentStop `decision: block`) only once per run for a
+  still running (SubagentStop `background_tasks`; `post_tool.py` records which agent started which). `hooks/audit_stop.py` holds a turn (Stop / SubagentStop `decision: block`) only once per run for a
   run that owes its audit, and sends validation-auditor's report back once when it lacks its AUDITED/VERDICT lines;
   the verdict it records is the only one written `by: validation-auditor` (agent_type in the payload).
   `hooks/challenge_stop.py` records data-detective's challenge verdict (CHALLENGED/VERDICT/PROB/KILL lines) on the

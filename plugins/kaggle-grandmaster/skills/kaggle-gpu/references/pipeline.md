@@ -74,7 +74,7 @@ It has no pruning either, unless its loop asks for it. Attach or embed the contr
 epoch (`end_epoch` returns `"prune"`), or `kgkit.budget.update_curve` + `should_stop(curve, control, margin=...)` on the
 curve file. Copy `curve_fold<k>.json` back when a run resumes in a new session, so the rule sees the whole curve. A
 driver that echoes the training log should echo every key line since its last echo (evaluations, epoch done,
-scored), not only the latest line: the decline of #119 was in the lines between two echoes.
+scored), not only the latest line: a decline can sit in the lines between two echoes.
 
 Where the inputs go (match your local layout, so the command finds them):
 - `--input-layout flat` (the default): competition data, `--dataset` and `--kernel` contents side by side in `data/`.

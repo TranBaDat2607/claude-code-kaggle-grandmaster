@@ -75,7 +75,8 @@ skipped and timed-out folds continue from their checkpoint.
 ## status / collect <kernel>
 `gpu status` (re-checks every run still marked in flight and frees the quota of finished ones), or
 `gpu collect <kernel>`. Act on every diagnostic line (idle GPU, input-bound, deadline, pruned) as the
-skill's table says. A run that was deleted or never started: `gpu release <kernel>`.
+table "When a run disappoints" says (`kaggle-gpu` skill, `references/plan-and-diagnose.md`).
+A run that was deleted or never started: `gpu release <kernel>`.
 
 ## local <experiment>
 On a machine with its own GPU, the same `gpu build` folder runs there: `gpu push <dir> --backend local [--hours H]`,
