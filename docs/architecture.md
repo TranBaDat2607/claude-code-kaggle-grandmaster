@@ -198,7 +198,7 @@ shape and are drawn step by step in the [flows](flows/).
 | Primary actor | Hooks (triggered by Claude's tool calls); the Competitor answers when asked |
 | Trigger | Any Bash/PowerShell or file-tool call |
 | Main success scenario | 1. `hooks/run.sh` exits without starting Python unless the call could matter (it mentions Kaggle, a submit, a git add/commit/push, a vault path, a `.py` file ...). 2. The matching hook script checks it, the first deciding check ending the run. 3. Nothing found: no output, Claude Code's normal permission flow continues |
-| Extensions | Denied: printing a credential; an upload folder holding credentials; an invalid submission; a `git add`/`commit`/`push` that would send credentials or competition data; a read of the vault's labels; a plain `python` that imports kgkit (with the `kgkit python` rewrite). Asked: a repeated or over-budget submit; a GPU push the cached quota cannot cover; downloading a public notebook's inputs (with the size); a commit naming a helper account, the home folder or a session folder. Any internal error: exit 0 (fail open) |
+| Extensions | Denied: printing a credential; an upload folder holding credentials; an invalid submission; a `git add`/`commit`/`push` that would send credentials, competition data or other never-public files; a read of the vault's labels; a plain `python` that imports kgkit (with the `kgkit python` rewrite). Asked: a repeated or over-budget submit; a GPU push the cached quota cannot cover; downloading a public notebook's inputs (with the size). Any internal error: exit 0 (fail open) |
 | Postconditions | No state changes on a pass; logs only after a call ran (PostToolUse) |
 | Flow | [flows/tool-guards.md](flows/tool-guards.md), [flows/commit-guard.md](flows/commit-guard.md) |
 
@@ -314,7 +314,7 @@ Out of scope: hosting, telemetry, a model of its own, accepting competition rule
 | Kaggle CLI | kgkit, hooks' advice, the pane → `kaggle ...` | Subprocess with `KAGGLE_API_TOKEN=<token file path>`; kagglesdk calls inside `main` |
 | Kaggle internal web API | `kgkit.kaggle_web` → `www.kaggle.com/api/i/...` | Through the SDK's authenticated session, with a fallback when unavailable |
 | Kernel log protocol | Runner / monitor cell → Kaggle log → pane, `gpu wait`, `gpu status` | Line-oriented: `[kgmon] {json}` (resources), `[kgcurve] {json}` (training curves), `KG_BAD_MACHINE: ...` |
-| Git hooks | git → `pre-commit` / `pre-push` → `kgkit repo-guard check` | Exit code; warnings on stderr |
+| Git hooks | git → `pre-commit` / `pre-push` → `kgkit repo-guard check` | Exit code; the refused files on stderr |
 | GitHub | kgkit → `gh repo view` or anonymous `GET api.github.com/repos/<owner>/<repo>` | JSON; skipped with `--offline` / `KGKIT_OFFLINE=1` |
 | Pane state | Mod → Claude Code | `$.state` under the plugin's own name; commands `/kaggle-monitor`, `/kg-update` |
 
@@ -652,7 +652,8 @@ folds hash. The full list is in the [reference](reference.md#how-a-competition-f
   `KAGGLE_API_TOKEN=<path>`. Commands that would print a credential are denied; upload folders with
   credential-like files are denied; `gpu build` leaves them out of the bundle.
 - Never-public files: the repo guard (PreToolUse for Claude's git calls, `pre-commit`/`pre-push` for everyone)
-  refuses credentials and competition data, and asks about outputs, private paths and helper accounts.
+  refuses credentials, competition data and outputs, and never asks. `audit-repo` lists private paths and helper
+  accounts.
 - Untrusted text: pages, forum posts and notebooks written by other people are wrapped in
   `<untrusted-content-...>` blocks (`kgkit.safety.wrap`); `kernels pull` lists a notebook's shell, network,
   credential-path and `exec`/`eval` lines before it is run.

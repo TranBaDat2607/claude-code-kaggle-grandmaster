@@ -46,8 +46,8 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
   cannot cover, a download of a public notebook's inputs (`kgkit kernels inputs --download`: ask, naming its
   --max-gb), a read of the sealed vault's labels (`~/.kaggle-gm/vault/`, `kgkit.vault.names_vault`: a
   command naming it, `hooks/pre_file.py` for the file tools), or a `git add`/`commit`/`push` that would send
-  credentials or competition data (deny) or other never-public files, or one that names a helper Kaggle account of the registry, the home folder or a Claude session folder
-  (ask; `kgkit/repoguard.py`, whose lists the git hooks share; the git hooks only warn), or a plain `python` that
+  credentials, competition data or other never-public files (deny, never ask; `kgkit/repoguard.py`, which the git
+  hooks share; text that names an account or the home folder passes, and `kgkit audit-repo` lists it), or a plain `python` that
   imports kgkit (deny with the `kgkit python` rewrite: it cannot work; `PYTHONPATH`, `sys.path` or a vendored copy
   beside the code pass). `hooks/jobs_stop.py` holds a subagent's stop once per set of its own background commands
   still running (SubagentStop `background_tasks`; `post_tool.py` records which agent started which). `hooks/audit_stop.py` holds a turn (Stop / SubagentStop `decision: block`) only once per run for a

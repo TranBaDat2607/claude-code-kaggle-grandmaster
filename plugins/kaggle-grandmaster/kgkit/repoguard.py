@@ -12,12 +12,13 @@ publishing the competition's data. Two layers keep the rest out of GitHub:
 - **The guard** checks what a ``git add``, ``git commit`` or ``git push`` would send, for what .gitignore cannot
   stop: ``git add -f``, a token pasted into code, a copy of a competition file under ``src/``. It runs in the
   PreToolUse hook for Claude's own git commands and as the repository's git hooks (pre-commit, pre-push) for the
-  user's. Credentials and competition data are refused; other never-public files (submissions, predictions,
-  weights, logs, kernel outputs) are asked about in Claude Code and warned about by the git hooks.
+  user's. It is one gate that never asks: credentials, competition data and the other never-public files
+  (submissions, predictions, weights, logs, kernel outputs) are refused, everything else passes.
 - **Private details** (:class:`PrivateScan`): text that names the person, not the competition: a helper Kaggle
-  account registered in the Kaggle pane, this machine's home folder, a Claude Code session folder (scratchpad). They get into code, notes and kernel ids, which
-  .gitignore cannot keep out, so the guard asks about them (and ``kgkit audit-repo`` lists them in history). The fix
-  is the alias or a relative path, or ``kgkit repo-guard local <file>`` (:func:`keep_local`): .gitignore plus
+  account registered in the Kaggle pane, this machine's home folder, a Claude Code session folder (scratchpad). They
+  get into code, notes and kernel ids. The guard lets them through; ``kgkit audit-repo`` lists them, for the cleanup
+  before the repository goes public. The fix is the alias or a relative path, or ``kgkit repo-guard
+  local <file>`` (:func:`keep_local`): .gitignore plus
   ``git rm --cached``, so Claude still reads and edits the file and git never sends it.
 
 Standard library only (the hooks import it, and the git hooks run it); nothing here raises.
@@ -200,7 +201,7 @@ def keep_local(root: str | Path, paths: list[str], cwd: str | Path | None = None
 
 
 # ---------------------------------------------------------------------------------------------------- the guard
-REFUSE_GROUPS = ("# Competition data", "# Credentials")  # the rest of GITIGNORE is asked about
+OWN_CHECK = ("# Competition data", "# Credentials")  # groups of GITIGNORE that check() tests more closely itself
 DATA_DIRS = ("data", "input")  # as kgkit.audit.DATA_DIRS: where a workspace keeps the competition's files
 NOT_THE_COMPETITION = ("ext",)  # data/ext/: collected kernel outputs, public libraries (kgkit.audit, #150)
 STATE_GENERATED = (".kaggle-gm/remote/", ".kaggle-gm/build/", ".kaggle-gm/local/")  # kgkit.state.STATE_IGNORES
@@ -404,7 +405,6 @@ def _secret_value(data: bytes) -> tuple[str, int] | None:
 # ------------------------------------------------------------------------------------------- private details
 # Kaggle allows one account per person: a public repository that names the helper accounts a GPU run went to
 # (a kernel id `<owner>/<slug>`, a journal line) ties them to its author. A home folder names the person too.
-PRIVATE = "private detail: "  # the reason's prefix, which report() and fix_steps() sort on
 MIN_NAME = 4  # shorter usernames match ordinary words
 # home folders of shared or CI accounts: they name no one, and test files hold temporary paths under them
 GENERIC_HOMES = {"root", "runner", "runneradmin", "user", "ubuntu", "jovyan", "kaggle", "vscode", "codespace",
@@ -509,12 +509,6 @@ class PrivateScan:
         return out
 
 
-def private_why(found: list[tuple[str, int]]) -> str:
-    """The guard's reason for a file with private details."""
-    shown = "; ".join(f"{what}, line {line}" for what, line in found[:3])
-    return PRIVATE + "names " + shown + (f"; and {len(found) - 3} more" if len(found) > 3 else "")
-
-
 class _Competition:
     """The competition's files on this machine (the files of data/ and input/ outside ext/), by size, for the
     exact-copy check. Their blob ids are computed only for a size some item has."""
@@ -591,15 +585,14 @@ def _data_file(path: str) -> str | None:
     return None
 
 
-def check(root: str | Path, items: list[Item]) -> tuple[list[str], list[str]]:
-    """(refused, asked): one ``"<path>: <why>"`` per file of ``items`` that must not go to GitHub (credentials,
-    competition data) and per file that should not (other never-public files). Never the secret's value."""
+def check(root: str | Path, items: list[Item]) -> list[str]:
+    """One ``"<path>: <why>"`` per file of ``items`` that must not go to GitHub: credentials, competition data and
+    other never-public files. Never the secret's value."""
     root = Path(root)
-    refused, asked = [], []
+    refused = []
     comp = None
     seen = 0
     blobs = _prefetch(root, items)
-    private = PrivateScan() if items else None
     for it in items:
         path = it.path
         name = path.rsplit("/", 1)[-1]
@@ -611,7 +604,6 @@ def check(root: str | Path, items: list[Item]) -> tuple[list[str], list[str]]:
             refused.append(f"{path}: in {d}/, where the competition's files are (Kaggle's rules forbid publishing "
                            "them, copies and subsets too)")
             continue
-        data = None
         if it.oid in blobs or (it.worktree is not None and seen < SCAN_MAX and it.size <= READ_MAX):
             seen += 1
             data = blobs[it.oid] if it.oid in blobs else it.read(root)
@@ -633,12 +625,9 @@ def check(root: str | Path, items: list[Item]) -> tuple[list[str], list[str]]:
             why = "a file in the data folders that is not the competition's (a kernel output or a public library)"
         if why is None and it.size > BIG:
             why = f"{it.size / 2**20:.0f} MB: GitHub warns above 50 MB and refuses a file above 100 MB"
-        found = private.find(data) if why is None and data is not None and private else []
-        if found:
-            why = private_why(found)
         if why:
-            asked.append(f"{path}: {why}")
-    return refused, asked
+            refused.append(f"{path}: {why}")
+    return refused
 
 
 def _never_public(path: str) -> str | None:
@@ -646,7 +635,7 @@ def _never_public(path: str) -> str | None:
         if path.startswith(prefix):
             return f"generated by kgkit in {prefix} (remote-run downloads, built kernels)"
     for comment, group in GITIGNORE:
-        if comment.startswith(REFUSE_GROUPS):
+        if comment.startswith(OWN_CHECK):
             continue
         for p, _ in group:
             if not p.startswith("!") and _match(p, path):
@@ -655,60 +644,32 @@ def _never_public(path: str) -> str | None:
     return None
 
 
-def fix_steps(refused: list[str], asked: list[str], staged_files: bool = True) -> list[str]:
+def fix_steps(refused: list[str], staged_files: bool = True) -> list[str]:
     """What to do about a check's findings, as lines."""
-    def shown(found):
-        paths = [x.split(": ", 1)[0] for x in found]
-        return " ".join(_quote(p) for p in paths[:6]) + (" ..." if len(paths) > 6 else "")
-
-    private = [x for x in asked if _is_private(x)]
-    other = refused + [x for x in asked if not _is_private(x)]
-    out = []
-    if other:
-        if staged_files:
-            out.append(f"unstage: `git rm --cached {shown(other)}` (the files stay on disk)")
-        else:
-            out.append("the files are in commits that are not on the remote yet: drop them from those commits "
-                       "(`git reset --soft <commit>` and commit again, or `git rebase -i`) before pushing")
-        out.append("keep them out: `kgkit repo-guard install` completes .gitignore")
-    if private:
-        out.append("private details: write the account's alias from the Kaggle pane (acc2) or a path relative to the "
-                   "repository instead, or keep the file on this machine only: `kgkit repo-guard local "
-                   f"{shown(private)}` (adds it to .gitignore and untracks it; Claude still reads and edits it)")
-        if not staged_files:
-            out.append("a push sends every version in the commits the remote does not have: fix those commits "
-                       "(`git reset --soft <commit>` and commit again, or `git rebase -i`) before pushing")
+    paths = [x.split(": ", 1)[0] for x in refused]
+    shown = " ".join(_quote(p) for p in paths[:6]) + (" ..." if len(paths) > 6 else "")
+    if staged_files:
+        out = [f"unstage: `git rm --cached {shown}` (the files stay on disk)"]
+    else:
+        out = ["the files are in commits that are not on the remote yet: drop them from those commits "
+               "(`git reset --soft <commit>` and commit again, or `git rebase -i`) before pushing"]
+    out.append("keep them out: `kgkit repo-guard install` completes .gitignore, `kgkit repo-guard local <path>` adds "
+               "one file or folder to it")
     return out
-
-
-def _is_private(finding: str) -> bool:
-    return f": {PRIVATE}" in finding
 
 
 def _quote(p: str) -> str:
     return p if all(c.isalnum() or c in "/._-" for c in p) else "'" + p.replace("'", "'\\''") + "'"
 
 
-def report(refused: list[str], asked: list[str], staged_files: bool = True, limit: int = 12) -> str:
+def report(refused: list[str], staged_files: bool = True, limit: int = 12) -> str:
     """The guard's message: what was found, and what to do."""
-    def listed(found):
-        more = [f"  - ... {len(found) - limit} more"] if len(found) > limit else []
-        return [f"  - {x}" for x in found[:limit]] + more
-
-    out = []
-    private = [x for x in asked if _is_private(x)]
-    other = [x for x in asked if not _is_private(x)]
-    if refused:
-        out.append("kaggle-grandmaster: these must never be public (credentials, the competition's data):")
-        out += listed(refused)
-    if other:
-        out.append("kaggle-grandmaster: never-public files (outputs, logs, kernel outputs) that .gitignore keeps out:")
-        out += listed(other)
-    if private:
-        out.append("kaggle-grandmaster: files that name you (a helper Kaggle account, this machine's home folder or a "
-                   "Claude session folder; Kaggle allows one account per person):")
-        out += [x.replace(PRIVATE, "", 1) for x in listed(private)]
-    out += [f"  {x}" for x in fix_steps(refused, asked, staged_files)]
+    out = ["kaggle-grandmaster: these must not go to GitHub (credentials, the competition's data, outputs, logs, "
+           "kernel outputs):"]
+    out += [f"  - {x}" for x in refused[:limit]]
+    if len(refused) > limit:
+        out.append(f"  - ... {len(refused) - limit} more")
+    out += [f"  {x}" for x in fix_steps(refused, staged_files)]
     return "\n".join(out)
 
 
@@ -799,8 +760,8 @@ def hook_script(name: str, python: str | None = None, home: Path | None = None) 
     verb = "commit" if name == "pre-commit" else "push"
     return f"""#!/bin/sh
 {HOOK_MARK} ({name}): written by `kgkit init` or `kgkit repo-guard install`, and kept up to date
-# by each Claude Code session in this repository. Refuses a {verb} that would send credentials or the
-# competition's data, and warns about other never-public files. `git {verb} --no-verify` skips it once;
+# by each Claude Code session in this repository. Refuses a {verb} that would send credentials, the
+# competition's data or other never-public files (outputs, logs). `git {verb} --no-verify` skips it once;
 # delete this file to turn it off.
 KGKIT_PYTHON={py}
 KGKIT_HOME={home}
@@ -885,7 +846,7 @@ def refresh_hooks(root: str | Path) -> list[str]:
 
 def _hook_main(argv: list[str]) -> int:
     """``python -m kgkit.repoguard hook pre-commit|pre-push [<remote> <url>]``, as git runs it (pre-push reads its
-    refs from stdin). 1 refuses; warnings alone go to stderr and let it through."""
+    refs from stdin). 1 refuses it, 0 lets it through."""
     name = argv[0] if argv else ""
     root = toplevel(".")
     if root is None or name not in HOOKS:
@@ -902,16 +863,14 @@ def _hook_main(argv: list[str]) -> int:
         if not tips:
             return 0
         items, staged_files = pushed(root, tips, remote), False
-    refused, asked = check(root, items)
-    if not (refused or asked):
+    refused = check(root, items)
+    if not refused:
         return 0
-    sys.stderr.write(report(refused, asked, staged_files) + "\n")
-    if refused:
-        verb = "commit" if name == "pre-commit" else "push"
-        sys.stderr.write(f"kaggle-grandmaster: {verb} refused. `git {verb} --no-verify` skips this check (only if "
-                         "you are sure: a public repository cannot take back what it published)\n")
-        return 1
-    return 0
+    verb = "commit" if name == "pre-commit" else "push"
+    sys.stderr.write(report(refused, staged_files) + "\n")
+    sys.stderr.write(f"kaggle-grandmaster: {verb} refused. `git {verb} --no-verify` skips this check (only if "
+                     "you are sure: a public repository cannot take back what it published)\n")
+    return 1
 
 
 if __name__ == "__main__":

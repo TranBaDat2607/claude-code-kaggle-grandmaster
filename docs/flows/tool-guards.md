@@ -31,7 +31,7 @@ sequenceDiagram
             Pre->>Pre: 1. prints credentials? names the vault? (deny)
             Pre->>WS: 2. each kernels push: add the [kgmon] monitor cell to the kernel's .py / .ipynb
             Pre->>Pre: 3. kgkit kernels inputs --download (ask, naming --max-gb)
-            Pre->>WS: 4. git add / commit / push: repoguard (deny credentials and data, ask other never-public files)
+            Pre->>WS: 4. git add / commit / push: repoguard (deny credentials, data and other never-public files)
             Pre->>WS: 5. dataset/model upload holding credential files (deny)
             Pre->>WS: 6. each GPU/TPU kernels push: cached weekly quota (ask)
             Pre->>WS: 7. each competitions submit: invalid file (deny), repeat SHA, other account, daily budget (ask)

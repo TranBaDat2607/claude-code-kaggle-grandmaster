@@ -107,17 +107,16 @@ def test_guard_refuses_credentials_and_competition_data(ws):
     (ws / "src" / "copy.csv").write_text(TRAIN)  # an exact copy under another name
     (ws / "src" / "train.py").write_text("print('train v2')\n")
     git(ws, "add", "-f", "kaggle.json", "data/train.csv", "src/util.py", "src/copy.csv", "src/train.py")
-    refused, asked = RG.check(ws, RG.staged(ws))
+    refused = RG.check(ws, RG.staged(ws))
     assert _paths(refused) == {"kaggle.json", "data/train.csv", "src/util.py", "src/copy.csv"}
     why = dict(x.split(": ", 1) for x in refused)
     assert "credentials" in why["kaggle.json"]
     assert "Kaggle API key" in why["src/util.py"] and "line 2" in why["src/util.py"]
     assert "an exact copy of data/train.csv" in why["src/copy.csv"] and "competition" in why["data/train.csv"]
     assert KEY not in "\n".join(refused)  # never the secret itself
-    assert asked == []
 
 
-def test_guard_asks_about_other_never_public_files_and_passes_cleanup_files(ws):
+def test_guard_refuses_other_never_public_files_and_passes_cleanup_files(ws):
     for rel, text in {"artifacts/oof.npy": "x", "models/fold0.pt": "x", "train.log": "epoch 1",
                       "data/ext/kout-a/notes.txt": "mine", "submission.csv": SAMPLE.replace("0.5", "0.7"),
                       ".kaggle-gm/remote/k/out.txt": "x"}.items():
@@ -128,11 +127,10 @@ def test_guard_asks_about_other_never_public_files_and_passes_cleanup_files(ws):
     git(ws, "add", "-A")
     git(ws, "add", "-f", "artifacts/oof.npy", "models/fold0.pt", "train.log", "data/ext/kout-a/notes.txt",
         ".kaggle-gm/remote/k/out.txt")
-    refused, asked = RG.check(ws, RG.staged(ws))
-    assert refused == []
-    assert _paths(asked) == {"artifacts/oof.npy", "models/fold0.pt", "train.log", "data/ext/kout-a/notes.txt",
-                             "submission.csv", ".kaggle-gm/remote/k/out.txt"}
-    why = dict(x.split(": ", 1) for x in asked)
+    refused = RG.check(ws, RG.staged(ws))
+    assert _paths(refused) == {"artifacts/oof.npy", "models/fold0.pt", "train.log", "data/ext/kout-a/notes.txt",
+                               "submission.csv", ".kaggle-gm/remote/k/out.txt"}
+    why = dict(x.split(": ", 1) for x in refused)
     assert "sample_submission.csv" in why["submission.csv"] and "*.pt" in why["models/fold0.pt"]
 
 
@@ -141,7 +139,7 @@ def test_guard_sees_what_git_add_would_stage(ws):
     (ws / "src" / "ok.py").write_text("x = 1\n")
     items = RG.would_add(ws, ["-A"])
     assert {i.path for i in items} == {"src/copy.csv", "src/ok.py"}
-    assert _paths(RG.check(ws, items)[0]) == {"src/copy.csv"}
+    assert _paths(RG.check(ws, items)) == {"src/copy.csv"}
     assert {i.path for i in RG.would_add(ws, ["-f", "data/train.csv"])} == {"data/train.csv"}
     assert RG.would_add(ws, ["data/train.csv"]) == []  # ignored, and git would refuse it
 
@@ -151,29 +149,28 @@ def test_a_push_checks_every_file_its_commits_send(ws, tmp_path):
     git(tmp_path, "init", "-q", "--bare", str(remote))
     git(ws, "remote", "add", "origin", str(remote))
     git(ws, "push", "-q", "origin", "HEAD:refs/heads/main")
-    assert RG.check(ws, RG.pushed(ws, ["HEAD"], "origin")) == ([], [])  # all of it is on the remote already
+    assert RG.check(ws, RG.pushed(ws, ["HEAD"], "origin")) == []  # all of it is on the remote already
     (ws / "src" / "tok.txt").write_text(f'{{"key": "{KEY}"}}\n')
     git(ws, "add", "src/tok.txt")
     git(ws, "commit", "-qm", "oops", "--no-verify")  # the pre-commit hook would refuse it
     git(ws, "rm", "-q", "src/tok.txt")
     git(ws, "commit", "-qm", "remove it")  # gone from the tip, still in a commit the push sends
-    refused, _ = RG.check(ws, RG.pushed(ws, ["HEAD"], "origin"))
+    refused = RG.check(ws, RG.pushed(ws, ["HEAD"], "origin"))
     assert _paths(refused) == {"src/tok.txt"}
 
 
-def test_repo_guard_check_exits_1_on_a_refusal_and_0_with_warnings(ws, capsys):
+def test_repo_guard_check_exits_1_on_a_refusal_and_0_when_clean(ws, capsys):
+    cli.main(["repo-guard", "check", "--staged"])
+    assert capsys.readouterr().err == ""
     (ws / "train.log").write_text("epoch 1\n")
     git(ws, "add", "-f", "train.log")
-    cli.main(["repo-guard", "check", "--staged"])
-    out = capsys.readouterr()
-    assert "train.log" in out.err and "never-public" in out.err
     (ws / "kaggle.json").write_text("{}")
     git(ws, "add", "-f", "kaggle.json")
     with pytest.raises(SystemExit) as e:
         cli.main(["repo-guard", "check", "--staged"])
     assert e.value.code == 1
     err = capsys.readouterr().err
-    assert "kaggle.json" in err and "git rm --cached kaggle.json" in err
+    assert "git rm --cached kaggle.json train.log" in err
 
 
 # ------------------------------------------------------------------------------- the PreToolUse hook (Claude's git)
@@ -202,11 +199,11 @@ def test_hook_refuses_a_commit_that_would_send_a_token_or_the_data(ws, plugin_ro
     assert out["permissionDecision"] == "deny" and "data/kept.csv" in out["permissionDecisionReason"]
 
 
-def test_hook_asks_before_other_never_public_files_and_says_nothing_otherwise(ws, plugin_root):
+def test_hook_refuses_other_never_public_files_and_says_nothing_otherwise(ws, plugin_root):
     (ws / "models").mkdir()
     (ws / "models" / "best.pt").write_text("w")
     out = _hook(plugin_root, "git add -f models/best.pt", ws)
-    assert out["permissionDecision"] == "ask" and "models/best.pt" in out["permissionDecisionReason"]
+    assert out["permissionDecision"] == "deny" and "models/best.pt" in out["permissionDecisionReason"]
     (ws / "src" / "train_v2.py").write_text("print(2)\n")  # a cleanup file: tracked until /kg-showcase
     assert _hook(plugin_root, "git add -A && git commit -m v2", ws) is None
     assert _hook(plugin_root, 'git log --oneline -3 && echo "git add -f data/train.csv"', ws) is None
@@ -232,7 +229,7 @@ def _hooks(root):
     return root / ".git" / "hooks"
 
 
-def test_init_installs_git_hooks_that_refuse_data_and_warn_about_outputs(ws):
+def test_init_installs_git_hooks_that_refuse_data_and_outputs(ws):
     for name in ("pre-commit", "pre-push"):
         f = _hooks(ws) / name
         assert RG.HOOK_MARK in f.read_text() and (os.name == "nt" or os.access(f, os.X_OK))
@@ -243,7 +240,8 @@ def test_init_installs_git_hooks_that_refuse_data_and_warn_about_outputs(ws):
     (ws / "train.log").write_text("epoch 1\n")
     git(ws, "add", "-f", "train.log")
     r = git(ws, "commit", "-qm", "log", check=False)
-    assert r.returncode == 0 and "train.log" in r.stderr  # a warning: the user chose to commit it
+    assert r.returncode != 0 and "train.log" in r.stderr
+    assert git(ws, "commit", "-qm", "log", "--no-verify", check=False).returncode == 0  # the user's way past it
 
 
 def test_the_pre_push_hook_refuses_a_token_in_any_commit_it_sends(ws, tmp_path):
@@ -299,10 +297,10 @@ def test_an_exact_copy_is_found_when_git_stores_it_with_lf(ws):
     (ws / "data" / "train.csv").write_bytes(crlf)
     (ws / "src" / "copy.csv").write_bytes(crlf)
     git(ws, "add", "src/copy.csv")
-    refused, _ = RG.check(ws, RG.staged(ws))
+    refused = RG.check(ws, RG.staged(ws))
     assert _paths(refused) == {"src/copy.csv"} and "an exact copy of data/train.csv" in refused[0]
     git(ws, "reset", "-q")
-    assert _paths(RG.check(ws, RG.would_add(ws, ["src/copy.csv"]))[0]) == {"src/copy.csv"}
+    assert _paths(RG.check(ws, RG.would_add(ws, ["src/copy.csv"]))) == {"src/copy.csv"}
 
 
 # ----------------------------------------------------------------------------------------- private details
@@ -329,34 +327,27 @@ def test_helper_accounts_are_the_registered_ones_but_the_main_login(helpers, mon
     assert RG.helper_accounts() == {"HelperTwo": "acc3"}
 
 
-def test_a_commit_that_names_a_helper_account_or_the_home_folder_is_asked_about(repo, helpers):
-    (repo / "notes.md").write_text("fold 3 ran on helperone/s6e11-lm (2x T4); helperone2 is someone else\n"
-                                   "mainacct submits; helpertwo too\n", encoding="utf-8")
-    (repo / "run.py").write_text(f"OUT = {str(helpers / 'out')!r}\nCACHE = {json.dumps(str(helpers) + 'x')}\n",
-                                 encoding="utf-8")
-    (repo / "clean.py").write_text("print('acc2 ran it')\n", encoding="utf-8")
-    git(repo, "add", "-A")
-    refused, asked = RG.check(repo, RG.staged(repo))
-    assert refused == []
-    by = {x.split(": ", 1)[0]: x for x in asked}
-    assert set(by) == {"notes.md", "run.py"}
-    assert "helperone (acc2 in the Kaggle pane), line 1" in by["notes.md"]
-    assert "HelperTwo (acc3 in the Kaggle pane), line 2" in by["notes.md"]  # any case
-    assert "mainacct" not in by["notes.md"] and "helperone2" not in by["notes.md"]
-    assert "home folder" in by["run.py"] and "line 1" in by["run.py"]
-    text = RG.report(refused, asked)
-    assert "files that name you" in text and RG.PRIVATE not in text  # the internal prefix is dropped
-    assert "kgkit repo-guard local notes.md run.py" in text
-    assert "git rm --cached notes.md" not in text  # not the fix for a file that names you
+def test_the_private_scan_finds_helper_accounts_and_the_home_folder(helpers):
+    """`kgkit audit-repo` lists these; the commit guard does not look for them."""
+    scan = RG.PrivateScan()
+    notes = scan.find("fold 3 ran on helperone/s6e11-lm (2x T4); helperone2 is someone else\n"
+                      "mainacct submits; helpertwo too\n")
+    assert len(notes) == 2 and "helperone" in notes[0][0] and notes[0][1] == 1
+    assert "HelperTwo" in notes[1][0] and notes[1][1] == 2  # any case
+    code = scan.find(f"OUT = {str(helpers / 'out')!r}\nCACHE = {json.dumps(str(helpers) + 'x')}\n")
+    assert "home folder" in code[0][0] and code[0][1] == 1
+    assert scan.find("print('acc2 ran it')\n") == []
 
 
-def test_the_pre_commit_hook_warns_about_private_details_and_lets_the_commit_through(repo, helpers, monkeypatch,
-                                                                                     capsys):
-    (repo / "CLAUDE.md").write_text("GPU on helperone\n", encoding="utf-8")
-    git(repo, "add", "-A")
-    monkeypatch.chdir(repo)
+def test_a_commit_that_names_an_account_or_the_home_folder_passes_without_a_word(ws, helpers, plugin_root, monkeypatch,
+                                                                                 capsys):
+    (ws / "notes.md").write_text(f"GPU on helperone, helpertwo; {helpers}\n/tmp/claude-1000/x\n", encoding="utf-8")
+    assert _hook(plugin_root, "git add notes.md && git commit -m notes", ws) is None
+    git(ws, "add", "notes.md")
+    assert RG.check(ws, RG.staged(ws)) == []
+    monkeypatch.chdir(ws)
     assert RG._hook_main(["pre-commit"]) == 0
-    assert "helperone" in capsys.readouterr().err
+    assert capsys.readouterr().err == ""
 
 
 def test_repo_guard_local_keeps_a_file_on_this_machine(repo, capsys):
