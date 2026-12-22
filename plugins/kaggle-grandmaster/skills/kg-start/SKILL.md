@@ -93,9 +93,8 @@ Follow the `grandmaster-playbook` and `competition-recon` skills. Steps:
    and `kgkit backlog render`. The signal pass adds its own: if it is still running, wait for it here, so the first
    experiments are picked with what it found.
 11. **Commit** code, folds definition (or seed), CLAUDE.md, `.kaggle-gm/` (its `remote/` and `build/` are ignored). Never commit `data/`, or anything
-   made from the competition's files outside it. In what git tracks (notes, code, READMEs, CLAUDE.md), name a helper
-   Kaggle account by its alias from the Kaggle pane (`acc2`), never its username, and write paths relative to the
-   repository: the guard asks before a commit that names either. A file the user wants kept off GitHub altogether:
+   made from the competition's files outside it. The guard refuses those, credentials, outputs and logs: unstage what it
+   names, and do not work around it. A file the user wants kept off GitHub altogether:
    `kgkit repo-guard local <file>` (Claude still reads and edits it). When the audit lists an EMAIL, show the user
    its noreply fix before the first push.
 

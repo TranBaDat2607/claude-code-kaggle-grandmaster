@@ -19,10 +19,10 @@
    GPUs, and a session on a machine with fewer GPUs than its shape stops at once. Claude is told what changed
    (additionalContext).
 7. Before a `git add`, `git commit` or `git push` (kgkit/repoguard.py): denies one that would send credentials (a
-   credentials file, a token inside a file) or the competition's data (data/, input/, an exact copy of a competition
-   file), and asks before one that would send other never-public files (outputs, weights, logs, kernel outputs,
-   a submission file). A push is checked on every file version its commits send. The git hooks that `kgkit init`
-   installs run the same checks for the user's own commits.
+   credentials file, a token inside a file), the competition's data (data/, input/, an exact copy of a competition
+   file) or other never-public files (outputs, weights, logs, kernel outputs, a submission file). It never asks, and
+   lets text that names an account or the home folder through. A push is checked on every file version its commits
+   send. The git hooks that `kgkit init` installs run the same checks for the user's own commits.
 8. Before `kgkit kernels inputs <ref> --download`: asks, naming the notebook and the --max-gb limit, so the user
    agrees to the size before a public notebook's datasets, models and outputs (often many GB) are downloaded.
 6. Blocks a command that names the sealed vault's folder (~/.kaggle-gm/vault/, kgkit.vault): its labels must never
@@ -417,8 +417,8 @@ def main() -> None:
 
 
 def git_guard(payload: dict) -> bool:
-    """Deny a `git add`, `git commit` or `git push` that would send credentials or the competition's data, ask before
-    one that would send other never-public files (kgkit/repoguard.py). True when a decision was emitted."""
+    """Deny a `git add`, `git commit` or `git push` that would send credentials, the competition's data or other
+    never-public files (kgkit/repoguard.py); it never asks. True when a decision was emitted."""
     calls = [g for g in C.parse_gits(payload) if g["sub"] in ("add", "commit", "push") and g["cwd"] is not None]
     by_top: dict = {}
     for g in calls:
@@ -435,19 +435,13 @@ def git_guard(payload: dict) -> bool:
             pushes.append(True)
         for it in new:
             items.setdefault((it.path, it.oid), it)
-    refused, asked, pushing = [], [], False
+    refused, pushing = [], False
     for top, (items, pushes) in by_top.items():
-        r, a = C.RG.check(top, list(items.values()))
-        refused += r
-        asked += a
+        refused += C.RG.check(top, list(items.values()))
         pushing = pushing or bool(pushes)
-    if not (refused or asked):
+    if not refused:
         return False
-    text = C.RG.report(refused, asked, staged_files=not pushing)
-    if refused:
-        decide(permissionDecision="deny", permissionDecisionReason=text)
-    else:
-        decide(permissionDecision="ask", permissionDecisionReason=text + "\nSend them anyway?")
+    decide(permissionDecision="deny", permissionDecisionReason=C.RG.report(refused, staged_files=not pushing))
     return True
 
 

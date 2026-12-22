@@ -15,7 +15,7 @@ description: "Competition-grade PyTorch training: schedules, mixed precision, EM
 - **EMA of weights** (decay 0.999–0.9999) — cheap, frequently +, evaluate the EMA model.
 - Keep the last epoch (the templates' default) or choose the epoch on rows held out of the *training* part
   (`--es-holdout 0.05`: early stopping, done legally), never on the fold it predicts: a checkpoint or a stopping point
-  chosen on the scored fold makes its OOF optimistic (#109). The same goes for early stopping: its stopping rows must
+  chosen on the scored fold makes its OOF optimistic. The same goes for early stopping: its stopping rows must
   come from the training part. To fix the schedule once, read the epoch count off the per-epoch val curves of an
   earlier run's folds. A run that is losing is cut short by pruning against the baseline's curve (skill `kaggle-gpu`),
   which discards it and chooses nothing.

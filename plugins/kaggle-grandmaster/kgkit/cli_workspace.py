@@ -187,8 +187,8 @@ def _progress(line: str) -> None:
 
 
 def cmd_repo_guard(a):
-    """Never-public files in what git would commit or push (kgkit/repoguard.py). Exit 1 when credentials or
-    competition data would go; warnings only for other never-public files."""
+    """Never-public files in what git would commit or push (kgkit/repoguard.py). Exit 1 when any
+    would go."""
     from . import repoguard as RG
 
     root = RG.toplevel(a.dir)
@@ -214,10 +214,9 @@ def cmd_repo_guard(a):
         items, staged_files = RG.pushed(root, a.push or ["HEAD"], a.remote), False
     else:
         items, staged_files = RG.staged(root) + (RG.modified(root) if a.all else []), True
-    refused, asked = RG.check(root, items)
-    if refused or asked:
-        sys.stderr.write(RG.report(refused, asked, staged_files) + "\n")
+    refused = RG.check(root, items)
     if refused:
+        sys.stderr.write(RG.report(refused, staged_files) + "\n")
         sys.exit(1)
 
 
