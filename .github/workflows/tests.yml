@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   # The suite is split over jobs per OS and Python (tests/conftest.py --shard, balanced by tests/durations.json;
-  # refresh that file with `python -m pytest tests -n auto --store-durations` when tests get much slower or faster):
+  # refresh that file with `python -m pytest tests -n auto --save-durations` when tests get much slower or faster):
   # 3 on Linux, 4 on Windows, where starting a process is slower. 14 jobs + 5 others stay under GitHub's 20 at once.
   # One BLAS/OpenMP thread per xdist worker: 4 workers x 4 threads on a 4-core runner only fight over the cores.
   # worksteal: a worker that is done takes tests queued on a busy one, so no slow test waits at the end of a queue.
