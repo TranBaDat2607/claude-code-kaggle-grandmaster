@@ -7,7 +7,7 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
 - Tests: `python -m pytest tests -q -n auto` (in parallel with pytest-xdist, from `requirements-dev.txt`: about 3 min
   instead of 7 on 12 cores; drop `-n auto` for one process; template tests need torch/timm/transformers; LightGBM
   test is skipped if absent). CI runs it in shards per OS and Python (`--shard I/N`, `tests/conftest.py`; 3 on Linux, 4 on Windows), balanced
-  by `tests/durations.json`: refresh it with `--store-durations` on a full run after tests get much slower or faster
+  by `tests/durations.json`: refresh it with `--save-durations` on a full run after tests get much slower or faster
 - Lint: `ruff check .` (rules in `ruff.toml`: bugs, not style; no formatter; the `lint` CI job)
 - Validate manifests/skills/agents: `claude plugin validate plugins/kaggle-grandmaster`
 - Install path (marketplace install into a temp project, own Claude config dir; the `install` CI job runs it on
@@ -22,8 +22,9 @@ This repo is a Claude Code marketplace (`.claude-plugin/marketplace.json`) conta
 ## Conventions
 - `kgkit/state.py`, `kgkit/gpu.py` and the sections split out of it (`kgkit/gpu_quota.py`, `kgkit/gpu_runs.py`, `kgkit/gpu_build.py`, `kgkit/gpu_push.py`, `kgkit/gpu_accounts.py`, `kgkit/gpu_wait.py`, `kgkit/gpu_collect.py`, `kgkit/gpu_plan.py`), `kgkit/budget.py`, `kgkit/backlog.py`, `kgkit/adopt.py`, `kgkit/safety.py`,
   `kgkit/evalset.py`, `kgkit/finals.py`, `kgkit/audit.py`, `kgkit/progress.py`, `kgkit/speedcheck.py`, `kgkit/bench.py`,
-  `kgkit/snapshot.py`, `kgkit/dag.py`, `kgkit/layout.py`, `kgkit/repoguard.py`, `kgkit/filelock.py`, `kgkit/grind.py`, `kgkit/permissions.py`, `kgkit/journey.py`, `kgkit/monitor.py`, `kgkit/kaggle_monitor_cell.py`, `kgkit/localrun.py`, `kgkit/findings.py`, `kgkit/challenge.py`, `kgkit/bias.py`, `kgkit/resolution.py`, `kgkit/provenance.py`, `kgkit/pyrun.py`, `kgkit/curves.py` (budget imports it), `kgkit/textcap.py`, `kgkit/lessons.py`, `kgkit/search.py`, `kgkit/phasecard.py`, `kgkit/pins.py`, `kgkit/context.py`, `kgkit/notes.py`, `kgkit/index.py`, `kgkit/vault.py` (at import time: numpy and pandas only inside its functions),
+  `kgkit/snapshot.py`, `kgkit/dag.py`, `kgkit/layout.py`, `kgkit/repoguard.py`, `kgkit/filelock.py`, `kgkit/grind.py`, `kgkit/permissions.py`, `kgkit/journey.py`, `kgkit/monitor.py`, `kgkit/kaggle_monitor_cell.py`, `kgkit/localrun.py`, `kgkit/findings.py`, `kgkit/challenge.py`, `kgkit/bias.py`, `kgkit/levers.py`, `kgkit/resolution.py`, `kgkit/provenance.py`, `kgkit/pyrun.py`, `kgkit/curves.py` (budget imports it), `kgkit/textcap.py`, `kgkit/lessons.py`, `kgkit/search.py`, `kgkit/phasecard.py`, `kgkit/pins.py`, `kgkit/context.py`, `kgkit/notes.py`, `kgkit/index.py`, `kgkit/vault.py` (at import time: numpy and pandas only inside its functions),
   `kgkit/kaggle_gpu_runner.py` and everything under `hooks/` must stay **standard-library only** (hooks import them, the runner executes inside Kaggle; they must be fast and never fail closed).
+  `kgkit/errors.py` and `kgkit/unitprofile.py` need numpy and pandas: no hook imports them.
   `kgkit/kaggle_search.py`, `kgkit/kaggle_submissions.py`, `kgkit/kaggle_outputs.py`, `kgkit/kaggle_web.py` and `kgkit/kaggle_cli.py` too, at import time: they run under the Kaggle CLI's
   interpreter, which may have nothing else installed (they import kagglesdk / the CLI inside `main`).
 - kgkit reads no file outside `kgkit/` that a command needs: `kgkit vendor` copies only the package (into a

@@ -56,6 +56,10 @@ def redraw(root: Path, spec: dict, seed: int) -> Path:
     train = pd.read_csv(root / spec["train"]) if not Path(spec["train"]).is_absolute() else pd.read_csv(spec["train"])
     target = spec.get("target")
     target = target.split(",") if target and "," in target else target
+    if spec.get("group") and spec["group"] not in train.columns:  # a column of the profile table, as the first split
+        from .unitprofile import with_group
+
+        train = with_group(root, train, spec["group"], spec.get("id_col"))
     folds = assign_folds(train, int(spec.get("n_splits") or 5), spec.get("strategy") or "auto", target=target,
                          group=spec.get("group"), seed=seed)
     orig_path = root / (spec.get("out") or "data/folds.csv")

@@ -22,7 +22,8 @@ Two optional fields let ``kgkit.compare.estimate`` measure a metric's noise fast
 custom ones included, works without them through the plain bootstrap:
     influence – ``(y, p) -> (score, c)``, ``c`` the per-row linearised contribution: the variance of
                 the score is about the sum of squared ``c`` (summed per group first). Means of per-row
-                or per-query scores, smooth functions of one (RMSE, delta method), AUC (DeLong).
+                or per-query scores, smooth functions of one (RMSE, delta method), AUC (DeLong),
+                correlations, and label metrics (one contribution per distinct truth-prediction pair).
     weighted  – the function takes ``sample_weight`` (Bayesian bootstrap: no resample ever loses a class)
 """
 
@@ -158,6 +159,41 @@ def _sqrt_mean_infl(per_row):
     return influence
 
 
+MAX_CELLS = 1000  # distinct (truth, prediction) pairs a label metric's contributions are worked out for
+
+
+def label_cells(y, p) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """``(truth, prediction, count, cell of each row)`` over the distinct pairs of a label metric. A label metric is a
+    function of these counts alone, so every row of a cell has the same contribution to it."""
+    y, p = _a(y), _a(p)
+    y, p = (x[:, 0] if x.ndim == 2 and x.shape[1] == 1 else x for x in (y, p))
+    if y.ndim != 1 or p.ndim != 1:
+        raise NotImplementedError("labels in several columns have no per-pair contribution")
+    uy, iy = np.unique(y, return_inverse=True)
+    up, ip = np.unique(p, return_inverse=True)
+    code, inv, count = np.unique(iy.ravel() * len(up) + ip.ravel(), return_inverse=True, return_counts=True)
+    if len(code) > MAX_CELLS:
+        raise NotImplementedError(f"{len(code)} distinct truth-prediction pairs")
+    return uy[code // len(up)], up[code % len(up)], count.astype(float), inv.ravel()
+
+
+def _cell_infl(name):
+    """Influence of a label metric: its central difference in the weight of each (truth, prediction) pair."""
+    def influence(y, p):
+        a, b, w, inv = label_cells(y, p)
+        fn = _REGISTRY[name].fn
+        out = np.empty(len(w))
+        for c in range(len(w)):
+            d = min(1e-3 * w.sum(), w[c] / 2)
+            up, down = w.copy(), w.copy()
+            up[c] += d
+            down[c] -= d
+            out[c] = (fn(a, b, sample_weight=up) - fn(a, b, sample_weight=down)) / (2 * d)
+        return float(fn(a, b, sample_weight=w)), out[inv]
+
+    return influence
+
+
 # ----------------------------------------------------------------------------- regression
 def _sq_err(y, p):
     return (_a(y) - _a(p)) ** 2
@@ -223,17 +259,55 @@ def smape(y, p, sample_weight=None):
     return np.average(_rows(_smape_rows(y, p)), weights=sample_weight)
 
 
-@register("r2", True, "value", "coefficient of determination", weighted=True)
+def _r2_influence(y, p):
+    y, p = _a(y).astype(float), _a(p).astype(float)
+    if y.ndim > 1 and y.shape[1] > 1:
+        raise NotImplementedError("R2 over several outputs: bootstrap it")
+    y, p = y.ravel(), p.ravel()
+    e, v = (y - p) ** 2, (y - y.mean()) ** 2
+    ratio = e.mean() / v.mean()
+    return float(1 - ratio), (ratio * v - e) / v.mean() / len(y)
+
+
+def _corr_influence(a, b):
+    """``(r, influence, da, db)`` of a Pearson correlation; ``da`` / ``db`` the standardised values."""
+    da, db = (a - a.mean()) / a.std(), (b - b.mean()) / b.std()
+    r = float((da * db).mean())
+    return r, da * db - r * (da ** 2 + db ** 2) / 2, da, db
+
+
+def _pearson_influence(y, p):
+    r, c, _, _ = _corr_influence(_a(y).astype(float).ravel(), _a(p).astype(float).ravel())
+    return r, c / len(c)
+
+
+def _spearman_influence(y, p):
+    """The Pearson influence of the midranks, plus what one more row does to the ranks of all the others."""
+    a, b = (stats.rankdata(_a(x).astype(float).ravel()) for x in (y, p))
+    n = len(a)
+    a, b = (a - 0.5) / n, (b - 0.5) / n
+    r, c, da, db = _corr_influence(a, b)
+
+    def above(x, v):  # per row: the mean of v over the rows ranked above it in x, ties counted half
+        _, inv = np.unique(x, return_inverse=True)
+        s = np.bincount(inv, weights=v)
+        return ((s.sum() - np.cumsum(s)) + 0.5 * s)[inv] / n
+
+    c = c + above(a, db - r * da) / a.std() + above(b, da - r * db) / b.std()
+    return r, (c - c.mean()) / n
+
+
+@register("r2", True, "value", "coefficient of determination", influence=_r2_influence, weighted=True)
 def r2(y, p, sample_weight=None):
     return skm.r2_score(y, p, sample_weight=sample_weight)
 
 
-@register("pearson", True, "value", "Pearson correlation")
+@register("pearson", True, "value", "Pearson correlation", influence=_pearson_influence)
 def pearson(y, p):
     return stats.pearsonr(_a(y).ravel(), _a(p).ravel())[0]
 
 
-@register("spearman", True, "value", "Spearman rank correlation")
+@register("spearman", True, "value", "Spearman rank correlation", influence=_spearman_influence)
 def spearman(y, p):
     return stats.spearmanr(_a(y).ravel(), _a(p).ravel())[0]
 
@@ -397,49 +471,51 @@ def accuracy(y, p, sample_weight=None):
     return skm.accuracy_score(y, p, sample_weight=sample_weight)
 
 
-@register("balanced_accuracy", True, "label", "balanced accuracy", weighted=True)
+@register("balanced_accuracy", True, "label", "balanced accuracy", influence=_cell_infl("balanced_accuracy"),
+          weighted=True)
 def balanced_accuracy(y, p, sample_weight=None):
     return skm.balanced_accuracy_score(y, p, sample_weight=sample_weight)
 
 
-@register("f1", True, "label", "binary F1 (tune the threshold!)", weighted=True)
+@register("f1", True, "label", "binary F1 (tune the threshold!)", influence=_cell_infl("f1"), weighted=True)
 def f1(y, p, sample_weight=None):
     return skm.f1_score(y, p, sample_weight=sample_weight)
 
 
-@register("f1_macro", True, "label", "macro F1", weighted=True)
+@register("f1_macro", True, "label", "macro F1", influence=_cell_infl("f1_macro"), weighted=True)
 def f1_macro(y, p, sample_weight=None):
     return skm.f1_score(y, p, average="macro", sample_weight=sample_weight)
 
 
-@register("f1_micro", True, "label", "micro F1", weighted=True)
+@register("f1_micro", True, "label", "micro F1", influence=_cell_infl("f1_micro"), weighted=True)
 def f1_micro(y, p, sample_weight=None):
     return skm.f1_score(y, p, average="micro", sample_weight=sample_weight)
 
 
-@register("f1_weighted", True, "label", "weighted F1", weighted=True)
+@register("f1_weighted", True, "label", "weighted F1", influence=_cell_infl("f1_weighted"), weighted=True)
 def f1_weighted(y, p, sample_weight=None):
     return skm.f1_score(y, p, average="weighted", sample_weight=sample_weight)
 
 
-@register("fbeta2", True, "label", "binary F-beta with beta=2 (recall-heavy)", aliases=("f2",), weighted=True)
+@register("fbeta2", True, "label", "binary F-beta with beta=2 (recall-heavy)", aliases=("f2",),
+          influence=_cell_infl("fbeta2"), weighted=True)
 def fbeta2(y, p, sample_weight=None):
     return skm.fbeta_score(y, p, beta=2, sample_weight=sample_weight)
 
 
-@register("mcc", True, "label", "Matthews correlation coefficient", weighted=True)
+@register("mcc", True, "label", "Matthews correlation coefficient", influence=_cell_infl("mcc"), weighted=True)
 def mcc(y, p, sample_weight=None):
     return skm.matthews_corrcoef(y, p, sample_weight=sample_weight)
 
 
 @register("qwk", True, "label", "quadratic weighted kappa (optimise rounding thresholds!)",
-          aliases=("quadratic_weighted_kappa", "kappa_quadratic"), weighted=True)
+          aliases=("quadratic_weighted_kappa", "kappa_quadratic"), influence=_cell_infl("qwk"), weighted=True)
 def qwk(y, p, sample_weight=None):
     return skm.cohen_kappa_score(_a(y).astype(int), _a(p).astype(int), weights="quadratic",
                                  sample_weight=sample_weight)
 
 
-@register("cohen_kappa", True, "label", "unweighted Cohen's kappa", weighted=True)
+@register("cohen_kappa", True, "label", "unweighted Cohen's kappa", influence=_cell_infl("cohen_kappa"), weighted=True)
 def cohen_kappa(y, p, sample_weight=None):
     return skm.cohen_kappa_score(y, p, sample_weight=sample_weight)
 

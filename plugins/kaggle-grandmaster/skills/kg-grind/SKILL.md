@@ -15,6 +15,7 @@ allowed-tools:
   - 'Bash(kgkit challenge dossier *)'
   - 'Bash(kgkit challenge status *)'
   - 'Bash(kgkit challenge tier *)'
+  - 'Bash(kgkit errors *)'
   - 'Bash(kgkit exp *)'
   - 'Bash(kgkit findings *)'
   - 'Bash(kgkit grind *)'
@@ -82,11 +83,11 @@ hours or an ungranted submit asks the user. Then the loop runs without waiting o
    `kgkit context --now` once, before the first iteration, not in every one. Run
    `kgkit ledger tracks` only when deciding which model line gets the next hours (step 3).
 2. **Backlog**: `kgkit backlog list`. Refill it when fewer than ~5 open ideas by
-   (a) dispatching `error-analyst` on the accepted baseline, (b) the domain skill's untried levers,
+   (a) dispatching `error-analyst` on the accepted baseline with its `kgkit errors <id>` digest, (b) the domain skill's untried levers (`kgkit ledger levers`: the kinds of change with no run),
    (c) `solution-researcher` / `kgkit kernels pull` for prior art, (d) when runs are long or `gpu collect` reports
    an idle or input-bound GPU, a speed fix from `compute-efficiency`: a faster loop buys more experiments; (e) the
    confirmed findings no idea uses yet (`kgkit findings list`). Add each with
-   `kgkit backlog add "<idea>" --gain --prob --cost --evidence --source`.
+   `kgkit backlog add "<idea>" --gain --prob --cost --kind --evidence --source`.
 3. **Pick** the top idea by (gain × probability) / cost, favouring cheap high-information tests early
    and scaling runs late. With several model lines, give the most hours to the line whose gain per hour is
    highest (`kgkit ledger tracks`) and fewer to a plateaued one; when it says the ensemble is behind, re-blend
@@ -117,7 +118,9 @@ hours or an ungranted submit asks the user. Then the loop runs without waiting o
    report with the two lines it gives") before its `exp finish` keep.
 6. **Update**: the runner's `kgkit exp finish <id> keep|discard|inconclusive "<gain, folds k/K>" --backlog <n>`
    recorded the decision and closed the idea with its result (the learning goes there and in the decision's
-   "why"; inconclusive keeps the idea running for a second seed), then commit. `kgkit pin add|rm` only for a changed plan or gotcha, never per run
+   "why"; inconclusive keeps the idea running for a second seed), then commit. After a keep it prints an `errors:`
+   line, the largest failing group: when that says CHANGED, run `kgkit errors <id>` and give its digest to
+   `error-analyst`, since the old error ideas may no longer hold; when unchanged, do not. `kgkit pin add|rm` only for a changed plan or gotcha, never per run
    (pins load in every session). At the end of the loop: `kgkit backlog render`, and a
    `kgkit note "<line>"` for what no record holds.
    While a long run is in flight (a Kaggle GPU run, a local fold of more than ~30 min), and at a new phase or on a
@@ -148,20 +151,9 @@ The grind's state is in `.kaggle-gm/grind.json`, so the conversation can be shor
 
 ## Sweeps (`--sweep`, or an idea that is many values of one lever)
 Several values of one lever (learning rates, augmentation sets, backbones, loss weights, prompts) are one
-experiment: run them as one sweep, not one experiment each, so the full run that wins is judged as the best of all.
-1. **Screen**: `kgkit screen list`; if none fits, `kgkit screen new s30 --frac 0.3 --folds 0` (whole groups as
-   `kgkit folds` used; `--time-col` takes the latest window; `--ids FILE:COL` draws units). The pipeline must
-   honour `KG_SCREEN`: the templates do; a custom one follows `/kg-experiment`'s training contract.
-2. **Define**: `kgkit sweep new <name> --cmd "<pipeline> --parent {base} --name {sweep}_{variant} {rung_args} {args}"
-   --grid --lr=1e-3,3e-4,1e-4 --rung screen=s30,epochs=3 [--rung screen=s60] [--check 2]` (`--variant NAME=ARGS`
-   for values that are not a grid; `--base-args` when the baseline's own run needs arguments). Show the user
-   `kgkit sweep run <name> --dry-run`: it is what will run.
-3. **Run**: `kgkit grind note --session ${CLAUDE_SESSION_ID} --started <name> --cmd "kgkit sweep run <name>"`, then
-   `kgkit sweep run <name> [--parallel N]` (it asks: it runs the command). A stopped sweep resumes with that call.
-4. **Decide**: `kgkit sweep decide <name>`, then the finalist's `exp finish` call it prints (several finalists:
-   keep only the best). A screen is never kept. The finalists are full runs with OOF and test predictions: run the
-   `kgkit blend` call it prints, since a finalist that lost alone can still add to the ensemble. On a fidelity
-   WARNING, raise the screen's fidelity before the next sweep relies on it.
+experiment: run them as one sweep, so the full run that wins is judged as the best of all. Read
+[references/sweeps.md](references/sweeps.md) before the first one: `kgkit screen` (a cheap fidelity), `kgkit sweep
+new | run | decide`, then the finalist's `exp finish` and the `kgkit blend` call it prints. A screen is never kept.
 
 ## Final report
 Table of experiments (id, hypothesis, paired Δ, folds improved, audit tier and verdict, decision), the challenges

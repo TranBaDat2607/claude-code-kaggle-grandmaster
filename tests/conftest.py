@@ -52,14 +52,15 @@ def _vault_home(tmp_path_factory, monkeypatch):
 # ---------------------------------------------------------------------------- shards (CI runs the suite over N jobs)
 DURATIONS = Path(__file__).resolve().parent / "durations.json"  # seconds of the slow tests; the rest count as FAST
 FAST = 0.05
-SLOW = 0.5  # --store-durations keeps the tests at least this slow
+SLOW = 0.5  # --save-durations keeps the tests at least this slow
 
 
 def pytest_addoption(parser):
     parser.addoption("--shard", default=None, metavar="I/N",
                      help="run the I-th of N shards (1-based): the N shards together run every test exactly once, "
                           "and tests/durations.json balances their time")
-    parser.addoption("--store-durations", action="store_true",
+    # not --store-durations: pytest-split has that one, and pytest starts with only one of the two
+    parser.addoption("--save-durations", action="store_true",
                      help="write the times of this run's slow tests into tests/durations.json (run the whole suite)")
 
 
@@ -102,7 +103,7 @@ def pytest_runtest_logreport(report):
 
 
 def pytest_sessionfinish(session):
-    if not session.config.getoption("--store-durations") or hasattr(session.config, "workerinput"):
+    if not session.config.getoption("--save-durations") or hasattr(session.config, "workerinput"):
         return  # under xdist the controller has every worker's reports
     slow = {k: round(v, 1) for k, v in _times.items() if v >= SLOW}
     DURATIONS.write_text(json.dumps(dict(sorted(slow.items())), indent=0) + "\n", encoding="utf-8")

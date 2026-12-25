@@ -483,6 +483,7 @@ def next_lines(root, session: str | None, now: float | None = None, extra: tuple
     from . import backlog as B
     from . import challenge as CH
     from . import evalset as E
+    from . import levers as LV
     from . import permissions as PM
     from . import progress as PG
 
@@ -525,11 +526,13 @@ def next_lines(root, session: str | None, now: float | None = None, extra: tuple
     warn = []
     if st is not None:
         warn += PG.lines(root, st, recs)
+        if not any(w.startswith("PLATEAU") for w in warn):  # that line says it too
+            warn.append(LV.gap_line(st, recs))
         n_dec = E.decisions_on(recs, E.current_key(root, st), holdout)
         if n_dec >= DECISIONS_WARN["holdout" if holdout else "kfold"]:
             warn.append(f"{n_dec} decisions on this evaluation set: the CV is getting optimistic; recheck the "
                         "accepted chain (loop step 8)")
-    warn += [w for w in extra if w]
+    warn = [w for w in [*warn, *extra] if w]
     perm = PM.status_line(Path(root))
     if perm:
         warn.append(perm)

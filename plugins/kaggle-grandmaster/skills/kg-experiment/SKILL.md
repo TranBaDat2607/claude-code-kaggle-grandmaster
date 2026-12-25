@@ -41,7 +41,7 @@ verdict, the bookkeeping is two kgkit calls: mark the idea running, then `kgkit 
    `kgkit status` only if it is missing or out of date. If nothing is accepted yet, make one first
    (`kgkit exp finish <id> baseline "<why>"`). If the idea is in the backlog, mark it
    `kgkit backlog set <n> --status running --first-experiment "<command you will run>"`; otherwise add it (same
-   options). Keep its number `<n>` for step 7, and read `kgkit context <n>`: the runs on it, its findings and
+   options, `--kind` included). Keep its number `<n>` for step 7, and read `kgkit context <n>`: the runs on it, its findings and
    what was closed nearby (do not repeat a closed run without new evidence).
    **Challenge**: when that call prints `challenge: idea #<n> is tier 1|2` (GPU hours, a big claim, a long build),
    challenge it before building anything: `kgkit challenge dossier <n> --out work/challenge/<n>.md`, then the
@@ -65,7 +65,8 @@ verdict, the bookkeeping is two kgkit calls: mark the idea running, then `kgkit 
    analysis meanwhile; or delegate the whole run to the `experiment-runner` agent.
 4. Log to the ledger with OOF/test preds and `parent=<baseline id>` (notes: hypothesis); the templates take
    `--parent <baseline id>`, and `--change "<the one change>" --change-kind <kind>` (features, preprocessing, data,
-   postproc, inference, model, training, hparams, seed, speed, blend): the kind decides how closely it is audited. When they log, they print the paired comparison with it (per-fold deltas, folds
+   postproc, inference, model, training, hparams, seed, speed, blend): the kind decides how closely it is audited, and
+   `exp finish` refuses a keep without one (`--change-kind` there too, else the idea's `--kind`). When they log, they print the paired comparison with it (per-fold deltas, folds
    improved, the paired SE, a row-level test on the target) and end with the `kgkit exp finish` call that records
    it: no separate comparison call. A script of your own does the same with
    `kgkit.experiment.report_comparison(rec, truth="data/train.csv:<target>")` after `Ledger().log`, and follows the

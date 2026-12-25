@@ -54,6 +54,83 @@ def _mark_unaudited(led, ids: list[str], a) -> None:
             led.update(i, unaudited=why)
 
 
+MIN_BLOCKS = 10  # fewer time blocks than this say too little to resample: their gains are printed one by one
+TIME_NAMES = ("date", "datetime", "timestamp", "time", "ds", "date_time")
+
+
+def _time_col(root, truth_spec: str) -> str | None:
+    """The time column of the labels file: the one the vault was cut by, else a column with a date's name."""
+    from . import vault as V
+    from .cli_common import _csv_header
+    from .evalset import split_spec
+
+    header = _csv_header(Path(split_spec(truth_spec)[0]))
+    known = (V.meta(root) or {}).get("time_col")
+    return known if known in header else next((c for c in header if c.strip().lower() in TIME_NAMES), None)
+
+
+def _time_groups(root, truth_spec: str, n: int):
+    """``(block of each row, what they were cut by)`` for a time series without `eval_groups`: contiguous time blocks
+    (``finalpick.time_blocks``), since neighbouring rows err together; the row order without a time column."""
+    import numpy as np
+    import pandas as pd
+
+    from .cli_common import _read
+    from .evalset import split_spec
+    from .finalpick import time_blocks
+
+    col = _time_col(root, truth_spec)
+    if col:
+        try:
+            t = _read(split_spec(truth_spec)[0])[col]
+            t = t if pd.api.types.is_numeric_dtype(t) else pd.to_datetime(t)
+            if len(t) == n and t.notna().all():
+                return time_blocks(t.to_numpy()), f"by {col}"
+        except (ValueError, TypeError):
+            pass  # not dates after all: the row order
+    return time_blocks(np.arange(n)), "by row order: no date column"
+
+
+def _as_scored(led, m, y, preds: list, folds=None) -> list:
+    """The labels a label metric scored, from the raw outputs the ledger keeps (``[(ref, predictions), ...]``);
+    SystemExit when decoding them does not give back a run's logged score."""
+    from .thresholds import decode_as_scored
+
+    out, how = [], []
+    for ref, p in preds:
+        try:
+            cv = led.get(ref).get("cv")
+        except KeyError:  # an artefact folder: no score to check against
+            cv = None
+        try:
+            labels, h = decode_as_scored(m.name, y, p, cv, folds)
+        except (ValueError, TypeError) as e:
+            raise SystemExit(f"{ref}: {e}")
+        out.append(labels)
+        how += [h] if h else []
+    if how:
+        print(f"note: {m.name} scores labels: raw outputs decoded by {' and '.join(dict.fromkeys(how))}")
+    return out
+
+
+def _exact_scores(st) -> bool:
+    """An optimisation scored on instances everybody has: its score has no sampling noise. With hidden instances (a
+    code competition) the known ones are a sample of them."""
+    return st is not None and st.task == "optimization" and not st.code_competition
+
+
+def _direct_result(led, new_id: str, base_id: str, gain: float, a, counts=None, hint: bool = True,
+                   backlog: int | None = None) -> dict:
+    """`ledger compare` where nothing is resampled (`_exact_scores`): printed, and returned as `_ledger_compare` does."""
+    from .compare import direct_verdict, format_comparison
+
+    v = _bias_verdict(led, new_id, direct_verdict(gain, counts), getattr(a, "member", False))
+    print(format_comparison(new_id, base_id, v))
+    if hint:
+        print(f"\n{_record_hint(led, new_id, base_id, v['decision'].lower(), backlog)}")
+    return {**v, "new": new_id, "base": base_id, "se": None, "k": None, "folds_improved": None}
+
+
 def _ledger_compare(led, a, hint: bool = True, backlog: int | None = None) -> dict | None:
     """`ledger compare`: print the paired comparison and return the verdict (``compare.verdict`` plus ``new``,
     ``base``, ``se``, ``k`` and ``folds_improved``), or None when the two were compared on their test files.
@@ -89,6 +166,11 @@ def _ledger_compare(led, a, hint: bool = True, backlog: int | None = None) -> di
     pair = _unit_records(led, refs)
     if pair is not None:  # both scored on unit tables: compared on them, whatever else they stored
         return _ledger_compare_units(led, a, *pair, hint=hint, backlog=backlog)
+    if _exact_scores(st) and not a.truth and not any(Path(r).is_dir() or _is_file_ref(led, r) for r in refs):
+        ra, rb = (led.get(r) for r in refs)
+        if ra["id"] != rb["id"] and all(isinstance(r.get("cv"), (int, float)) for r in (ra, rb)):
+            gain = (ra["cv"] - rb["cv"]) * (1 if st.greater_is_better else -1)
+            return _direct_result(led, ra["id"], rb["id"], gain, a, hint=hint, backlog=backlog)
     if not any(Path(r).is_dir() for r in refs):
         why = _test_route(led, refs, holdout, bool(a.truth))
         if why:  # no predictions on the evaluation set for one of them: compare the files the LB scored
@@ -137,6 +219,8 @@ def _ledger_compare(led, a, hint: bool = True, backlog: int | None = None) -> di
         pb, base_id = _load_pred(led, base_ref, n)
         ok = ~np.isnan(pa.reshape(n, -1)).any(1) & ~np.isnan(pb.reshape(n, -1)).any(1)
         folds = _col(a.folds).to_numpy() if a.folds else None
+        if m.kind == "label":
+            pa, pb = _as_scored(led, m, y, [(a.args[0], pa), (base_ref, pb)], folds)
         if a.fold is not None:
             if folds is None:
                 raise SystemExit("--fold needs --folds FILE:COL")
@@ -147,14 +231,27 @@ def _ledger_compare(led, a, hint: bool = True, backlog: int | None = None) -> di
                 fa = [m(y[ok & (folds == k)], pa[ok & (folds == k)]) for k in ks]
                 fb = [m(y[ok & (folds == k)], pb[ok & (folds == k)]) for k in ks]
                 folds_res = compare_folds(fa, fb, gib)
-        if m.kind == "label":
-            print(f"note: {m.name} scores labels; OOFs are compared as stored (decode them first if they are "
-                  "probabilities)")
         groups_spec = a.groups or (st.eval_groups if st else "")
         groups = _col(groups_spec).to_numpy() if groups_spec else None
+        blocks = by = None
+        if groups is None and st is not None and st.task == "timeseries":
+            groups, by = _time_groups(led.root, truth_spec, n)
+            blocks = np.unique(groups[ok])
         rope = a.rope if a.rope is not None else (st.rope if st else None)
-        boot = estimate(y, pa, pb, m.name, method=_method(a), n_boot=a.boot, groups=groups, mask=ok, rope=rope)
-        boot = _add_seed_noise(led, boot, a.args[0], base_ref)
+        if blocks is not None and len(blocks) < MIN_BLOCKS:
+            print(f"note: {len(blocks)} time block(s) ({by}) are too few to resample: the gain of each")
+            if len(blocks) > 1:
+                per = compare_folds(*([m(y[ok & (groups == b)], p[ok & (groups == b)]) for b in blocks]
+                                      for p in (pa, pb)), gib)
+                print("  " + " ".join(f"{g:+.5g}" for g in per["per_fold"]))
+                folds_res = folds_res or per
+            if folds_res is None:
+                raise SystemExit("one time block: nothing to pair")
+        else:
+            boot = estimate(y, pa, pb, m.name, method=_method(a), n_boot=a.boot, groups=groups, mask=ok, rope=rope)
+            if by:
+                boot["unit"] = f"time blocks ({by})"
+            boot = _add_seed_noise(led, boot, a.args[0], base_ref)
     tries = getattr(a, "tries", None) or _tries(led, refs)
     v = _bias_verdict(led, new_id, verdict(folds_res, boot, tries=tries), getattr(a, "member", False))
     v = _member_verdict(led, new_id, v, (boot if boot is not None else folds_res)["se"], getattr(a, "member", False))
@@ -249,6 +346,15 @@ def _ledger_compare_units(led, a, ra: dict, rb: dict, hint: bool = True, backlog
     st = S.load(led.root)
     ua, ub = led.load_units(ra["id"]), led.load_units(rb["id"])
     rope = a.rope if a.rope is not None else (st.rope if st else None)
+    if _exact_scores(st):
+        try:
+            sa, sb = U.unit_scores(ua), U.unit_scores(U.check_pair(ua, ub))
+        except ValueError as e:
+            raise SystemExit(f"{ra['id']} vs {rb['id']}: {e}")
+        d = (sa - sb) * (1 if ua.gib else -1)
+        gain = (ua.score() - ub.score()) * (1 if ua.gib else -1)
+        return _direct_result(led, ra["id"], rb["id"], gain, a, hint=hint, backlog=backlog,
+                              counts=(int((d > 0).sum()), int((d < 0).sum()), int((d == 0).sum())))
     try:
         boot = U.compare(ua, ub, n_boot=a.boot, rope=rope)
         folds = U.paired_folds(ua, ub)
@@ -316,7 +422,7 @@ def _member_verdict(led, new_ref: str, v: dict, se: float, member: bool = False)
     print(RS.line(res))
     key = (led.eval_record_key(rec) if rec is not None else None) or led.eval_key()
     rows = [c for c in E.comparisons(led.root) if c.get("question") == "paired" and c.get("eval") == key]
-    return member_verdict(v, v["gain"], se, prior_tau2(rows), res, RS.calibration_floor())
+    return member_verdict(v, v["gain"], se, prior_tau2(rows), res, RS.calibration_floor(), n_prior=len(rows))
 
 
 def _member_fields(v: dict) -> dict:
@@ -377,8 +483,22 @@ def _finish_command(led, new_id: str, base_id: str, decision: str, backlog: int 
     except (KeyError, SystemExit):  # an artefact folder, or a parent this ledger does not have
         default = None
     parent = "" if default is not None and default["id"] == base_id else f" --parent {base_id}"
-    return (f"kgkit exp finish {new_id} {decision} \"<why>\"{parent}"
+    kind = "" if _kind_known(led, new_id, backlog) else " --change-kind <kind>"
+    return (f"kgkit exp finish {new_id} {decision} \"<why>\"{parent}{kind}"
             + (f" --backlog {backlog}" if backlog is not None else " [--backlog <n>]"))
+
+
+def _kind_known(led, exp_id: str, backlog: int | None = None) -> bool:
+    """Whether `exp finish` can tell what kind of change a run is without being told (`_settle_kind`)."""
+    from .backlog import Backlog
+    from .levers import kind_of
+
+    try:
+        if kind_of(led.get(exp_id)):
+            return True
+    except KeyError:
+        return True  # an artefact folder: nothing to record a kind on
+    return backlog is not None and any(i["id"] == backlog and i.get("kind") for i in Backlog(led.root).items())
 
 
 def _is_file_ref(led, ref: str) -> bool:
@@ -581,6 +701,7 @@ def _add_seed_noise(led, res: dict, new_ref: str, base_ref: str) -> dict:
     recs = [led.get(r) if not Path(r).is_dir() else {} for r in (new_ref, base_ref)]
     if seed is not None:
         return with_seed_noise(res, seed, n_seeds(recs[0]), n_seeds(recs[1]))
+    res["seed_noise"] = False  # said beside the probability it is missing from (`compare.verdict`)
     if not abs(res.get("z", 0)) >= 4:
         res["caveats"].append("seed noise not included: `kgkit ledger seed-noise` prints the one re-run (the "
                               "baseline with another seed) that measures it for every comparison")

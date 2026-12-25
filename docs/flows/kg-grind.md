@@ -45,6 +45,10 @@ sequenceDiagram
             end
             Claude->>kgkit: exp finish {id} keep|discard|inconclusive --backlog {n}
         end
+        opt a keep whose errors: line says CHANGED
+            Claude->>kgkit: errors {id}
+            Claude->>Claude: error-analyst on that digest, ideas into the backlog
+        end
         par while a long run is in flight, at a new phase or on a PLATEAU
             Claude->>DD: investigate the data (CPU only)
             DD->>kgkit: scan, findings add / set, backlog add --source detective

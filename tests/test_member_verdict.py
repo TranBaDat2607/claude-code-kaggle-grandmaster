@@ -82,7 +82,7 @@ def test_threshold_mode_or_no_prior_keeps_the_2_se_bar():
     assert off["decision"] == "INCONCLUSIVE" and off["mode"] == "threshold"
     no_prior = C.member_verdict(_direction(gain, se), gain, se, tau2=None, resolution={"mode": "ev", "r": 15},
                                 floor=0.6)
-    assert no_prior["decision"] == "INCONCLUSIVE" and any("fewer than" in r for r in no_prior["reasons"])
+    assert no_prior["decision"] == "INCONCLUSIVE" and any("needs 8 comparisons" in r for r in no_prior["reasons"])
 
 
 def test_never_stricter_than_the_2_se_rule_and_bias_comes_first():
@@ -158,7 +158,7 @@ def test_ledger_compare_member_prints_both_verdicts_and_logs_the_member_one(ws, 
     assert row["kind"] == "member" and row["mode"] == "ev" and row["decision"] == "KEEP"
     assert 0 < row["strength"] < 2 and row["p_gain"] >= row["p_star"]
     capsys.readouterr()
-    cli.main(["exp", "finish", "0002", "keep", "--member"])  # reuses the logged member verdict
+    cli.main(["exp", "finish", "0002", "keep", "--member", "--change-kind", "model"])  # reuses the logged member verdict
     assert "against the comparison" not in capsys.readouterr().out
     # a plain comparison of the same pair is a direction: the 2-SE bar, no member line
     cli.main(["ledger", "compare", "0002", "0001", *SPEC])

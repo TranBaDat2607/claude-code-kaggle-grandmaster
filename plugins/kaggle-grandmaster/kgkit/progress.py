@@ -104,6 +104,13 @@ def plateau_line(root, st, recs: list[dict], now: dt.datetime | None = None) -> 
         s += f"; ~{gpu:.0f}h of Kaggle GPU quota are usable before the deadline (unused hours expire weekly)"
     s += ". Fitting the public LB is no way out: it cannot raise the private score"
     try:
+        from . import levers as LV
+
+        gap = LV.gap_line(st, recs)
+        s += f". Also read the {gap}" if gap else ""
+    except Exception:
+        pass
+    try:
         from . import finals as FN
 
         if FN.load_board(root, st.slug) is None:

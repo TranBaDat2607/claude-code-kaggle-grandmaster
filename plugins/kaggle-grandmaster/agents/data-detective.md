@@ -34,7 +34,9 @@ Given a workspace (and maybe a reason: a new phase, a plateau, a CV-LB gap, a ne
    you report. Recon found them in sources you cannot see from the data alone.
 2. **Sweep**: `kgkit scan all data/train.csv --test data/test.csv --out work/scan.md` (target, id and folds come
    from the workspace; add `--oof <ledger id>` once a baseline exists), `kgkit eda` (`--original <file>` when the
-   rows were made from an original dataset), `kgkit adv`. Every high anomaly is explained or becomes an open question.
+   rows were made from an original dataset), `kgkit adv`. Texts, images, sounds, volumes, series or sessions:
+   `kgkit profile` first (sizes, lengths, levels, near copies, train against test), then the same on the table it
+   writes. Every high anomaly is explained or becomes an open question.
 3. **Ask your own questions.** Draw them from these sources, not from a checklist:
    - **How the data was made**: write down how each row, each label and each file was produced (who collected it,
      when, with what device or process, how labels were assigned, how train and test were cut). For every step ask
@@ -56,11 +58,13 @@ Given a workspace (and maybe a reason: a new phase, a plateau, a CV-LB gap, a ne
      - text: `${CLAUDE_PLUGIN_ROOT}/skills/nlp-and-llm/SKILL.md`
      - audio and signals: `${CLAUDE_PLUGIN_ROOT}/skills/audio-and-signal/SKILL.md`
      - ranking: `${CLAUDE_PLUGIN_ROOT}/skills/recsys-and-ranking/SKILL.md`
+     - agents and optimisation: `${CLAUDE_PLUGIN_ROOT}/skills/simulation-and-optimization/SKILL.md`
 
      For images, text or audio, where `kgkit eda` sees only the table, this source is yours alone: how the label
-     shows in the raw inputs (sizes, lengths, durations, sources, a few examples looked at per class).
-   - **The model as an instrument** (once a baseline exists): where its errors cluster (`kgkit scan slices`), rows it
-     predicts confidently and wrongly, where model families disagree, features that matter in some folds only.
+     shows in the raw inputs (the attributes of `kgkit profile`, sources, a few examples looked at per class).
+   - **The model as an instrument** (once a baseline exists): where its errors cluster (`kgkit errors <id>`, or
+     `kgkit scan slices` for an OOF no record holds), rows it predicts confidently and wrongly, where model families
+     disagree, features that matter in some folds only.
    - **Kinds of failure** from past competitions (leaks through ids or metadata, duplicates across the split,
      time travel in features, shake-ups from a small public split): as kinds of question, not as answers.
 4. **The loop**: write the question, *predict* what you expect to see, run the script, compare. A surprise gets a

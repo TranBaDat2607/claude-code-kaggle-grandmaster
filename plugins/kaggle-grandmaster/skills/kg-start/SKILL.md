@@ -11,6 +11,7 @@ allowed-tools:
   - 'Bash(kgkit eda *)'
   - 'Bash(kgkit adv *)'
   - 'Bash(kgkit scan *)'
+  - 'Bash(kgkit profile *)'
   - 'Bash(kgkit findings *)'
   - 'Bash(kgkit datasets *)'
   - 'Bash(kgkit audit check *)'
@@ -87,7 +88,7 @@ Follow the `grandmaster-playbook` and `competition-recon` skills. Steps:
    and end your report with the two lines it gives"); its verdict is recorded when it ends. Fix a LEAKING or
    SUSPICIOUS finding and re-run first. Then mark it `kgkit ledger decide <id> baseline` (it refuses while the
    full audit is missing). Then give `data-detective` the baseline's out-of-fold predictions for a pass on
-   where the model fails (`kgkit scan slices data/train.csv --oof <id>`), in the background while you go on.
+   where the model fails (`kgkit errors <id>`), in the background while you go on.
 10. **Backlog**: add the recon's initial ideas and the ideas the confirmed findings suggest with `kgkit backlog
    add ...` (gain, prob, cost, evidence, source; `--source detective --evidence "finding #<n>: ..."` for a finding)
    and `kgkit backlog render`. The signal pass adds its own: if it is still running, wait for it here, so the first

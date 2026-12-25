@@ -25,7 +25,7 @@ description: "Playbook for Kaggle computer vision: classification, detection, se
 
 ## 2. Levers in rough order of typical impact
 
-1. **Correct grouping in CV** (patients, studies, scenes, near-duplicates via image hashing).
+1. **Correct grouping in CV** (patients, studies, scenes, near-duplicates: `kgkit profile` hashes them).
 2. **Data understanding**: look at hundreds of images per class, at the errors, at label noise.
 3. **Resolution & cropping** (ROI crops via a first-stage detector/segmenter are huge in
    medical/satellite comps).

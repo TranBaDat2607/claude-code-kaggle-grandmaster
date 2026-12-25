@@ -335,9 +335,14 @@ def discovery_folds(folds) -> list:
 
 
 def _row_loss(y: np.ndarray, p: np.ndarray) -> tuple[np.ndarray, np.ndarray, str]:
-    """``(excess, loss, kind)`` per row. For a binary target the loss is log loss and the excess is log loss minus
-    the entropy of the prediction: 0 on average in every slice of a calibrated model, so slices of genuinely
-    uncertain rows are not flagged. Otherwise both are the squared error."""
+    """``(excess, loss, kind)`` per row. For a binary target, or class codes against one probability per class, the
+    loss is log loss and the excess is log loss minus the entropy of the prediction: 0 on average in every slice of a
+    calibrated model, so slices of genuinely uncertain rows are not flagged. Otherwise both are the squared error."""
+    if p.ndim == 2:
+        q = np.clip(p, 1e-6, None)
+        q = q / q.sum(1, keepdims=True)
+        ll = -np.log(q[np.arange(len(q)), np.nan_to_num(y).astype(int)])
+        return ll - -(q * np.log(q)).sum(1), ll, "log loss beyond the prediction's own entropy"
     if set(np.unique(y[~np.isnan(y)])) <= {0.0, 1.0} and np.nanmin(p) >= 0 and np.nanmax(p) <= 1:
         q = np.clip(p, 1e-6, 1 - 1e-6)
         ll = -(y * np.log(q) + (1 - y) * np.log(1 - q))
@@ -347,32 +352,18 @@ def _row_loss(y: np.ndarray, p: np.ndarray) -> tuple[np.ndarray, np.ndarray, str
     return se, se, "squared error"
 
 
-def _candidates(train: pd.DataFrame, feats: list[str], max_cats: int = 30) -> list[tuple[str, np.ndarray]]:
-    out = []
-    for c in feats:
-        s = train[c]
-        if _num(s) and s.nunique() > 10:
-            try:
-                b = pd.qcut(s, 5, duplicates="drop")
-            except ValueError:
-                continue
-            for iv in b.cat.categories:
-                out.append((f"`{c}` in [{iv.left:.3g}, {iv.right:.3g}]", (b == iv).to_numpy()))
-        else:
-            for v in s.astype(str).value_counts().index[:max_cats]:
-                out.append((f"`{c}` = {v}", (s.astype(str) == v).to_numpy()))
-            if s.isna().any():
-                out.append((f"`{c}` missing", s.isna().to_numpy()))
-    return out
-
-
 def slices(train: pd.DataFrame, target: str, oof, folds=None, id_col: str | None = None, seed: int = 0,
            top: int = 10, z_min: float = 3.0) -> list[dict]:
     y = _target_num(train[target]).to_numpy()
     p = np.asarray(oof, dtype=float)
-    if p.ndim != 1 or len(p) != len(train):
-        raise ValueError(f"slices needs one out-of-fold prediction per train row ({len(train)}), got shape {p.shape}")
-    ok = ~(np.isnan(y) | np.isnan(p))
+    p = p[:, 0] if p.ndim == 2 and p.shape[1] == 1 else p
+    classes = train[target].nunique()
+    if len(p) != len(train) or p.ndim > 2 or (p.ndim == 2 and p.shape[1] != classes):
+        raise ValueError(f"slices needs one out-of-fold prediction per train row ({len(train)}), or one probability per "
+                         f"class ({classes}), got shape {p.shape}")
+    if p.ndim == 2:
+        y = pd.Series(pd.factorize(train[target], sort=True)[0]).where(train[target].notna().to_numpy()).to_numpy()
+    ok = ~(np.isnan(y) | np.isnan(p.reshape(len(p), -1)).any(1))
     if folds is None:
         folds = np.random.default_rng(seed).integers(0, 2, len(train))
     folds = np.asarray(folds)
@@ -382,30 +373,19 @@ def slices(train: pd.DataFrame, target: str, oof, folds=None, id_col: str | None
     if a.sum() < 50 or b.sum() < 50:
         return []
     excess, loss, kind = _row_loss(y, p)
-    raw = np.where(ok, excess, np.nan)
-    base_a, sd_a = np.nanmean(raw[a]), np.nanstd(raw[a]) or 1e-12
-    base_b, sd_b = np.nanmean(raw[b]), np.nanstd(raw[b]) or 1e-12
+    from .errors import find_groups, make_bins
+
     scale = float(np.nanmean(loss[b]))
-    min_n = max(30, int(0.01 * ok.sum()))
-    found = []
-    for name, m in _candidates(train, _features(train, target, id_col)):
-        ma, mb = m & a, m & b
-        if ma.sum() < min_n or mb.sum() < min_n:
-            continue
-        za = (np.nanmean(raw[ma]) - base_a) / (sd_a / np.sqrt(ma.sum()))
-        if za >= z_min:
-            found.append((za, name, mb))
+    groups, _, _ = find_groups(np.where(ok, excess, np.nan), make_bins(train[_features(train, target, id_col)]), a, b,
+                               found_z=z_min, confirm_z=z_min, weak=False, min_n=max(30, int(0.01 * ok.sum())))
     out = []
-    for za, name, mb in sorted(found, key=lambda t: -t[0])[:top]:
-        eff = np.nanmean(raw[mb]) - base_b
-        zb = eff / (sd_b / np.sqrt(mb.sum()))
-        if zb < z_min:
-            continue
-        score = eff / max(scale, 1e-12)
-        out.append(_anom("slices", f"the model fails on {name}", score, "high" if score >= 0.25 else "medium",
-                         f"{kind} +{eff:.3g} per row over {int(mb.sum())} rows of folds "
+    for g in groups[:top]:
+        score = g["effect"] / max(scale, 1e-12)
+        same = f"; mostly the same rows: {', '.join(g['same'][:3])}" if g["same"] else ""
+        out.append(_anom("slices", f"the model fails on {g['name']}", score, "high" if score >= 0.25 else "medium",
+                         f"{kind} +{g['effect']:.3g} per row over {g['n_confirm']} rows of folds "
                          f"{sorted(set(folds[b].tolist()))} ({score:.0%} of the mean loss); found on folds {disc} "
-                         f"(z {za:.1f}), confirmed on the others (z {zb:.1f})",
+                         f"(z {g['z_found']:.1f}), confirmed on the others (z {g['z']:.1f}){same}",
                          "what do these rows have that the model does not see? A missing feature, another "
                          "population, noisy labels: look at the worst rows of the slice"))
     return _rank(out)

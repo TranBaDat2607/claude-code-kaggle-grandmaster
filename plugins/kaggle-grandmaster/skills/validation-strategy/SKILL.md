@@ -23,7 +23,8 @@ geography?) and imitate it.
 
 Hidden group structure is the #1 source of CV/LB gaps: near-duplicate images, same customer
 across rows, same text template, augmentations of one source, multiple rows per
-patient-visit. Look for them (hash images, cluster texts, group by obvious IDs) and group.
+patient-visit. Look for them (`kgkit profile` finds near copies of images and texts,
+and `kgkit folds ... --group near_dup` keeps them together; group by obvious IDs) and group.
 
 ## 2. Mechanics
 

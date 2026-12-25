@@ -88,8 +88,8 @@ def test_gbdt_template_compares_the_run_with_its_parent_when_it_logs(tmp_path, p
     out = _run([*run, "--name", "more", "--params", '{"max_iter": 120}', "--parent", "0001"], ws, plugin_root)
     tail = out[out.index("logged 0002_more"):]
     assert "0002_more vs 0001_base:" in tail and "folds:" in tail
-    # accuracy scores decoded labels while the ledger keeps raw probabilities: per-fold scores, no row-level test
-    assert ("rows)" in tail) == (kind == "binary")
+    # accuracy scores decoded labels while the ledger keeps raw probabilities: decoded, and compared row by row too
+    assert "rows)" in tail and ("raw outputs decoded by" in tail) == (kind == "multiclass")
     assert "kgkit exp finish 0002_more" in tail and out.isascii()
     comps = (ws / ".kaggle-gm" / "comparisons.jsonl").read_text(encoding="utf-8")
     assert '"new": "0002_more"' in comps and '"base": "0001_base"' in comps

@@ -1,14 +1,15 @@
 """`kgkit ledger`: the experiment ledger's subcommands."""
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 
 from . import dag as _dag
 from .cli_common import _col, _load_pred, _preds, _truth
 from .cli_compare import (
-    _audit_gate, _bias_gate, _blend_args, _check_track_arg, _decide_baseline_note, _default_base,
-    _ledger_compare, _mark_unaudited, _member_note, _method, _no_baseline_yet,
+    _as_scored, _audit_gate, _bias_gate, _blend_args, _check_track_arg, _decide_baseline_note, _default_base,
+    _ledger_compare, _mark_unaudited, _member_note, _method, _no_baseline_yet, _time_groups,
 )
 
 
@@ -177,6 +178,8 @@ def cmd_ledger(a):
                 print("other model lines (a record is compared with its nearest kept ancestor, else its own track's):")
                 for t, h in others:
                     print(f"  {t}: {h['id']}  CV {fmt_cv(h)}")
+    elif a.action == "levers":
+        _ledger_levers(led, a)
     elif a.action == "tracks":
         _ledger_tracks(led)
     elif a.action == "change":
@@ -550,7 +553,16 @@ def _ledger_add_preds(led, a, extra: dict) -> dict:
         raise SystemExit(f"{a.pred} has {len(p)} rows but {truth_spec} has {len(y)}")
     holdout = st is not None and st.holdout
     folds = _col(a.folds).to_numpy() if a.folds and not holdout else None
-    score, fold_scores = score_preds(m.name, y, p, folds)
+    scored, how = p, ""
+    if m.kind == "label":  # class probabilities for a metric on labels: scored as labels, stored as they are
+        from .thresholds import decode
+
+        with contextlib.suppress(ValueError, TypeError):
+            scored, how = decode(y, p)
+    score, fold_scores = score_preds(m.name, y, scored, folds)
+    if how:
+        print(f"note: {m.name} scores labels: the raw outputs were decoded by {how} (a run that used another cut: pass "
+              "its labels)")
     if passed is not None and abs(passed - score) > 1e-6 * max(1.0, abs(score)):
         print(f"note: {m.name} recomputed from the predictions is {score:.6f}, not {passed}; "
               "logging the recomputed score")
@@ -688,6 +700,10 @@ def _ledger_noise(led, a):
     p, rid = _load_pred(led, a.args[0], len(y))
     groups_spec = a.groups or (st.eval_groups if st else "")
     groups = _col(groups_spec).to_numpy() if groups_spec else None
+    if groups is None and st is not None and st.task == "timeseries":
+        groups, _ = _time_groups(led.root, truth_spec, len(y))
+    if m.kind == "label":
+        p = _as_scored(led, m, y, [(a.args[0], p)])[0]
     res = estimate(y, p, None, m.name, method=_method(a), n_boot=a.boot, groups=groups)
     print(f"{rid}: {m.name} {res['value']:.5f}; {describe(res)}")
     for c in res["caveats"]:
@@ -701,6 +717,25 @@ def _ledger_noise(led, a):
               "evaluation rows)")
     print("this is the noise of one absolute score: judge a difference between two models with `kgkit ledger "
           "compare` (paired), not with this")
+
+
+def _ledger_levers(led, a) -> None:
+    """`ledger levers`: which kinds of change were tried, and which never were."""
+    from . import levers as LV
+    from . import state as S
+
+    st = S.load(led.root)
+    if a.skip:
+        if st is None:
+            raise SystemExit("not inside a kaggle-grandmaster workspace (no .kaggle-gm/competition.json)")
+        try:
+            print(LV.skip(led.root, st, a.skip, " ".join(a.args)))
+        except ValueError as e:
+            raise SystemExit(str(e))
+        return
+    if a.args:
+        raise SystemExit("the words are the reason of --skip KIND")
+    print(LV.unlabelled_report(led.records()) if a.unlabelled else LV.report(led.root, st, led.records()))
 
 
 def _ledger_tracks(led) -> None:

@@ -70,6 +70,10 @@ def _screen_new(root, a) -> None:
         spec = Path(root) / S.STATE_DIR / "folds_spec.json"
         if spec.is_file():
             group = json.loads(spec.read_text(encoding="utf-8")).get("group") or None
+    if group and group not in df.columns and not a.ids:
+        from .unitprofile import with_group
+
+        df = with_group(root, df, group, id_col)
     for c in (id_col, group, a.time_col, a.stratify):
         if c and c not in df.columns:
             raise SystemExit(f"{a.ids or 'data/train.csv'} has no column {c!r}")
@@ -488,7 +492,7 @@ def cmd_backlog(a):
         i = bl.add(" ".join(a.args), gain=a.gain or 2, prob=a.prob if a.prob is not None else 0.3,
                    cost=a.cost if a.cost is not None else (0 if a.gpu_hours else 1), evidence=a.evidence or "",
                    source=a.source or "", first_experiment=a.first_experiment or "", gpu_hours=a.gpu_hours or 0,
-                   status=a.status or "todo", result=a.result or "")
+                   status=a.status or "todo", result=a.result or "", kind=a.kind)
         if a.exp:
             i = bl.set(i["id"], exp=a.exp)
         print(f"#{i['id']} {i['idea']} (status {i['status']}, score {bl.score(i):.2f})"
@@ -503,7 +507,8 @@ def cmd_backlog(a):
     elif a.action == "set":
         i = bl.set(int(a.args[0]), exp=a.exp, status=a.status, result=a.result, gain=a.gain, prob=a.prob,
                    cost=a.cost, gpu_hours=a.gpu_hours, evidence=a.evidence, source=a.source,
-                   first_experiment=a.first_experiment, screen_gain=a.screen_gain, full_gain=a.full_gain)
+                   first_experiment=a.first_experiment, screen_gain=a.screen_gain, full_gain=a.full_gain,
+                   kind=a.kind)
         print(f"#{i['id']} {i['idea']} -> {i['status']}" + (f": {i['result']}" if i.get("result") else ""))
         from .textcap import long_note
 
@@ -558,12 +563,11 @@ def exp_compare(led, new_id: str, base_id: str, opts: dict | None = None, fallba
     """The paired comparison of ``new_id`` with ``base_id``, printed, its verdict returned (`_ledger_compare`).
     Without ``truth``, the OOF bootstrap runs on the workspace's labels (eval_truth, else the target column of
     data/train.csv) and the per-fold pairing on the frozen folds. ``fallback``: a truth that was not given by the
-    user and does not fit (another row count, a label metric over raw outputs) gives way to the stored per-fold
+    user and does not fit (another row count, raw outputs that do not decode to the logged score) gives way to the stored per-fold
     scores instead of failing the comparison."""
     import contextlib
     import io
 
-    from . import metrics as M
     from . import state as S
 
     opts = {k: v for k, v in (opts or {}).items() if v is not None}
@@ -576,18 +580,6 @@ def exp_compare(led, new_id: str, base_id: str, opts: dict | None = None, fallba
         truth = _default_truth(led.root, st)
         if truth:
             opts["truth"] = truth
-    metric = opts.get("metric") or (st.metric if st else None)
-    try:
-        label = bool(metric) and M.get(metric).kind == "label"
-    except KeyError:
-        label = False
-    if label and defaulted and not holdout and opts.get("truth") and new.get("fold_scores") \
-            and base.get("fold_scores"):
-        # the stored OOF holds the model's raw outputs, the metric scores decoded labels: the fold scores the
-        # training script computed are the comparable ones
-        print(f"note: {M.get(metric).name} scores labels and the ledger keeps raw outputs: compared on the per-fold "
-              "scores")
-        opts.pop("truth")
     if opts.get("truth") and "folds" not in opts and not holdout:
         folds = _default_folds(led.root)
         if folds:
@@ -687,6 +679,29 @@ def _finish_item(bl, led, exp_id: str, n: int | None) -> tuple[dict | None, list
     return None, naming or [i for i in open_ if i.get("status") == "running"]
 
 
+def _settle_kind(led, rec: dict, given: str | None, item: dict | None, decision: str | None) -> dict:
+    """The run's kind of change, settled before it is decided: ``--change-kind``, else what the run declared, else its
+    backlog idea's. `kgkit ledger levers` reads it to show which kinds were never tried, and the audit tier rests on
+    it, so a keep without one is refused; another decision only says how to add it."""
+    from . import dag as D
+    from .levers import implied_kind
+
+    change = rec.get("change") if isinstance(rec.get("change"), dict) else {}
+    kind = given or change.get("kind") or (item or {}).get("kind") or implied_kind(rec)
+    if kind:
+        if decision is not None and kind != change.get("kind"):
+            summary = change.get("summary") or (item or {}).get("idea")
+            rec = led.update(rec["id"], change=D.check_change({"summary": summary, "kind": kind}))
+        return rec
+    if decision is None or decision == "baseline":
+        return rec
+    how = f"--change-kind <{'|'.join(D.KINDS)}>"
+    if decision == "keep":
+        raise SystemExit(f"{rec['id']} does not say what kind of change it is, and a keep needs it: add {how}")
+    print(f"note: {rec['id']} does not say what kind of change it is: `kgkit ledger change {rec['id']} {how}`")
+    return rec
+
+
 def cmd_exp(a):
     from .experiment import Ledger
 
@@ -694,6 +709,12 @@ def cmd_exp(a):
     _check_track_arg(a)
     if a.action == "finish":
         _exp_finish(led, a)
+
+
+def cmd_errors(a):
+    from .errors import cli_errors
+
+    cli_errors(a)
 
 
 def _exp_finish(led, a) -> None:
@@ -729,6 +750,8 @@ def _exp_finish(led, a) -> None:
             raise SystemExit(f"nothing to compare {rec['id']} with: {_no_baseline_yet(led, rec)}. Make it the "
                              f"baseline: `kgkit exp finish {rec['id']} baseline \"<why>\"`, or name one with "
                              "--parent <id>")
+    rec = _settle_kind(led, rec, a.change_kind, item, decision)  # a missing kind is said before the paired test runs
+    if base is not None:
         opts = {k: getattr(a, k) for k in _PAIRED_DESTS if getattr(a, k, None) is not None}
         if a.method != "auto":
             opts["method"] = a.method
@@ -775,6 +798,12 @@ def _exp_finish(led, a) -> None:
           + (f" (vs {r['parent']})" if r.get("parent") else ""))
     _decide_baseline_note(led, [r], before)
     _member_note(led, [r] if r.get("member") else [])
+    if decision == "keep":
+        from .errors import headline
+
+        line = headline(led, r["id"])
+        if line:
+            print(line)
     if item is None:
         if candidates:
             print("backlog not updated: name the idea with --backlog <n> (open: "
@@ -969,6 +998,9 @@ _LEDGER_OPTIONS = [
                              "remote, https://github.com/<owner>/<repo>)")),
     ("--plot", dict(metavar="DIR", help="predictiveness: also write public_vs_private.png, private_over_time.png, "
                                         "cv_vs_private.png and cv_gain_vs_private_gain.png to DIR (needs matplotlib)")),
+    ("--unlabelled", dict(action="store_true", help="levers: list the runs with no kind of change, to label them")),
+    ("--skip", dict(metavar="KIND", help="levers: this kind cannot help on this competition (then why, in words): it "
+                                         "is not brought up again")),
     ("--mermaid", dict(action="store_true", help="dag: print a Mermaid flowchart instead of the tree")),
     ("--json", dict(action="store_true", help="members: print the tree, the leaves and the summary as JSON")),
     ("--set", dict(action="append", metavar="NAME=KIND[:REF]",

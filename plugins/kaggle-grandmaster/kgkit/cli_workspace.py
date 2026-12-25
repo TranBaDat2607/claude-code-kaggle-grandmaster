@@ -256,6 +256,8 @@ def cmd_config(a):
             raise SystemExit("final_picks_confirmed is set by `kgkit final`, which reads Kaggle's selection; "
                              "it cannot be set by hand")
         cur = getattr(st, k)
+        if isinstance(cur, dict):
+            raise SystemExit("skip_kinds is set by `kgkit ledger levers --skip KIND \"<why>\"`")
         if v.strip().lower() in ("", "none", "null"):
             val = (None if k in ("runtime_limit_hours", "holdout_n", "holdout_se", "public_lb_n", "rope")
                    else [] if isinstance(cur, list) else "")

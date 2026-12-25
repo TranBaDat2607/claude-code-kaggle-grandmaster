@@ -24,11 +24,16 @@ def ws(tmp_path):
     return tmp_path, st
 
 
+def _utc_today() -> dt.date:
+    """The day kgkit counts deadlines by (kgkit.state): the local one is a day ahead of it for hours east of UTC."""
+    return dt.datetime.now(dt.timezone.utc).date()
+
+
 @pytest.fixture
 def ws_today(ws):
     """The same workspace on the real clock, for commands that read no ``now=`` (status, the hooks)."""
     root, st = ws
-    st.deadline = (dt.date.today() + dt.timedelta(days=20)).isoformat()
+    st.deadline = (_utc_today() + dt.timedelta(days=20)).isoformat()
     st.save(root)
     return root, st
 
@@ -206,6 +211,6 @@ def test_a_public_rank_goal_gets_the_honest_target_once_per_session(ws_today, pl
     assert "public-leaderboard rank" not in ask("goal check-in: keep pushing toward public top 10")  # once
     assert "public-leaderboard rank" in ask("let's get top 5 on the public LB", session=sid + "-another-session")
     assert ask("/goal private top 10", session=sid + "-third") == ""
-    st.deadline = (dt.date.today() - dt.timedelta(days=1)).isoformat()
+    st.deadline = (_utc_today() - dt.timedelta(days=1)).isoformat()
     st.save(root)
     assert "public-leaderboard rank" not in ask("public top 10?", session=sid + "-fourth")

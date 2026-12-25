@@ -227,7 +227,7 @@ def test_cli_add_compare_and_noise_on_unit_tables(ws, capsys):
     assert comp["unit"] == "units" and comp["n_units"] == 150 and comp["decision"] == "KEEP"
     cli.main(["ledger", "noise", "0002"])
     assert "150 units" in capsys.readouterr().out
-    cli.main(["exp", "finish", "0002", "keep", "better picker"])
+    cli.main(["exp", "finish", "0002", "keep", "better picker", "--change-kind", "model"])
     assert Ledger(ws).get("0002")["decision"] == "keep"
 
 

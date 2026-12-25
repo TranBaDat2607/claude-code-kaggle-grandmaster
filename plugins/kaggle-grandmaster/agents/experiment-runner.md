@@ -28,6 +28,8 @@ report, with its task id and output file.
    status` to learn the metric, folds, the **accepted baseline** (`kgkit ledger baseline`: the last
    KEEP, not necessarily the best CV) and its code path. For a backlog idea, `kgkit context <n>`: the idea, the
    runs on it, its findings and what was closed nearby, so the run does not repeat a closed one.
+   Then read the playbook of the competition's `task` (the table below), before writing any code: it holds the
+   recipe, the defaults and the traps of this kind of data. `other`: the one closest to the inputs.
 2. State the hypothesis and the single change. Use the accepted baseline as the comparison unless
    the delegating request names another.
 3. Implement the change behind a flag/config in the existing training script, never in a copy of it
@@ -53,7 +55,7 @@ report, with its task id and output file.
    comparison). INCONCLUSIVE → run a second seed before concluding. A leak flag → say so, don't KEEP. A stack or a
    `--member` run is decided on its `member/final:` line; BLOCKED (bias flags) → name the flagged member, don't KEEP.
    Log it with what it changed: `--change "<the one change>" --change-kind <kind>` (features, preprocessing, data,
-   postproc, inference, model, training, hparams, seed, speed, blend).
+   postproc, inference, model, training, hparams, seed, speed, blend); `exp finish` refuses a keep without a kind.
    Read the run's training curves (`kgkit curves <new>`: its digest against the parent). A `health` flag (nan,
    diverged, dead) means the run is broken, not worse: stop there, record nothing, and report the flag with the
    digest's lines. A gain that comes only from training longer shows in its `time` line: say so.
@@ -69,6 +71,17 @@ report, with its task id and output file.
    compares afresh. `kgkit exp finish <new>` with no decision shows the verdict and records nothing. It refuses
    keep while the audit is missing; record without it only when the grind's grants (`--unaudited yes`) or the
    delegating request allow that, with `--unaudited "<why>"`.
+
+## The playbook of each task
+| `task` | Playbook |
+|---|---|
+| `tabular` | `${CLAUDE_PLUGIN_ROOT}/skills/tabular-mastery/SKILL.md` |
+| `timeseries` | `${CLAUDE_PLUGIN_ROOT}/skills/time-series/SKILL.md` |
+| `cv` | `${CLAUDE_PLUGIN_ROOT}/skills/computer-vision/SKILL.md` |
+| `nlp`, `llm` | `${CLAUDE_PLUGIN_ROOT}/skills/nlp-and-llm/SKILL.md` |
+| `audio` | `${CLAUDE_PLUGIN_ROOT}/skills/audio-and-signal/SKILL.md` |
+| `recsys` | `${CLAUDE_PLUGIN_ROOT}/skills/recsys-and-ranking/SKILL.md` |
+| `rl`, `optimization` | `${CLAUDE_PLUGIN_ROOT}/skills/simulation-and-optimization/SKILL.md` |
 
 ## Report back
 ```

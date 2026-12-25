@@ -106,6 +106,7 @@
    {"dest": "gpu_hours", "flags": ["--gpu-hours"], "kind": "StoreAction", "type": "float"},
    {"dest": "evidence", "flags": ["--evidence"], "kind": "StoreAction"},
    {"dest": "source", "flags": ["--source"], "kind": "StoreAction"},
+   {"choices": ["features", "preprocessing", "data", "postproc", "inference", "model", "training", "hparams", "seed", "speed", "blend"], "dest": "kind", "flags": ["--kind"], "kind": "StoreAction"},
    {"dest": "first_experiment", "flags": ["--first-experiment"], "kind": "StoreAction"},
    {"choices": ["todo", "running", "done", "dropped"], "dest": "status", "flags": ["--status"], "kind": "StoreAction"},
    {"dest": "exp", "flags": ["--exp"], "kind": "StoreAction"},
@@ -139,6 +140,7 @@
    {"dest": "gpu_hours", "flags": ["--gpu-hours"], "kind": "StoreAction", "type": "float"},
    {"dest": "evidence", "flags": ["--evidence"], "kind": "StoreAction"},
    {"dest": "source", "flags": ["--source"], "kind": "StoreAction"},
+   {"choices": ["features", "preprocessing", "data", "postproc", "inference", "model", "training", "hparams", "seed", "speed", "blend"], "dest": "kind", "flags": ["--kind"], "kind": "StoreAction"},
    {"dest": "first_experiment", "flags": ["--first-experiment"], "kind": "StoreAction"},
    {"choices": ["todo", "running", "done", "dropped"], "dest": "status", "flags": ["--status"], "kind": "StoreAction"},
    {"dest": "exp", "flags": ["--exp"], "kind": "StoreAction"},
@@ -300,6 +302,19 @@
    {"dest": "out", "flags": ["--out"], "kind": "StoreAction"}
   ]
  },
+ "errors": {
+  "subcommands": [],
+  "fn": "cmd_errors",
+  "options": [
+   {"dest": "run", "flags": ["run"], "kind": "StoreAction", "nargs": "?"},
+   {"dest": "vs", "flags": ["--vs"], "kind": "StoreAction"},
+   {"dest": "attrs", "flags": ["--attrs"], "kind": "AppendAction"},
+   {"dest": "by", "flags": ["--by"], "kind": "StoreAction"},
+   {"dest": "threshold", "flags": ["--threshold"], "kind": "StoreAction", "type": "float"},
+   {"dest": "pred", "flags": ["--pred"], "kind": "StoreAction"},
+   {"default": 50, "dest": "n", "flags": ["-n"], "kind": "StoreAction", "type": "int"}
+  ]
+ },
  "exp": {
   "subcommands": ["finish"],
   "fn": "cmd_exp",
@@ -328,6 +343,7 @@
    {"dest": "accept_bias", "flags": ["--accept-bias"], "kind": "StoreAction"},
    {"dest": "unaudited", "flags": ["--unaudited"], "kind": "StoreAction"},
    {"dest": "track", "flags": ["--track"], "kind": "StoreAction"},
+   {"choices": ["features", "preprocessing", "data", "postproc", "inference", "model", "training", "hparams", "seed", "speed", "blend"], "dest": "change_kind", "flags": ["--change-kind"], "kind": "StoreAction"},
    {"dest": "backlog", "flags": ["--backlog"], "kind": "StoreAction", "type": "int"}
   ]
  },
@@ -643,13 +659,13 @@
   ]
  },
  "kgkit": {
-  "subcommands": ["adopt", "adv", "audit", "audit-repo", "backlog", "bench", "blend", "challenge", "config", "context", "curves", "datasets", "discussions", "eda", "exp", "features", "final", "findings", "folds", "gpu", "grind", "init", "journal", "kernels", "ledger", "metrics", "note", "pages", "permissions", "pin", "python", "recheck", "repo-guard", "scan", "score", "screen", "search", "speedcheck", "standing", "status", "sweep", "update-check", "validate", "vault", "vendor", "whoami"],
+  "subcommands": ["adopt", "adv", "audit", "audit-repo", "backlog", "bench", "blend", "challenge", "config", "context", "curves", "datasets", "discussions", "eda", "errors", "exp", "features", "final", "findings", "folds", "gpu", "grind", "init", "journal", "kernels", "ledger", "metrics", "note", "pages", "permissions", "pin", "profile", "python", "recheck", "repo-guard", "scan", "score", "screen", "search", "speedcheck", "standing", "status", "sweep", "update-check", "validate", "vault", "vendor", "whoami"],
   "subcommand_dest": "cmd",
   "subcommand_required": true,
   "options": []
  },
  "ledger": {
-  "subcommands": ["add", "baseline", "best", "calibration", "card", "change", "compare", "dag", "decide", "headline", "import", "journey", "lb", "lineage", "list", "members", "noise", "phase", "predictiveness", "seed-noise", "show", "sync-lb", "tag", "tracks"],
+  "subcommands": ["add", "baseline", "best", "calibration", "card", "change", "compare", "dag", "decide", "headline", "import", "journey", "lb", "levers", "lineage", "list", "members", "noise", "phase", "predictiveness", "seed-noise", "show", "sync-lb", "tag", "tracks"],
   "fn": "cmd_ledger",
   "subcommand_dest": "action",
   "subcommand_required": true,
@@ -798,6 +814,14 @@
    {"dest": "sub", "flags": ["--sub"], "kind": "StoreAction"}
   ]
  },
+ "ledger levers": {
+  "subcommands": [],
+  "options": [
+   {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs", "nargs": "*"},
+   {"const": true, "dest": "unlabelled", "flags": ["--unlabelled"], "kind": "StoreTrueAction", "nargs": 0},
+   {"dest": "skip", "flags": ["--skip"], "kind": "StoreAction"}
+  ]
+ },
  "ledger lineage": {
   "subcommands": [],
   "options": [
@@ -941,6 +965,22 @@
   "subcommands": [],
   "options": [
    {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs", "nargs": "+"}
+  ]
+ },
+ "profile": {
+  "subcommands": [],
+  "fn": "cmd_profile",
+  "options": [
+   {"dest": "train", "flags": ["train"], "kind": "StoreAction"},
+   {"dest": "test", "flags": ["--test"], "kind": "StoreAction"},
+   {"dest": "group", "flags": ["--group"], "kind": "StoreAction"},
+   {"choices": ["file", "folder"], "dest": "unit", "flags": ["--unit"], "kind": "StoreAction"},
+   {"dest": "unit_fn", "flags": ["--fn"], "kind": "StoreAction"},
+   {"dest": "table", "flags": ["--table"], "kind": "StoreAction"},
+   {"dest": "id_col", "flags": ["--id-col"], "kind": "StoreAction"},
+   {"dest": "target", "flags": ["--target"], "kind": "StoreAction"},
+   {"default": 200000, "dest": "max_units", "flags": ["--max-units"], "kind": "StoreAction", "type": "int"},
+   {"dest": "out", "flags": ["--out"], "kind": "StoreAction"}
   ]
  },
  "python": {

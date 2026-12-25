@@ -173,31 +173,45 @@ class Units:
         if self.agg == "custom":
             fn = _custom(p)
             return np.asarray([float(fn(c, row)) for row in w], dtype=float)
+        return self._aggregate(lambda v: w @ v)
 
-        def s(name):
-            return w @ c[name]
-
+    def _aggregate(self, s: Callable) -> np.ndarray:
+        """A built-in aggregate from ``s(values)``: the sum of a per-unit column over the units each result keeps."""
+        c, p = self.cols, self.params
         if self.agg == "mean":
             weight = c.get("weight", np.ones(len(self.ids)))
-            return _div(w @ (c["score"] * weight), w @ weight)
+            return _div(s(c["score"] * weight), s(weight))
         if self.agg == "ratio":
-            return _div(s("num"), s("den"))
+            return _div(s(c["num"]), s(c["den"]))
         if self.agg == "iou":
-            return _div(s("inter"), s("union"), empty=1.0)
+            return _div(s(c["inter"]), s(c["union"]), empty=1.0)
         if self.agg == "dice":
-            return _div(2 * s("inter"), s("pred") + s("true"), empty=1.0)
+            return _div(2 * s(c["inter"]), s(c["pred"]) + s(c["true"]), empty=1.0)
         if self.agg == "precision":
-            return _div(s("tp"), s("tp") + s("fp"))
+            return _div(s(c["tp"]), s(c["tp"]) + s(c["fp"]))
         if self.agg == "recall":
-            return _div(s("tp"), s("tp") + s("fn"))
+            return _div(s(c["tp"]), s(c["tp"]) + s(c["fn"]))
         beta = float(p.get("beta", 1))
         if "tp" in c:
-            return _fbeta(s("tp"), s("fp"), s("fn"), beta)
+            return _fbeta(s(c["tp"]), s(c["fp"]), s(c["fn"]), beta)
         weights = p.get("class_weights") or {}
         classes = _classes(c)
         total = sum(float(weights.get(k, 1)) for k in classes)
-        return sum(float(weights.get(k, 1)) * _fbeta(s(f"tp_{k}"), s(f"fp_{k}"), s(f"fn_{k}"), beta)
+        return sum(float(weights.get(k, 1)) * _fbeta(s(c[f"tp_{k}"]), s(c[f"fp_{k}"]), s(c[f"fn_{k}"]), beta)
                    for k in classes) / total
+
+    def without_each(self, idx=None) -> np.ndarray:
+        """The score with each unit left out in turn (only the units ``idx`` when given)."""
+        if self.agg == "custom":
+            keep = np.ones(len(self.ids))
+            out = []
+            for i in (range(len(keep)) if idx is None else idx):
+                keep[i] = 0.0
+                out.append(self.score(keep))
+                keep[i] = 1.0
+            return np.asarray(out, dtype=float)
+        out = self._aggregate(lambda v: v.sum() - v)
+        return out if idx is None else out[idx]
 
     def score(self, w=None) -> float:
         return float(self.scores(np.ones(len(self.ids)) if w is None else w)[0])
@@ -328,6 +342,13 @@ def read(path, agg: str | None = None, params: dict | None = None, greater_is_be
     cols = {k: v for k, v in arrays.items() if k not in RESERVED}
     return Units(arrays["id"], cols, agg or infer(cols), params or {}, greater_is_better, arrays.get("group"),
                  arrays.get("fold"))
+
+
+def unit_scores(u: Units) -> np.ndarray:
+    """Each unit scored alone (its own Dice, its own F-beta, its score); a ``custom`` aggregate once per unit."""
+    if u.agg == "custom":
+        return np.concatenate([u.scores(row[None]) for row in np.eye(len(u.ids))])
+    return u._aggregate(lambda v: v)
 
 
 # ---------------------------------------------------------------------------- paired comparison

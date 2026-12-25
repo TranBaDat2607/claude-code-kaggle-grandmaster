@@ -58,10 +58,10 @@ import sys
 
 from . import dag as _dag
 from .cli_data import (
-    cmd_adv, cmd_eda, cmd_features, cmd_folds, cmd_metrics, cmd_scan, cmd_score, cmd_validate, cmd_vault,
+    cmd_adv, cmd_eda, cmd_features, cmd_folds, cmd_metrics, cmd_profile, cmd_scan, cmd_score, cmd_validate, cmd_vault,
 )
 from .cli_experiments import (
-    _LEDGER_OPTIONS, cmd_audit, cmd_backlog, cmd_bench, cmd_blend, cmd_challenge, cmd_curves, cmd_exp,
+    _LEDGER_OPTIONS, cmd_audit, cmd_backlog, cmd_bench, cmd_blend, cmd_challenge, cmd_curves, cmd_errors, cmd_exp,
     cmd_findings, cmd_grind, cmd_recheck, cmd_screen, cmd_speedcheck, cmd_sweep,
 )
 from .cli_finals import cmd_final, cmd_standing
@@ -72,6 +72,7 @@ from .cli_workspace import (
     cmd_adopt, cmd_audit_repo, cmd_config, cmd_init, cmd_permissions, cmd_repo_guard, cmd_status,
     cmd_update_check, cmd_vendor, cmd_whoami,
 )
+from .state import TASKS as _TASKS
 
 
 # ---------------------------------------------------------------------------- parser
@@ -167,6 +168,10 @@ _LEDGER_ACTIONS = {
                  [], "--track"),
     "tracks": ("each model line: its accepted baseline, kept/compared decisions and gain per hour (where the next "
                "hours go), and whether the ensemble includes every line's latest baseline", [], ""),
+    "levers": ("the kinds of change tried so far (features, data, postproc, ...): runs, kept, what the kept ones gained, "
+               "open ideas, and the kinds no run ever changed; --unlabelled lists the runs that do not say, --skip KIND "
+               "marks one that cannot help here", [("why", "*", "--skip: why it cannot help here")],
+               "--unlabelled --skip"),
     "seed-noise": ("the training noise every paired comparison adds (one pipeline re-run with another seed), "
                    "or the re-run that measures it", [("exp_id", "?", "the record to re-run (default: the accepted "
                                                                  "baseline)")], ""),
@@ -196,7 +201,7 @@ _EXP_ACTIONS = {
                "idea (inconclusive keeps it running). Without a decision it prints the verdict and records nothing",
                [_EXP, ("keep|discard|inconclusive|baseline", "?", "the decision (left out: show the verdict only)"),
                 ("why", "*", "the note (default: the verdict's numbers)")],
-               "--parent --track --backlog --member --unaudited --accept-bias --tries " + _PAIRED),
+               "--parent --track --backlog --change-kind --member --unaudited --accept-bias --tries " + _PAIRED),
 }
 
 
@@ -316,6 +321,8 @@ _BACKLOG_OPTIONS = [
     ("--evidence", dict()),
     ("--source", dict(help="error-analysis | eda | detective | forum | notebook | prior-art | brainstorm | "
                                "domain")),
+    ("--kind", dict(choices=list(_dag.KINDS), help="what the idea changes: the run that tests it takes it, and `kgkit "
+                                                   "ledger levers` counts by it")),
     ("--first-experiment", dict(help="the smallest experiment that tests the idea (e.g. its command)")),
     ("--status", dict(choices=["todo", "running", "done", "dropped"])),
     ("--exp", dict(help="ledger id of an experiment testing this idea")),
@@ -330,7 +337,7 @@ _BACKLOG_OPTIONS = [
 
 # the fields of an idea: `add` records them and `set` changes any of them on an existing idea (#111: kg-experiment
 # learns the command of the first experiment only when it marks the idea running)
-_BACKLOG_FIELDS = "--gain --prob --cost --gpu-hours --evidence --source --first-experiment --status --exp --result"
+_BACKLOG_FIELDS = "--gain --prob --cost --gpu-hours --evidence --source --kind --first-experiment --status --exp --result"
 
 
 _BACKLOG_ACTIONS = {
@@ -352,8 +359,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--dir", default=".")
     s.add_argument("--metric")
     s.add_argument("--lower-is-better", action="store_true")
-    s.add_argument("--task", choices=["tabular", "cv", "nlp", "llm", "timeseries", "audio", "rl", "optimization",
-                                      "recsys", "other"])
+    s.add_argument("--task", choices=list(_TASKS))
     s.add_argument("--target")
     s.add_argument("--id-col")
     s.add_argument("--code-competition", action="store_true")
@@ -370,8 +376,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--dir", default=".")
     s.add_argument("--metric")
     s.add_argument("--lower-is-better", action="store_true")
-    s.add_argument("--task", choices=["tabular", "cv", "nlp", "llm", "timeseries", "audio", "rl", "optimization",
-                                      "recsys", "other"])
+    s.add_argument("--task", choices=list(_TASKS))
     s.add_argument("--target")
     s.add_argument("--id-col")
     s.add_argument("--code-competition", action="store_true")
@@ -589,6 +594,28 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--out")
     s.set_defaults(fn=cmd_eda)
 
+    s = sub.add_parser("profile", help="a table of cheap attributes, one row per text, image, clip, volume, series, session "
+                                       "or instance, for adv, scan, eda, folds and errors",
+                       description="Reads each unit's header, or the unit once: size, length, level, layout. Finds near "
+                                   "copies (column near_dup: the group a leak-free split needs), compares train with test, "
+                                   "and writes artifacts/profile/{train,test}.parquet with the ids and target of "
+                                   "data/train.csv, in its order.")
+    s.add_argument("train", help="a folder of files (or of one folder per unit), FILE.csv:COL[,COL] of texts, or FILE.csv "
+                                 "with --group")
+    s.add_argument("--test", help="the same for the test split")
+    s.add_argument("--group", metavar="COL", help="the rows of one unit share this column: a session, a series, a query")
+    s.add_argument("--unit", choices=["file", "folder"], help="what a unit is in a folder (default: what the ids of "
+                                                              "data/train.csv name, else a file)")
+    s.add_argument("--fn", dest="unit_fn", metavar="MODULE:FUNCTION", help="your own attributes: called with each file's path (or each row "
+                                                           "as a dict), returns a dict")
+    s.add_argument("--table", help="the file that names the train units and holds the target (default data/train.csv)")
+    s.add_argument("--id-col", help="default: the workspace's")
+    s.add_argument("--target", help="default: the workspace's")
+    s.add_argument("--max-units", type=int, default=200_000, help="read a random sample of more units than this "
+                                                                  "(default 200000)")
+    s.add_argument("--out", help="folder to write to (default artifacts/profile)")
+    s.set_defaults(fn=cmd_profile)
+
     s = sub.add_parser("adv", help="adversarial validation")
     s.add_argument("train")
     s.add_argument("test")
@@ -638,6 +665,20 @@ def build_parser() -> argparse.ArgumentParser:
                        epilog="`kgkit exp finish --help` shows its arguments and options")
     _action_parsers(s, _EXP_ACTIONS, _EXP_OPTIONS)
     s.set_defaults(fn=cmd_exp)
+
+    s = sub.add_parser("errors", help="where a run fails: the groups of rows, images, queries or matches that cost the most")
+    s.add_argument("run", nargs="?", help="ledger id or name (default: the accepted baseline)")
+    s.add_argument("--vs", help="the run to compare it with (default: the one it is judged against)")
+    s.add_argument("--attrs", action="append", metavar="FILE",
+                   help="a table of attributes to group by, one row per id (repeatable; the training file's columns are "
+                        "always used)")
+    s.add_argument("--by", metavar="COL,COL", help="only these attributes")
+    s.add_argument("--threshold", type=float, help="a label metric: the cut the run's probabilities were scored at "
+                                                   "(default 0.5; argmax over class columns)")
+    s.add_argument("--pred", metavar="FILE:COL", help="the predictions to look at instead of the stored ones, e.g. the "
+                                                      "post-processed labels")
+    s.add_argument("-n", type=int, default=50, help="units in work/errors/<run>/worst.csv (default 50)")
+    s.set_defaults(fn=cmd_errors)
 
     s = sub.add_parser("backlog", help="ranked idea backlog",
                        epilog="`kgkit backlog <action> --help` shows one action's arguments and options")

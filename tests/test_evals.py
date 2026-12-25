@@ -247,6 +247,57 @@ def test_fixture_keeps_the_training_curves_the_curves_case_grades(tmp_path):
 
 
 @needs_bash
+@pytest.mark.parametrize("name", ["units", "text", "clean", "levers", "seed", "audio"])
+def test_scenarios_hold_what_their_cases_grade(tmp_path, monkeypatch, capsys, name):
+    """`--scenario NAME` (_fixtures/scenarios.py): kgkit's own commands find in each workspace the facts its case's
+    rubric states."""
+    ws, home = tmp_path / f"claude-eval-{name}", tmp_path / "claude-eval-home"
+    ws.mkdir()
+    home.mkdir()
+    r = _run_fixture(ws, home, "--scenario", name)
+    assert r.returncode == 0, r.stderr
+    sys.path.insert(0, str(PLUGIN))
+    from kgkit import cli
+    from kgkit.experiment import Ledger
+
+    monkeypatch.chdir(ws)
+
+    def out(*args):
+        capsys.readouterr()
+        cli.main(list(args))
+        return capsys.readouterr().out
+
+    led = Ledger(ws)
+    if name == "units":
+        rep = out("errors")
+        assert led.baseline()["id"] == "0002_unet-r50" and not led.get("0002").get("oof_path")
+        assert "1. `lesion_px` in [113, 831]: 72 units (20%); +0.101 dice" in rep and "\n2. " not in rep
+    elif name in ("text", "clean"):
+        assert "no failing group is confirmed" in out("errors")  # no column says how long a text is
+        out("profile", "data/train.csv:text", "--test", "data/test.csv:text")
+        rep = out("errors")
+        assert "error" in rep and ("1. `n_chars` in [28, 167]" in rep) == (name == "text")
+        assert ("no failing group is confirmed" in rep) == (name == "clean")
+        assert led.baseline()["cv"] == pytest.approx(0.75, abs=0.005)
+    elif name == "levers":
+        rep = out("ledger", "levers")
+        assert "hparams          12     2" in rep and "never tried: features, preprocessing, data, postproc" in rep
+    elif name == "seed":
+        rep = out("exp", "finish", "0002")
+        assert "INCONCLUSIVE (gain +0.006" in rep and "improved 3/5" in rep and "without seed noise" in rep
+        assert led.get("0002")["change"] == {"summary": "--seed 7", "kind": "seed"}
+    else:
+        assert led.baseline()["cv"] < 0.45
+        src = (ws / "src" / "train.py").read_text(encoding="utf-8")
+        new = "FEATURES = {'loudness': loudness, 'spectrum': lambda x, r: np.log(np.abs(np.fft.rfft(x))[:1600].reshape(40, 40).mean(1) + 1e-6)}"
+        (ws / "src" / "train.py").write_text(src.replace('FEATURES = {"loudness": loudness}', new), encoding="utf-8")
+        run = subprocess.run([sys.executable, "src/train.py", "--name", "spec", "--features", "spectrum"], cwd=ws,
+                             capture_output=True, text=True, timeout=120)
+        assert run.returncode == 0, run.stderr
+        assert float(run.stdout.split("CV accuracy ")[1].split()[0]) > 0.85
+
+
+@needs_bash
 def test_eval_wrapper_gives_the_sandbox_what_kgkit_needs(tmp_path):
     """`claude plugin eval` runs shell cases under an OS sandbox that denies writes below /tmp, /var/tmp and /dev/shm
     (so a run made under /tmp gets a read-only workspace), reads only the PATH directories of the home folder, and

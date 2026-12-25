@@ -330,6 +330,14 @@ def _zip_note(root: Path) -> str:
             "again) or never extract it over data/train.csv" if zips else "")
 
 
+def _with_group(root: Path, df, group: str | None, id_col: str | None):
+    if not group or group in df.columns:
+        return df
+    from .unitprofile import with_group
+
+    return with_group(root, df, group, id_col)
+
+
 def write_folds(root: Path, df, spec: dict, out: str | Path, vault_ids=None):
     """Assign folds to ``df`` with the recipe ``spec`` and write ``out``: the id column and ``fold``, then the vault
     ids with ``fold = VAULT``. Returns the folds of ``df``'s rows."""
@@ -340,9 +348,10 @@ def write_folds(root: Path, df, spec: dict, out: str | Path, vault_ids=None):
 
     tg = _targets(spec.get("target"))
     tg = tg if len(tg) > 1 else (tg[0] if tg else None)
+    id_col = spec.get("id_col")
+    df = _with_group(root, df, spec.get("group"), id_col)
     folds = assign_folds(df, int(spec.get("n_splits") or 5), spec.get("strategy") or "auto", target=tg,
                          group=spec.get("group"), seed=int(spec.get("seed") or 42))
-    id_col = spec.get("id_col")
     if id_col and id_col in df.columns:
         frame = pd.DataFrame({id_col: df[id_col].to_numpy(), "fold": folds})
         if vault_ids is not None and len(vault_ids):
@@ -393,6 +402,8 @@ def seal(root: str | Path, frac: float = DEFAULT_FRAC, *, train: str = "data/tra
     missing = [t for t in tg if t not in df.columns]
     if not tg or missing:
         raise SystemExit(f"target column(s) {missing or '(none)'} not in {train_path.name}: pass --target")
+    own = list(df.columns)
+    df = _with_group(root, df, group, id_col)
     mask = draw(df, frac, target, group, time_col, seed, spec.get("strategy") or "auto")
     if mask.all() or not mask.any():
         raise SystemExit("the vault draw took no rows or every row: check --vault and the data")
@@ -408,9 +419,12 @@ def seal(root: str | Path, frac: float = DEFAULT_FRAC, *, train: str = "data/tra
     rows.insert(0, POS, rows.index.to_numpy())
     _write(rows, d / ROWS)  # the labels leave first: nothing below may run with them only in the workspace
     (d / CHECKS).touch()
-    _write(df.loc[mask].drop(columns=tg), root / FEATURES)
+    _write(df.loc[mask, own].drop(columns=tg), root / FEATURES)
     rest = df.loc[~mask].reset_index(drop=True)
-    _write(rest, train_path)
+    _write(rest[own], train_path)
+    from .unitprofile import forget
+
+    forget(root, df.loc[mask, id_col])  # the profile table holds the target too
     spec.update({k: v for k, v in (("train", m["train"]), ("target", m["target"]), ("id_col", id_col),
                                    ("out", m["folds"])) if v})
     spec.setdefault("n_splits", 5)
@@ -516,6 +530,7 @@ def size(root: str | Path, exp: str, vs: str, fracs=FRACS, seed: int = DEFAULT_S
         raise SystemExit(f"the OOF has {len(pa)} rows and the target {len(y)}: measure on the whole training set, "
                          "before any vault is sealed")
     group = spec.get("group")
+    train = _with_group(root, train, group, spec.get("id_col") or st.id_col)
     groups = train[group].to_numpy() if group else None
     full = estimate(y, pa, pb, st.metric, greater_is_better=st.greater_is_better, groups=groups)
     gap = abs(full["gain"])
