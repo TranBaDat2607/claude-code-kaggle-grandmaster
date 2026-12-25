@@ -747,3 +747,12 @@ def test_bundle_leaves_out_what_only_runs_on_the_users_machine():
         if f.name in G.BUNDLE_KGKIT_LOCAL_ONLY or f.name == "cli.py" or f.name.startswith("cli_"):  # the commands
             continue
         assert not rx.search(f.read_text(encoding="utf-8")), f.name
+
+    # where a run fails, and the raw data's attributes: the same, but the split's recipe reads the profile table when a
+    # split is drawn or a vault sealed, on the user's machine. Those imports stay inside the functions that do it
+    assert {"errors.py", "unitprofile.py"} <= G.BUNDLE_KGKIT_LOCAL_ONLY
+    rx = re.compile(r"^( *)(?:from \.|from kgkit|import kgkit).*\b(?:errors|unitprofile)\b", re.M)
+    found = {f.name: rx.findall(f.read_text(encoding="utf-8")) for f in kg.glob("*.py")
+             if f.name not in G.BUNDLE_KGKIT_LOCAL_ONLY and f.name != "cli.py" and not f.name.startswith("cli_")}
+    assert {n for n, hits in found.items() if hits} == {"recheck.py", "vault.py"}
+    assert all(indent for hits in found.values() for indent in hits)
