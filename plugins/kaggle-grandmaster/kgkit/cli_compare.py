@@ -377,8 +377,22 @@ def _finish_command(led, new_id: str, base_id: str, decision: str, backlog: int 
     except (KeyError, SystemExit):  # an artefact folder, or a parent this ledger does not have
         default = None
     parent = "" if default is not None and default["id"] == base_id else f" --parent {base_id}"
-    return (f"kgkit exp finish {new_id} {decision} \"<why>\"{parent}"
+    kind = "" if _kind_known(led, new_id, backlog) else " --change-kind <kind>"
+    return (f"kgkit exp finish {new_id} {decision} \"<why>\"{parent}{kind}"
             + (f" --backlog {backlog}" if backlog is not None else " [--backlog <n>]"))
+
+
+def _kind_known(led, exp_id: str, backlog: int | None = None) -> bool:
+    """Whether `exp finish` can tell what kind of change a run is without being told (`_settle_kind`)."""
+    from .backlog import Backlog
+    from .levers import kind_of
+
+    try:
+        if kind_of(led.get(exp_id)):
+            return True
+    except KeyError:
+        return True  # an artefact folder: nothing to record a kind on
+    return backlog is not None and any(i["id"] == backlog and i.get("kind") for i in Backlog(led.root).items())
 
 
 def _is_file_ref(led, ref: str) -> bool:

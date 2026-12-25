@@ -82,6 +82,9 @@ def idea_pack(root, n: int, budget: int = BUDGET) -> str:
     head = [f"#{item['id']} [{item.get('status')}] {TC.cut(item.get('idea'), 240)}",
             f"gain {item.get('gain', 0):g}, prob {item.get('prob', 0):g}, human h {item.get('cost', 0):g}, "
             f"GPU h {item.get('gpu_hours') or 0:g}; source {item.get('source') or '-'}"]
+    skill = S.domain_skill(st.task if st else "")
+    if skill:
+        head.append(f"playbook: the {skill} skill (read it before writing the code)")
     try:
         from . import challenge as CH
 

@@ -204,11 +204,8 @@ PUBLIC_GOAL = re.compile(
     rf"(?:score\s*)?(?:of\s*)?[<>]?=?\s*\d?\.\d{{3,}})|\btop[- ]?\d+%?\s+(?:on|in|of)\s+(?:the\s+)?{_BOARD}\b",
     re.IGNORECASE)
 
-# competition.json `task` -> its domain skill; inside a workspace the other domains are not suggested
-TASK_DOMAIN = {"tabular": "tabular-mastery", "cv": "computer-vision", "nlp": "nlp-and-llm", "llm": "nlp-and-llm",
-               "timeseries": "time-series", "audio": "audio-and-signal", "rl": "simulation-and-optimization",
-               "optimization": "simulation-and-optimization"}
-DOMAIN_SKILLS = set(TASK_DOMAIN.values()) | {"recsys-and-ranking"}
+# inside a workspace the other domains' skills are not suggested (kgkit.state.TASK_DOMAIN: task -> its skill)
+DOMAIN_SKILLS = set(C.S.TASK_DOMAIN.values())
 
 
 def hints(prompt: str, in_workspace: bool) -> list[str]:
@@ -223,7 +220,7 @@ def route(prompt: str, in_workspace: bool, task: str = "", ended: bool = False) 
     post-mortem instead, since the playbook's mid-competition loop no longer applies."""
     if not (GATE.search(prompt) or in_workspace):
         return []
-    own = TASK_DOMAIN.get(task.strip().lower())
+    own = C.S.domain_skill(task)
     hits = []
     for name, rx in COMPILED:
         if own and name in DOMAIN_SKILLS and name != own:

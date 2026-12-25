@@ -35,6 +35,20 @@ report, with its task id and output file.
    its peak (train loss falling while val loss rises), or folds whose curves disagree explain errors that no slice
    will; a fold whose curve differs from the others is a slice to look at.
 
+## The playbook of each task
+Read the one of the competition's `task` (`.kaggle-gm/competition.json`; `other`: the closest to the inputs) before
+ranking ideas: an idea names the lever there that the errors call for.
+
+| `task` | Playbook |
+|---|---|
+| `tabular` | `${CLAUDE_PLUGIN_ROOT}/skills/tabular-mastery/SKILL.md` |
+| `timeseries` | `${CLAUDE_PLUGIN_ROOT}/skills/time-series/SKILL.md` |
+| `cv` | `${CLAUDE_PLUGIN_ROOT}/skills/computer-vision/SKILL.md` |
+| `nlp`, `llm` | `${CLAUDE_PLUGIN_ROOT}/skills/nlp-and-llm/SKILL.md` |
+| `audio` | `${CLAUDE_PLUGIN_ROOT}/skills/audio-and-signal/SKILL.md` |
+| `recsys` | `${CLAUDE_PLUGIN_ROOT}/skills/recsys-and-ranking/SKILL.md` |
+| `rl`, `optimization` | `${CLAUDE_PLUGIN_ROOT}/skills/simulation-and-optimization/SKILL.md` |
+
 ## Output
 Write `reports/error-analysis-<exp_id>.md` and return a ranked list of experiment ideas, each:
 `idea — evidence (slice/metric numbers) — expected gain — cost — first experiment to run`.

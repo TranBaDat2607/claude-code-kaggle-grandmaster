@@ -20,10 +20,10 @@ import re
 from pathlib import Path
 
 from . import textcap as TC
+from .state import TASKS
 
 MAX_LESSONS = 6
 PER_COMPETITION = 3
-TASKS = ("tabular", "cv", "nlp", "llm", "timeseries", "audio", "rl", "optimization", "recsys", "other")
 _TAG = re.compile(r"\[([a-z, ]+)\]", re.IGNORECASE)
 _ITEM = re.compile(r"^\s*(?:\d+[.)]|[-*])\s+(?P<text>\S.*)$")
 

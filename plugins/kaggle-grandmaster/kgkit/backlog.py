@@ -29,14 +29,16 @@ import time
 from pathlib import Path
 from typing import Any
 
+from . import dag as D
 from . import filelock as FL
 from . import state as S
 
 STATUSES = ("todo", "running", "done", "dropped")
 # challenge / prob_before / kill: the data-detective's verdict on the idea (kgkit.challenge), the proposer's
-# probability before the challenge revised it, and the run and result that would drop the idea
+# probability before the challenge revised it, and the run and result that would drop the idea. kind: what the idea
+# changes (kgkit.dag.KINDS), which the run that tests it takes when it declares none
 FIELDS = ("idea", "evidence", "source", "gain", "prob", "cost", "gpu_hours", "status", "first_experiment",
-          "result", "screen_gain", "full_gain", "challenge", "prob_before", "kill")
+          "result", "screen_gain", "full_gain", "challenge", "prob_before", "kill", "kind")
 NUMERIC = ("gain", "prob", "cost", "gpu_hours", "screen_gain", "full_gain", "prob_before")
 GPU_WEIGHT = 0.1  # one unattended Kaggle GPU hour, inside the quota, vs one hour of hands-on work
 
@@ -67,6 +69,11 @@ def gpu_budget(root: Path) -> float | None:
         return avail + G.resets_before(q, st.deadline if st else "") * (q.get("total_h") or 0.0)
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def _check_kind(kind: str | None) -> None:
+    if kind and kind not in D.KINDS:
+        raise ValueError(f"kind must be one of {', '.join(D.KINDS)}")
 
 
 def _locked(method):
@@ -103,9 +110,10 @@ class Backlog:
     @_locked
     def add(self, idea: str, gain: float = 2, prob: float = 0.3, cost: float = 1, evidence: str = "",
             source: str = "", first_experiment: str = "", gpu_hours: float = 0.0, status: str = "todo",
-            result: str = "") -> dict:
+            result: str = "", kind: str | None = None) -> dict:
         if status not in STATUSES:
             raise ValueError(f"status must be one of {STATUSES}")
+        _check_kind(kind)
         items = self.items()
         dup = next((i for i in items if i["idea"].strip().lower() == idea.strip().lower()), None)
         if dup is not None:
@@ -115,6 +123,8 @@ class Backlog:
                 "gpu_hours": float(gpu_hours or 0.0), "status": status,
                 "first_experiment": first_experiment, "exp_ids": [], "result": result or "", "screen_gain": None,
                 "full_gain": None, "created": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        if kind:
+            item["kind"] = kind
         items.append(item)
         self._save(items)
         return item
@@ -131,6 +141,8 @@ class Backlog:
                         raise ValueError(f"unknown backlog field {k!r}")
                     if k == "status" and v not in STATUSES:
                         raise ValueError(f"status must be one of {STATUSES}")
+                    if k == "kind":
+                        _check_kind(v)
                     i[k] = float(v) if k in NUMERIC else v
                 if exp and exp not in i["exp_ids"]:
                     i["exp_ids"].append(exp)

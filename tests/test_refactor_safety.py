@@ -173,7 +173,7 @@ STDLIB_ONLY = (
     "state", "gpu", "gpu_quota", "gpu_runs", "gpu_build", "gpu_push", "gpu_accounts", "gpu_wait", "gpu_collect",
     "gpu_plan", "budget", "backlog", "adopt", "safety", "evalset", "finals", "audit", "progress", "speedcheck",
     "bench", "snapshot", "dag", "layout", "repoguard", "filelock", "grind", "permissions", "journey", "monitor",
-    "kaggle_monitor_cell", "localrun", "findings", "challenge", "bias", "resolution", "provenance", "pyrun", "curves",
+    "kaggle_monitor_cell", "localrun", "findings", "challenge", "bias", "levers", "resolution", "provenance", "pyrun", "curves",
     "textcap", "lessons", "search", "phasecard", "pins", "context", "notes", "index",
     "kaggle_gpu_runner",
 )

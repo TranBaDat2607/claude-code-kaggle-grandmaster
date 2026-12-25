@@ -22,12 +22,25 @@ VALIDATION_MODES = ("kfold", "holdout+lb")
 FINAL_DAYS = 3  # the endgame's last days: robustness checks and final picks (`deadline_line`, `kgkit.finals`)
 
 
+# The kinds of competition (`kgkit init --task`) and the domain skill that is each one's playbook: one map for the
+# prompt router, `kgkit context` and the agents that write or judge code (tests/test_agents.py holds them to it).
+TASK_DOMAIN = {"tabular": "tabular-mastery", "cv": "computer-vision", "nlp": "nlp-and-llm", "llm": "nlp-and-llm",
+               "timeseries": "time-series", "audio": "audio-and-signal", "rl": "simulation-and-optimization",
+               "optimization": "simulation-and-optimization", "recsys": "recsys-and-ranking"}
+TASKS = (*TASK_DOMAIN, "other")   # other: no playbook of its own, picked by what the data is
+
+
+def domain_skill(task: str | None) -> str | None:
+    """The domain skill of a competition's ``task``, or None (``other``, unset)."""
+    return TASK_DOMAIN.get(str(task or "").strip().lower())
+
+
 @dataclass
 class CompetitionState:
     slug: str
     metric: str = ""
     greater_is_better: bool = True
-    task: str = ""                    # tabular | cv | nlp | llm | timeseries | audio | rl | optimization | other
+    task: str = ""                    # one of TASKS
     target: str = ""
     id_col: str = ""
     code_competition: bool = False

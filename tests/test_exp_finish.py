@@ -50,7 +50,7 @@ def test_exp_finish_records_the_decision_and_closes_the_backlog_item(ws, binary_
     _import_pair(ws, binary_df, capsys)
     bl = Backlog(ws)
     bl.add("denoise the signal", gain=3, prob=0.5, cost=1, status="running")
-    cli.main(["exp", "finish", "0002", "keep", "less", "noise", "--backlog", "1"])
+    cli.main(["exp", "finish", "0002", "keep", "less", "noise", "--backlog", "1", "--change-kind", "features"])
     out = capsys.readouterr().out
     assert "0002_new vs 0001_base: KEEP" in out
     assert "0002_new: keep (vs 0001_base)" in out and "accepted baseline is now 0002_new" in out
@@ -66,7 +66,7 @@ def test_exp_finish_without_a_decision_suggests_one_and_records_nothing(ws, bina
     Backlog(ws).add("denoise", status="running")
     cli.main(["exp", "finish", "0002", "--backlog", "1"])
     out = capsys.readouterr().out
-    assert "KEEP" in out and 'kgkit exp finish 0002_new keep "<why>" --backlog 1' in out
+    assert "KEEP" in out and 'kgkit exp finish 0002_new keep "<why>" --change-kind <kind> --backlog 1' in out
     assert Ledger(ws).get("0002").get("decision") is None
     assert Backlog(ws).items()[0]["status"] == "running"
 
@@ -81,7 +81,7 @@ def test_exp_finish_reuses_the_comparison_made_when_the_run_was_logged(ws, binar
     assert "0002_new vs 0001_base: KEEP" in out and "kgkit exp finish 0002_new keep" in out
     n = len(_comparisons(ws))
     assert n == 1 and _comparisons(ws)[-1]["k"] == 5
-    cli.main(["exp", "finish", "0002", "keep"])
+    cli.main(["exp", "finish", "0002", "keep", "--change-kind", "features"])
     out = capsys.readouterr().out
     assert "compared when it was logged" in out and "KEEP" in out and "folds 5/5" in out
     assert len(_comparisons(ws)) == n
@@ -111,7 +111,7 @@ def test_exp_finish_finds_the_backlog_item_that_names_the_experiment(ws, binary_
 def test_exp_finish_says_which_backlog_items_are_open_when_none_names_it(ws, binary_df, capsys):
     _import_pair(ws, binary_df, capsys)
     Backlog(ws).add("denoise", status="running")
-    cli.main(["exp", "finish", "0002", "keep"])
+    cli.main(["exp", "finish", "0002", "keep", "--change-kind", "features"])
     out = capsys.readouterr().out
     assert "backlog not updated" in out and "--backlog <n>" in out and "#1" in out
     assert Backlog(ws).items()[0]["status"] == "running"

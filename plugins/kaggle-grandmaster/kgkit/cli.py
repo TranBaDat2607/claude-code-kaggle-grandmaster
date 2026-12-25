@@ -72,6 +72,7 @@ from .cli_workspace import (
     cmd_adopt, cmd_audit_repo, cmd_config, cmd_init, cmd_permissions, cmd_repo_guard, cmd_status,
     cmd_update_check, cmd_vendor, cmd_whoami,
 )
+from .state import TASKS as _TASKS
 
 
 # ---------------------------------------------------------------------------- parser
@@ -196,7 +197,7 @@ _EXP_ACTIONS = {
                "idea (inconclusive keeps it running). Without a decision it prints the verdict and records nothing",
                [_EXP, ("keep|discard|inconclusive|baseline", "?", "the decision (left out: show the verdict only)"),
                 ("why", "*", "the note (default: the verdict's numbers)")],
-               "--parent --track --backlog --member --unaudited --accept-bias --tries " + _PAIRED),
+               "--parent --track --backlog --change-kind --member --unaudited --accept-bias --tries " + _PAIRED),
 }
 
 
@@ -316,6 +317,8 @@ _BACKLOG_OPTIONS = [
     ("--evidence", dict()),
     ("--source", dict(help="error-analysis | eda | detective | forum | notebook | prior-art | brainstorm | "
                                "domain")),
+    ("--kind", dict(choices=list(_dag.KINDS), help="what the idea changes: the run that tests it takes it, and `kgkit "
+                                                   "ledger levers` counts by it")),
     ("--first-experiment", dict(help="the smallest experiment that tests the idea (e.g. its command)")),
     ("--status", dict(choices=["todo", "running", "done", "dropped"])),
     ("--exp", dict(help="ledger id of an experiment testing this idea")),
@@ -330,7 +333,7 @@ _BACKLOG_OPTIONS = [
 
 # the fields of an idea: `add` records them and `set` changes any of them on an existing idea (#111: kg-experiment
 # learns the command of the first experiment only when it marks the idea running)
-_BACKLOG_FIELDS = "--gain --prob --cost --gpu-hours --evidence --source --first-experiment --status --exp --result"
+_BACKLOG_FIELDS = "--gain --prob --cost --gpu-hours --evidence --source --kind --first-experiment --status --exp --result"
 
 
 _BACKLOG_ACTIONS = {
@@ -352,8 +355,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--dir", default=".")
     s.add_argument("--metric")
     s.add_argument("--lower-is-better", action="store_true")
-    s.add_argument("--task", choices=["tabular", "cv", "nlp", "llm", "timeseries", "audio", "rl", "optimization",
-                                      "recsys", "other"])
+    s.add_argument("--task", choices=list(_TASKS))
     s.add_argument("--target")
     s.add_argument("--id-col")
     s.add_argument("--code-competition", action="store_true")
@@ -370,8 +372,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--dir", default=".")
     s.add_argument("--metric")
     s.add_argument("--lower-is-better", action="store_true")
-    s.add_argument("--task", choices=["tabular", "cv", "nlp", "llm", "timeseries", "audio", "rl", "optimization",
-                                      "recsys", "other"])
+    s.add_argument("--task", choices=list(_TASKS))
     s.add_argument("--target")
     s.add_argument("--id-col")
     s.add_argument("--code-competition", action="store_true")

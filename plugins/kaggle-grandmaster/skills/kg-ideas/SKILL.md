@@ -68,6 +68,7 @@ Workspace state and backlog when this command loaded:
    those ideas `--source brainstorm`.
 4. Add each idea: `kgkit backlog add "<idea>" --gain <1-5> --prob <0-1> --cost <hands-on hours>
    [--gpu-hours <unattended Kaggle GPU hours>] --evidence "<slice/metric numbers, thread, notebook>"
+   --kind <what it changes: features|preprocessing|data|postproc|inference|model|training|hparams|seed|speed|blend>
    --source <error-analysis|forum|notebook|prior-art|domain|brainstorm|detective|curves:<id>> --first-experiment "<smallest
    test>"`.
    Gain scale: 1 = within noise, 3 = solid step, 5 = leak or new data source. Mark cheap high-information

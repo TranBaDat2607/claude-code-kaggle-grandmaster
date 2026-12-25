@@ -150,7 +150,7 @@ def test_exp_finish_starts_a_track_and_compares_its_runs_with_its_head(ws, binar
     # a better CNN: compared with the CNN line, not the (better) GBDT
     _import(ws, binary_df, "cnn2", 0.8, 3, "--track", "cnn")
     capsys.readouterr()
-    cli.main(["exp", "finish", "0003", "keep"])
+    cli.main(["exp", "finish", "0003", "keep", "--change-kind", "features"])
     out = capsys.readouterr().out
     assert "0003_cnn2 vs 0002_cnn: KEEP" in out and "accepted baseline of track cnn is now 0003_cnn2" in out
     assert Ledger(ws).baseline()["id"] == "0001_gbdt"
@@ -233,7 +233,7 @@ def test_ledger_tracks_shows_each_lines_gain_and_a_stale_ensemble(ws, binary_df,
     _import(ws, binary_df, "gbdt", 1.0, 1)
     cli.main(["ledger", "decide", "0001", "baseline"])
     _import(ws, binary_df, "gbdt2", 0.7, 1)
-    cli.main(["exp", "finish", "0002", "keep"])
+    cli.main(["exp", "finish", "0002", "keep", "--change-kind", "features"])
     _import(ws, binary_df, "cnn", 1.0, 2, "--track", "cnn")
     cli.main(["ledger", "decide", "0003", "baseline"])
     capsys.readouterr()
@@ -245,7 +245,7 @@ def test_ledger_tracks_shows_each_lines_gain_and_a_stale_ensemble(ws, binary_df,
     cli.main(["blend", "--exp", "0002", "0003", *SPEC, "--name", "b1"])
     cli.main(["exp", "finish", "0004", "baseline"])
     _import(ws, binary_df, "cnn2", 0.7, 2, "--track", "cnn")
-    cli.main(["exp", "finish", "0005", "keep"])
+    cli.main(["exp", "finish", "0005", "keep", "--change-kind", "features"])
     capsys.readouterr()
     cli.main(["ledger", "tracks"])
     out = capsys.readouterr().out

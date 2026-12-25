@@ -119,6 +119,27 @@ def test_an_agent_that_runs_commands_can_end_its_background_jobs_and_import_kgki
         assert rule in body, f"{path.stem}: missing {rule!r}"
 
 
+@pytest.mark.parametrize("name", ["experiment-runner", "error-analyst"])
+def test_an_agent_that_writes_code_or_ranks_ideas_has_the_playbook_of_every_task(name):
+    """It has no Skill tool: without the table it writes audio or ranking code from general knowledge."""
+    from kgkit.state import TASK_DOMAIN
+
+    body = (PLUGIN / "agents" / f"{name}.md").read_text(encoding="utf-8")
+    table = {m[0]: m[1] for m in re.findall(r"^\| (`.+?`) \| `\$\{CLAUDE_PLUGIN_ROOT\}/skills/(.+?)/SKILL\.md` \|$",
+                                            body, re.M)}
+    rows = {t: skill for cell, skill in table.items() for t in re.findall(r"`(\w+)`", cell)}
+    assert rows == TASK_DOMAIN
+    assert "`other`" in body
+
+
+def test_the_detective_can_open_every_domain_skill():
+    from kgkit.state import TASK_DOMAIN
+
+    body = (PLUGIN / "agents" / "data-detective.md").read_text(encoding="utf-8")
+    missing = [s for s in set(TASK_DOMAIN.values()) if f"${{CLAUDE_PLUGIN_ROOT}}/skills/{s}/SKILL.md" not in body]
+    assert not missing
+
+
 def test_recon_leads_reach_the_detective_as_open_questions():
     """#177: recon found a forum thread that rebuilt the data's generator, but the lead reached the data-detective only
     as prose in reports/recon.md and no finding touched it. The analyst records each lead about the data as an open

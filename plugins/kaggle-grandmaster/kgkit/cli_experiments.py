@@ -488,7 +488,7 @@ def cmd_backlog(a):
         i = bl.add(" ".join(a.args), gain=a.gain or 2, prob=a.prob if a.prob is not None else 0.3,
                    cost=a.cost if a.cost is not None else (0 if a.gpu_hours else 1), evidence=a.evidence or "",
                    source=a.source or "", first_experiment=a.first_experiment or "", gpu_hours=a.gpu_hours or 0,
-                   status=a.status or "todo", result=a.result or "")
+                   status=a.status or "todo", result=a.result or "", kind=a.kind)
         if a.exp:
             i = bl.set(i["id"], exp=a.exp)
         print(f"#{i['id']} {i['idea']} (status {i['status']}, score {bl.score(i):.2f})"
@@ -503,7 +503,8 @@ def cmd_backlog(a):
     elif a.action == "set":
         i = bl.set(int(a.args[0]), exp=a.exp, status=a.status, result=a.result, gain=a.gain, prob=a.prob,
                    cost=a.cost, gpu_hours=a.gpu_hours, evidence=a.evidence, source=a.source,
-                   first_experiment=a.first_experiment, screen_gain=a.screen_gain, full_gain=a.full_gain)
+                   first_experiment=a.first_experiment, screen_gain=a.screen_gain, full_gain=a.full_gain,
+                   kind=a.kind)
         print(f"#{i['id']} {i['idea']} -> {i['status']}" + (f": {i['result']}" if i.get("result") else ""))
         from .textcap import long_note
 
@@ -687,6 +688,29 @@ def _finish_item(bl, led, exp_id: str, n: int | None) -> tuple[dict | None, list
     return None, naming or [i for i in open_ if i.get("status") == "running"]
 
 
+def _settle_kind(led, rec: dict, given: str | None, item: dict | None, decision: str | None) -> dict:
+    """The run's kind of change, settled before it is decided: ``--change-kind``, else what the run declared, else its
+    backlog idea's. `kgkit ledger levers` reads it to show which kinds were never tried, and the audit tier rests on
+    it, so a keep without one is refused; another decision only says how to add it."""
+    from . import dag as D
+    from .levers import implied_kind
+
+    change = rec.get("change") if isinstance(rec.get("change"), dict) else {}
+    kind = given or change.get("kind") or (item or {}).get("kind") or implied_kind(rec)
+    if kind:
+        if decision is not None and kind != change.get("kind"):
+            summary = change.get("summary") or (item or {}).get("idea")
+            rec = led.update(rec["id"], change=D.check_change({"summary": summary, "kind": kind}))
+        return rec
+    if decision is None or decision == "baseline":
+        return rec
+    how = f"--change-kind <{'|'.join(D.KINDS)}>"
+    if decision == "keep":
+        raise SystemExit(f"{rec['id']} does not say what kind of change it is, and a keep needs it: add {how}")
+    print(f"note: {rec['id']} does not say what kind of change it is: `kgkit ledger change {rec['id']} {how}`")
+    return rec
+
+
 def cmd_exp(a):
     from .experiment import Ledger
 
@@ -729,6 +753,8 @@ def _exp_finish(led, a) -> None:
             raise SystemExit(f"nothing to compare {rec['id']} with: {_no_baseline_yet(led, rec)}. Make it the "
                              f"baseline: `kgkit exp finish {rec['id']} baseline \"<why>\"`, or name one with "
                              "--parent <id>")
+    rec = _settle_kind(led, rec, a.change_kind, item, decision)  # a missing kind is said before the paired test runs
+    if base is not None:
         opts = {k: getattr(a, k) for k in _PAIRED_DESTS if getattr(a, k, None) is not None}
         if a.method != "auto":
             opts["method"] = a.method

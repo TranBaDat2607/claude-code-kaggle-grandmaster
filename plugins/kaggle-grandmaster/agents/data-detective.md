@@ -56,6 +56,7 @@ Given a workspace (and maybe a reason: a new phase, a plateau, a CV-LB gap, a ne
      - text: `${CLAUDE_PLUGIN_ROOT}/skills/nlp-and-llm/SKILL.md`
      - audio and signals: `${CLAUDE_PLUGIN_ROOT}/skills/audio-and-signal/SKILL.md`
      - ranking: `${CLAUDE_PLUGIN_ROOT}/skills/recsys-and-ranking/SKILL.md`
+     - agents and optimisation: `${CLAUDE_PLUGIN_ROOT}/skills/simulation-and-optimization/SKILL.md`
 
      For images, text or audio, where `kgkit eda` sees only the table, this source is yours alone: how the label
      shows in the raw inputs (sizes, lengths, durations, sources, a few examples looked at per class).
