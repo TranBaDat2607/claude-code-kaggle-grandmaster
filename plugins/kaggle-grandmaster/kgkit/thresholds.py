@@ -117,3 +117,66 @@ def class_prior_shift(proba: np.ndarray, train_prior: Sequence[float], test_prio
     (Saerens et al. 2002 adjustment): p'(c|x) ∝ p(c|x) * pi_test(c) / pi_train(c)."""
     p = np.asarray(proba, dtype=float) * (np.asarray(test_prior) / np.asarray(train_prior))
     return p / p.sum(axis=1, keepdims=True)
+
+
+# ----------------------------------------------------------------------------- the labels a run was scored on
+CV_TOLERANCE = 5e-4  # decoded predictions whose score is this close to the logged one are the ones it was scored on
+
+
+def decode(y, p, threshold: float | None = None) -> tuple[np.ndarray, str]:
+    """``(labels, how)`` from the raw outputs ``p`` a run stored, for a metric that scores labels: argmax over class
+    columns, 0.5 (or ``threshold``) for a binary target or label columns, rounding for an ordinal one. ``how`` is ''
+    when they are labels already. The decoding a run really used may differ: check it with :func:`decode_as_scored`."""
+    y, p = np.asarray(y), np.asarray(p)
+    if p.ndim == 2 and p.shape[1] == 1:
+        p = p[:, 0]
+    if p.dtype.kind not in "fc":
+        return p, ""
+    t = 0.5 if threshold is None else float(threshold)
+    known = p[~np.isnan(p)]
+    if y.ndim == 2 and p.ndim == 2:
+        if np.isin(known, (0.0, 1.0)).all():
+            return p, ""
+        return np.where(np.isnan(p), 0, p >= t).astype(int), f"each column at {t:g}"
+    classes = np.unique(y)
+    if p.ndim == 2:
+        idx = np.where(np.isnan(p), -np.inf, p).argmax(1)
+        as_codes = classes.dtype.kind in "iub" or (classes.dtype.kind == "f" and np.array_equal(classes,
+                                                                                               np.round(classes)))
+        if as_codes and classes.min() >= 0 and classes.max() < p.shape[1]:
+            return idx, "argmax"
+        if len(classes) == p.shape[1]:
+            return classes[idx], "argmax"
+        raise ValueError(f"{p.shape[1]} columns for {len(classes)} classes")
+    if threshold is None and np.isin(known, classes).all():
+        return np.where(np.isnan(p), classes[0], p).astype(classes.dtype), ""
+    if len(classes) == 2:
+        return classes[(np.where(np.isnan(p), -np.inf, p) >= t).astype(int)], f"threshold {t:g}"
+    if classes.dtype.kind not in "iuf":
+        raise ValueError("one number per row for a target with more than two named classes")
+    near = np.clip(np.rint(np.where(np.isnan(p), classes[0], p)), classes.min(), classes.max())
+    return near.astype(classes.dtype), "rounding"
+
+
+def decode_as_scored(metric: str, y, p, logged: float | None, folds=None,
+                     threshold: float | None = None) -> tuple[np.ndarray, str]:
+    """:func:`decode`, checked: scored again, the labels must give back the ``logged`` score, over all rows or as the
+    mean of the ``folds``. ValueError when they do not: an analysis or a comparison of other labels than the ones
+    that were scored says nothing about the run. Rows without a prediction (NaN) are left out of the check."""
+    m = M.get(metric)
+    y, p = np.asarray(y), np.asarray(p)
+    if len(p) != len(y):
+        raise ValueError(f"{len(p)} predictions for {len(y)} labelled rows")
+    labels, how = decode(y, p, threshold)
+    if not how or logged is None:
+        return labels, how
+    ok = ~np.isnan(p.reshape(len(p), -1).astype(float)).any(1)
+    scores = [m(y[ok], labels[ok])]
+    if folds is not None:
+        f = np.asarray(folds)
+        ks = [k for k in np.unique(f[ok]) if k >= 0]
+        if len(ks) > 1:
+            scores.append(float(np.mean([m(y[ok & (f == k)], labels[ok & (f == k)]) for k in ks])))
+    if min(abs(s - logged) for s in scores) > CV_TOLERANCE:
+        raise ValueError(f"its raw outputs decoded by {how} score {scores[0]:.5f}, not the logged {logged:.5f}")
+    return labels, how

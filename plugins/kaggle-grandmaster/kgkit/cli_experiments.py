@@ -559,12 +559,11 @@ def exp_compare(led, new_id: str, base_id: str, opts: dict | None = None, fallba
     """The paired comparison of ``new_id`` with ``base_id``, printed, its verdict returned (`_ledger_compare`).
     Without ``truth``, the OOF bootstrap runs on the workspace's labels (eval_truth, else the target column of
     data/train.csv) and the per-fold pairing on the frozen folds. ``fallback``: a truth that was not given by the
-    user and does not fit (another row count, a label metric over raw outputs) gives way to the stored per-fold
+    user and does not fit (another row count, raw outputs that do not decode to the logged score) gives way to the stored per-fold
     scores instead of failing the comparison."""
     import contextlib
     import io
 
-    from . import metrics as M
     from . import state as S
 
     opts = {k: v for k, v in (opts or {}).items() if v is not None}
@@ -577,18 +576,6 @@ def exp_compare(led, new_id: str, base_id: str, opts: dict | None = None, fallba
         truth = _default_truth(led.root, st)
         if truth:
             opts["truth"] = truth
-    metric = opts.get("metric") or (st.metric if st else None)
-    try:
-        label = bool(metric) and M.get(metric).kind == "label"
-    except KeyError:
-        label = False
-    if label and defaulted and not holdout and opts.get("truth") and new.get("fold_scores") \
-            and base.get("fold_scores"):
-        # the stored OOF holds the model's raw outputs, the metric scores decoded labels: the fold scores the
-        # training script computed are the comparable ones
-        print(f"note: {M.get(metric).name} scores labels and the ledger keeps raw outputs: compared on the per-fold "
-              "scores")
-        opts.pop("truth")
     if opts.get("truth") and "folds" not in opts and not holdout:
         folds = _default_folds(led.root)
         if folds:
@@ -720,6 +707,12 @@ def cmd_exp(a):
         _exp_finish(led, a)
 
 
+def cmd_errors(a):
+    from .errors import cli_errors
+
+    cli_errors(a)
+
+
 def _exp_finish(led, a) -> None:
     """`exp finish <id> [decision [why...]] [--backlog n]`: compare (or reuse the comparison made when the run was
     logged), then, given a decision, record it and close the backlog item. Without a decision it records nothing:
@@ -801,6 +794,12 @@ def _exp_finish(led, a) -> None:
           + (f" (vs {r['parent']})" if r.get("parent") else ""))
     _decide_baseline_note(led, [r], before)
     _member_note(led, [r] if r.get("member") else [])
+    if decision == "keep":
+        from .errors import headline
+
+        line = headline(led, r["id"])
+        if line:
+            print(line)
     if item is None:
         if candidates:
             print("backlog not updated: name the idea with --backlog <n> (open: "

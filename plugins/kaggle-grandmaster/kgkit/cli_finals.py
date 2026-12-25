@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from .cli_common import _col, _default_truth, _truth
+from .cli_compare import _time_col
 
 
 def _import_scored(root, slug: str, rows: list[dict]) -> int:
@@ -78,7 +79,7 @@ def _final_pick(root, st, a) -> None:
         groups = groups[mask]
         groups_note = f"resampled in whole groups ({st.eval_groups})"
     elif st.task == "timeseries":
-        time_col = a.time_col or (V.meta(root) or {}).get("time_col")
+        time_col = a.time_col or _time_col(root, truth)
         order = np.arange(len(mask))
         if time_col:
             import pandas as pd

@@ -24,8 +24,9 @@ sequenceDiagram
     User->>Claude: /kg-ideas
     Note over Claude,WS: the command loaded with backlog list --all and findings list
     par error analysis
-        Claude->>EA: where the accepted model fails
-        EA-->>Claude: slices, ideas
+        Claude->>kgkit: errors {baseline} (failing groups, in points of the metric)
+        Claude->>EA: that digest: look at the samples and say why
+        EA-->>Claude: causes counted, ideas
     and prior art and the forum
         Claude->>SR: winning solutions, public notebooks
         SR->>Kaggle: kernels, discussions sync / search

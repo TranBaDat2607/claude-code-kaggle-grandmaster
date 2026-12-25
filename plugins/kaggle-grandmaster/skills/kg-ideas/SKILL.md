@@ -10,6 +10,7 @@ allowed-tools:
   - 'Bash(kgkit backlog *)'
   - 'Bash(kgkit challenge tier *)'
   - 'Bash(kgkit curves *)'
+  - 'Bash(kgkit errors *)'
   - 'Bash(kgkit findings *)'
   - 'Bash(kgkit search *)'
   - 'Bash(kgkit context *)'
@@ -49,11 +50,10 @@ Workspace state and backlog when this command loaded:
    Read the training curves of the accepted baseline and of each track's head (`kgkit curves <id>`): an
    undertrained model (still rising), one that overfits past its peak, or one flat from early on each points to a
    different next step, and the digest ends with the idea it suggests (`--source curves:<id>`).
-2. In parallel: `error-analyst` agent on the accepted baseline (`kgkit ledger baseline`). It needs
-   per-row predictions with labels: OOF in a K-fold workspace; in a `holdout+lb` workspace (`kgkit status`
-   shows the validation mode) give it the holdout predictions of each leg instead, and say how many rows
-   there are. If the baseline has neither (an LB-only fork of public notebooks), skip it and note why;
-   do not spawn it to fail;
+2. `kgkit errors <baseline id>` (`kgkit ledger baseline`): where the accepted baseline fails, in points of the
+   metric, from its OOF, holdout predictions or unit table; in `holdout+lb`, once per leg. Then, in parallel: the
+   `error-analyst` agent, with that digest in its prompt, to look at the samples and say why. If the command finds
+   nothing to read (an LB-only fork of public notebooks), skip the agent and note why;
    `solution-researcher` agent for techniques from similar past competitions (skip if
    `reports/prior-art.md` is recent); `kgkit kernels top --sort-by hotness` for newly popular
    notebooks, and `kgkit kernels pull` on any that look new (read their `REVIEW.md`); refresh the

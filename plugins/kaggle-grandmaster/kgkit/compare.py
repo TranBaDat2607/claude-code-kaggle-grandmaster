@@ -439,6 +439,30 @@ def _short_of_best(z: float, tries: int) -> str:
             "the full folds) before accepting")
 
 
+def _how(folds: dict | None, boot: dict | None) -> str:
+    """The method a verdict rests on, in words: what was resampled, and whether training noise is in it."""
+    parts = []
+    if boot is not None:
+        method = str(boot.get("method", "bootstrap")).split(" + seed noise")[0].replace("clt", "influence CLT", 1)
+        parts.append(f"{method} over {boot.get('n_units', boot.get('n_rows'))} {boot.get('unit', 'rows')}")
+    if folds is not None and folds["k"] > 1:
+        parts.append(f"paired t over {folds['k']} folds")
+    seed = (boot or {}).get("seed_noise")
+    return " and ".join(parts or ["one score each"]) + {True: ", seed noise included",
+                                                        False: ", seed noise NOT included"}.get(seed, "")
+
+
+def direct_verdict(gain: float, counts: tuple[int, int, int] | None = None) -> dict:
+    """The verdict where the score has no sampling noise (an optimisation scored on instances everybody has): the
+    better score is better, nothing is resampled. ``counts``: instances better, worse and equal."""
+    how = "direct comparison: the score of known instances is exact, nothing to resample"
+    reasons = [how] if counts is None else [f"{how}; instances better {counts[0]}, worse {counts[1]}, equal "
+                                            f"{counts[2]}"]
+    return {"decision": "KEEP" if gain > 0 else "DISCARD" if gain < 0 else "INCONCLUSIVE", "gain": gain,
+            "reasons": reasons, "flags": [], "tries": 1, "z_needed": None, "strength": float("nan"),
+            "how": "direct comparison"}
+
+
 def verdict(folds: dict | None, boot: dict | None = None, z: float = Z_KEEP, tries: int = 1) -> dict:
     """KEEP / DISCARD / INCONCLUSIVE from the paired fold test and/or the paired bootstrap.
 
@@ -466,7 +490,8 @@ def verdict(folds: dict | None, boot: dict | None = None, z: float = Z_KEEP, tri
             flags.append("gain > 3x the baseline fold std: audit for leakage (validation-auditor) before accepting")
     if boot is not None:
         reasons.append(f"{boot.get('method', 'bootstrap')}: gain {fmt_gain(boot['gain'])} +/- {fmt_se(boot['se'])} "
-                       f"(z={boot['z']:.2f}, P(better)={boot['p_better']:.2f}, "
+                       f"(z={boot['z']:.2f}, P(better)={boot['p_better']:.2f}"
+                       + (" without seed noise" if boot.get("seed_noise") is False else "") + ", "
                        f"{boot.get('n_units', boot['n_rows'])} {boot.get('unit', 'rows')})")
     equivalent = boot is not None and boot.get("p_rope") is not None and boot["p_rope"] >= 0.95
     if boot is not None and boot.get("p_rope") is not None:
@@ -489,7 +514,7 @@ def verdict(folds: dict | None, boot: dict | None = None, z: float = Z_KEEP, tri
             reasons.append("positive but within noise: rerun with a second seed (or more folds) before "
                            "accepting, or keep only if it is free (no extra complexity / runtime)")
     return {"decision": decision, "gain": gain, "reasons": reasons, "flags": flags, "tries": tries,
-            "z_needed": need, "strength": strength}
+            "z_needed": need, "strength": strength, "how": _how(folds, boot)}
 
 
 # ----------------------------------------------------------------------------- member/final verdict (#165)
@@ -527,10 +552,11 @@ def p_star(r: float, floor: float) -> float:
     return floor + (P_2SE - floor) / (1 + max(0.0, float(r or 0.0)))
 
 
-def member_verdict(v: dict, gain: float, se: float, tau2: float | None, resolution: dict, floor: float) -> dict:
+def member_verdict(v: dict, gain: float, se: float, tau2: float | None, resolution: dict, floor: float,
+                   n_prior: int | None = None) -> dict:
     """The verdict on a member or a final: the 2-SE verdict ``v`` (already BLOCKED when bias flags were found), and
     where the competition resolves small gains (``resolution["mode"] == "ev"``) a KEEP by expected gain too. Never
-    stricter than ``v``."""
+    stricter than ``v``. ``n_prior``: the comparisons logged on this evaluation set, to say how many are missing."""
     out = {**v, "kind": "member", "mode": resolution.get("mode", "threshold"), "direction": v["decision"],
            "tau2": tau2, "reasons": list(v["reasons"])}
     tries = int(v.get("tries") or 1)
@@ -543,8 +569,10 @@ def member_verdict(v: dict, gain: float, se: float, tau2: float | None, resoluti
         out["reasons"].append(f"member/final: {v['decision']} (threshold mode: the 2-SE bar)")
         return out
     if tau2 is None:
-        out["reasons"].append(f"member/final: {v['decision']} (fewer than {PRIOR_MIN} comparisons on this evaluation "
-                              "set to measure a prior: the 2-SE bar)")
+        missing = "" if n_prior is None else f": {n_prior} logged, {max(1, PRIOR_MIN - n_prior)} more to go"
+        out["reasons"].append(f"member/final: {v['decision']} (the 2-SE bar: a probability needs {PRIOR_MIN} comparisons "
+                              f"on this evaluation set, to know how large true gains are here{missing}; `kgkit ledger "
+                              "compare` of past pairs adds them)")
         return out
     post = posterior(gain, se, tau2, tries)
     bar = p_star(resolution.get("r") or 0.0, floor)
@@ -555,7 +583,8 @@ def member_verdict(v: dict, gain: float, se: float, tau2: float | None, resoluti
     out["reasons"].append(
         f"member/final: {out['decision']} (P(gain>0) {post['p_gain']:.2f} {'>=' if keep else '<'} p* {bar:.2f}; gain "
         f"shrunk x{post['shrink']:.2f} by the spread of true gains here (tau {fmt_se(math.sqrt(tau2))})"
-        + (f" and by the best of {tries}" if tries > 1 else "") + f"; r {resolution.get('r') or 0:.1f} rank(s) per "
+        + (f" and by the best of {tries}" if tries > 1 else "") + ", taking as many ideas to hurt as to help; "
+        + (f"{v['how']}; " if v.get("how") else "") + f"r {resolution.get('r') or 0:.1f} rank(s) per "
         f"SE near the target, floor {floor:.2f})")
     out["reasons"].append(f"direction: {v['decision']} (t {v['strength']:.2f} vs {v.get('z_needed', Z_KEEP):.2f}: "
                           "spend more compute on this line only past the 2-SE bar)")
@@ -564,6 +593,10 @@ def member_verdict(v: dict, gain: float, se: float, tau2: float | None, resoluti
 
 def format_comparison(new_id: str, base_id: str, res: dict) -> str:
     lines = [f"{new_id} vs {base_id}: {res['decision']} (gain {fmt_gain(res['gain'])}, positive = better)"]
+    if res.get("kind") != "member" and res.get("z_needed") is not None:  # a member's line names its own rule
+        s = res["strength"]
+        lines.append(f"  direction: {f'{s:.2f}' if s == s else 'no'} SE of the {res['z_needed']:.2f} a new baseline needs "
+                     f"({res['how']})")
     lines += [f"  {r}" for r in res["reasons"]]
     lines += [f"  WARNING: {f}" for f in res["flags"]]
     return "\n".join(lines)
@@ -628,7 +661,7 @@ def seed_variance(records: Sequence[dict], eval_key: Callable[[dict], str | None
 def with_seed_noise(res: dict, seed: dict, r_new: int = 1, r_base: int = 1) -> dict:
     """Add training noise to a paired result: se_total^2 = se^2 + sd_seed^2 (1/r_new + 1/r_base), where r is
     the number of seeds each side averages. The resampling SE stays in ``se_rows``."""
-    out = dict(res, caveats=list(res.get("caveats") or ()))
+    out = dict(res, caveats=list(res.get("caveats") or ()), seed_noise=True)
     se = math.sqrt(res["se"] ** 2 + seed["sd"] ** 2 * (1 / max(1, r_new) + 1 / max(1, r_base)))
     gain = res["gain"]
     out.update(se=se, se_rows=res["se"], z=gain / se if se > 0 else float("nan"),

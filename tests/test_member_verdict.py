@@ -82,7 +82,7 @@ def test_threshold_mode_or_no_prior_keeps_the_2_se_bar():
     assert off["decision"] == "INCONCLUSIVE" and off["mode"] == "threshold"
     no_prior = C.member_verdict(_direction(gain, se), gain, se, tau2=None, resolution={"mode": "ev", "r": 15},
                                 floor=0.6)
-    assert no_prior["decision"] == "INCONCLUSIVE" and any("fewer than" in r for r in no_prior["reasons"])
+    assert no_prior["decision"] == "INCONCLUSIVE" and any("needs 8 comparisons" in r for r in no_prior["reasons"])
 
 
 def test_never_stricter_than_the_2_se_rule_and_bias_comes_first():

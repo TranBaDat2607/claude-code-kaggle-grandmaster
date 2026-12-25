@@ -153,12 +153,16 @@ def shared_rows(preds: dict[str, np.ndarray]) -> tuple[np.ndarray, list[str]]:
 
 def time_blocks(order, n_blocks: int = TIME_BLOCKS) -> np.ndarray:
     """A block id per row: rows sorted by ``order`` (a time column, or the row index) cut into ``n_blocks``
-    contiguous blocks, so a resample keeps runs of consecutive time together."""
+    contiguous blocks, so a resample keeps runs of consecutive time together. Rows of one time stay together."""
     order = np.asarray(order)
     n = len(order)
     rank = np.empty(n, dtype=int)
     rank[np.argsort(order, kind="stable")] = np.arange(n)
-    return rank * max(1, min(n_blocks, n)) // max(1, n)
+    block = rank * max(1, min(n_blocks, n)) // max(1, n)
+    _, when = np.unique(order, return_inverse=True)
+    first = np.full(int(when.max()) + 1 if n else 0, n_blocks)
+    np.minimum.at(first, when.ravel(), block)
+    return first[when.ravel()]
 
 
 # ---------------------------------------------------------------------------- private size

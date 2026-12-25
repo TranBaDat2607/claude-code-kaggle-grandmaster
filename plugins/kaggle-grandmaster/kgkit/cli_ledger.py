@@ -7,8 +7,8 @@ from pathlib import Path
 from . import dag as _dag
 from .cli_common import _col, _load_pred, _preds, _truth
 from .cli_compare import (
-    _audit_gate, _bias_gate, _blend_args, _check_track_arg, _decide_baseline_note, _default_base,
-    _ledger_compare, _mark_unaudited, _member_note, _method, _no_baseline_yet,
+    _as_scored, _audit_gate, _bias_gate, _blend_args, _check_track_arg, _decide_baseline_note, _default_base,
+    _ledger_compare, _mark_unaudited, _member_note, _method, _no_baseline_yet, _time_groups,
 )
 
 
@@ -688,6 +688,10 @@ def _ledger_noise(led, a):
     p, rid = _load_pred(led, a.args[0], len(y))
     groups_spec = a.groups or (st.eval_groups if st else "")
     groups = _col(groups_spec).to_numpy() if groups_spec else None
+    if groups is None and st is not None and st.task == "timeseries":
+        groups, _ = _time_groups(led.root, truth_spec, len(y))
+    if m.kind == "label":
+        p = _as_scored(led, m, y, [(a.args[0], p)])[0]
     res = estimate(y, p, None, m.name, method=_method(a), n_boot=a.boot, groups=groups)
     print(f"{rid}: {m.name} {res['value']:.5f}; {describe(res)}")
     for c in res["caveats"]:

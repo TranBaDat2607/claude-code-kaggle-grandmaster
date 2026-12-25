@@ -15,6 +15,7 @@ allowed-tools:
   - 'Bash(kgkit challenge dossier *)'
   - 'Bash(kgkit challenge status *)'
   - 'Bash(kgkit challenge tier *)'
+  - 'Bash(kgkit errors *)'
   - 'Bash(kgkit exp *)'
   - 'Bash(kgkit findings *)'
   - 'Bash(kgkit grind *)'
@@ -82,7 +83,7 @@ hours or an ungranted submit asks the user. Then the loop runs without waiting o
    `kgkit context --now` once, before the first iteration, not in every one. Run
    `kgkit ledger tracks` only when deciding which model line gets the next hours (step 3).
 2. **Backlog**: `kgkit backlog list`. Refill it when fewer than ~5 open ideas by
-   (a) dispatching `error-analyst` on the accepted baseline, (b) the domain skill's untried levers,
+   (a) dispatching `error-analyst` on the accepted baseline with its `kgkit errors <id>` digest, (b) the domain skill's untried levers,
    (c) `solution-researcher` / `kgkit kernels pull` for prior art, (d) when runs are long or `gpu collect` reports
    an idle or input-bound GPU, a speed fix from `compute-efficiency`: a faster loop buys more experiments; (e) the
    confirmed findings no idea uses yet (`kgkit findings list`). Add each with
@@ -117,7 +118,9 @@ hours or an ungranted submit asks the user. Then the loop runs without waiting o
    report with the two lines it gives") before its `exp finish` keep.
 6. **Update**: the runner's `kgkit exp finish <id> keep|discard|inconclusive "<gain, folds k/K>" --backlog <n>`
    recorded the decision and closed the idea with its result (the learning goes there and in the decision's
-   "why"; inconclusive keeps the idea running for a second seed), then commit. `kgkit pin add|rm` only for a changed plan or gotcha, never per run
+   "why"; inconclusive keeps the idea running for a second seed), then commit. After a keep it prints an `errors:`
+   line, the largest failing group: when that says CHANGED, run `kgkit errors <id>` and give its digest to
+   `error-analyst`, since the old error ideas may no longer hold; when unchanged, do not. `kgkit pin add|rm` only for a changed plan or gotcha, never per run
    (pins load in every session). At the end of the loop: `kgkit backlog render`, and a
    `kgkit note "<line>"` for what no record holds.
    While a long run is in flight (a Kaggle GPU run, a local fold of more than ~30 min), and at a new phase or on a

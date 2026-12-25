@@ -60,8 +60,9 @@ Given a workspace (and maybe a reason: a new phase, a plateau, a CV-LB gap, a ne
 
      For images, text or audio, where `kgkit eda` sees only the table, this source is yours alone: how the label
      shows in the raw inputs (sizes, lengths, durations, sources, a few examples looked at per class).
-   - **The model as an instrument** (once a baseline exists): where its errors cluster (`kgkit scan slices`), rows it
-     predicts confidently and wrongly, where model families disagree, features that matter in some folds only.
+   - **The model as an instrument** (once a baseline exists): where its errors cluster (`kgkit errors <id>`, or
+     `kgkit scan slices` for an OOF no record holds), rows it predicts confidently and wrongly, where model families
+     disagree, features that matter in some folds only.
    - **Kinds of failure** from past competitions (leaks through ids or metadata, duplicates across the split,
      time travel in features, shake-ups from a small public split): as kinds of question, not as answers.
 4. **The loop**: write the question, *predict* what you expect to see, run the script, compare. A surprise gets a

@@ -61,7 +61,7 @@ from .cli_data import (
     cmd_adv, cmd_eda, cmd_features, cmd_folds, cmd_metrics, cmd_scan, cmd_score, cmd_validate, cmd_vault,
 )
 from .cli_experiments import (
-    _LEDGER_OPTIONS, cmd_audit, cmd_backlog, cmd_bench, cmd_blend, cmd_challenge, cmd_curves, cmd_exp,
+    _LEDGER_OPTIONS, cmd_audit, cmd_backlog, cmd_bench, cmd_blend, cmd_challenge, cmd_curves, cmd_errors, cmd_exp,
     cmd_findings, cmd_grind, cmd_recheck, cmd_screen, cmd_speedcheck, cmd_sweep,
 )
 from .cli_finals import cmd_final, cmd_standing
@@ -639,6 +639,20 @@ def build_parser() -> argparse.ArgumentParser:
                        epilog="`kgkit exp finish --help` shows its arguments and options")
     _action_parsers(s, _EXP_ACTIONS, _EXP_OPTIONS)
     s.set_defaults(fn=cmd_exp)
+
+    s = sub.add_parser("errors", help="where a run fails: the groups of rows, images, queries or matches that cost the most")
+    s.add_argument("run", nargs="?", help="ledger id or name (default: the accepted baseline)")
+    s.add_argument("--vs", help="the run to compare it with (default: the one it is judged against)")
+    s.add_argument("--attrs", action="append", metavar="FILE",
+                   help="a table of attributes to group by, one row per id (repeatable; the training file's columns are "
+                        "always used)")
+    s.add_argument("--by", metavar="COL,COL", help="only these attributes")
+    s.add_argument("--threshold", type=float, help="a label metric: the cut the run's probabilities were scored at "
+                                                   "(default 0.5; argmax over class columns)")
+    s.add_argument("--pred", metavar="FILE:COL", help="the predictions to look at instead of the stored ones, e.g. the "
+                                                      "post-processed labels")
+    s.add_argument("-n", type=int, default=50, help="units in work/errors/<run>/worst.csv (default 50)")
+    s.set_defaults(fn=cmd_errors)
 
     s = sub.add_parser("backlog", help="ranked idea backlog",
                        epilog="`kgkit backlog <action> --help` shows one action's arguments and options")
