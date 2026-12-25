@@ -11,6 +11,7 @@ allowed-tools:
   - 'Bash(kgkit eda *)'
   - 'Bash(kgkit adv *)'
   - 'Bash(kgkit scan *)'
+  - 'Bash(kgkit profile *)'
   - 'Bash(kgkit findings *)'
   - 'Bash(kgkit datasets *)'
   - 'Bash(kgkit audit check *)'

@@ -36,7 +36,7 @@ sequenceDiagram
     kgkit->>WS: competition.json, CLAUDE.md, .gitignore, git hooks, src/ artifacts/ subs/ reports/ work/ studies/
     Claude->>kgkit: audit-repo, ledger phase "baselines"
     Claude->>WS: src/metric.py + unit test
-    Claude->>kgkit: eda, adv (tabular)
+    Claude->>kgkit: eda, adv (tabular); profile (texts, images, sounds, series ...), then adv on its table
     Claude->>DD: investigate the data (any kind)
     DD->>kgkit: scan all data/train.csv --test data/test.csv
     loop own questions: how the data was made, how the test split was drawn, assumptions, scan anomalies

@@ -519,7 +519,8 @@ def digest(case: Case, old: Case | None = None, by: list[str] | None = None, wor
         if case.wrong is not None:
             lines.append(f"wrong: {int(case.wrong.sum())} of {len(case.ids)}")
     elif case.attrs.shape[1] == 0:
-        lines.append(f"no attribute to group the {case.units} by: give a table with `--attrs FILE` (one row per id)")
+        lines.append(f"no attribute to group the {case.units} by: run `kgkit profile` on the raw data (lengths, sizes, levels), or give a table "
+                     "with `--attrs FILE` (one row per id)")
     else:
         sure, weak, tried = case.groups(by)
         a, _, half = case.halves()
@@ -630,12 +631,29 @@ def load_case(led, st, ref: str, attrs: list[str] | None = None, threshold: floa
     rec = led.get(ref)
     tables = [_read(f) for f in attrs or ()]
     id_col = st.id_col if st is not None else None
+    profile = _profile(led, st)
     if rec.get("units") and not pred:
-        return _load_units(led, st, rec, tables, id_col)
-    return _load_rows(led, st, rec, tables, id_col, threshold, pred)
+        return _load_units(led, st, rec, tables, id_col, profile)
+    return _load_rows(led, st, rec, tables, id_col, threshold, pred, profile)
 
 
-def _load_units(led, st, rec: dict, tables: list[pd.DataFrame], id_col: str | None) -> Case:
+def _profile(led, st) -> pd.DataFrame | None:
+    """The attributes `kgkit profile` wrote for this workspace's units, without the labels they carry."""
+    from .cli_common import _read
+    from .unitprofile import table_path
+
+    p = table_path(led.root)
+    if p is None:
+        return None
+    try:
+        t = _read(str(p))
+    except (OSError, ValueError, ImportError):
+        return None
+    labels = {c.strip() for c in (st.target if st is not None else "").split(",")}
+    return t.drop(columns=[c for c in t.columns[1:] if c in labels])
+
+
+def _load_units(led, st, rec: dict, tables: list[pd.DataFrame], id_col: str | None, profile=None) -> Case:
     from .cli_common import _read
 
     u = led.load_units(rec["id"])
@@ -654,6 +672,9 @@ def _load_units(led, st, rec: dict, tables: list[pd.DataFrame], id_col: str | No
             notes.append(f"a table with {len(t)} rows shares too few ids with the units to describe them")
         else:
             attrs = pd.concat([attrs, extra[[c for c in extra.columns if c not in attrs.columns]]], axis=1)
+    extra = _join(u.ids, profile, id_col) if profile is not None and not matches else None
+    if extra is not None:
+        attrs = pd.concat([attrs, extra[[c for c in extra.columns if c not in attrs.columns]]], axis=1)
     cluster = name = None
     if u.group is not None and not matches:
         cluster, name = np.unique(u.group, return_inverse=True)[1].ravel(), "the table's group"
@@ -668,7 +689,7 @@ def _split_list(s) -> list[str]:
 
 
 def _load_rows(led, st, rec: dict, tables: list[pd.DataFrame], id_col: str | None, threshold: float | None,
-               pred: str | None) -> Case:
+               pred: str | None, profile=None) -> Case:
     from . import evalset as E
     from .cli_common import _col, _default_truth, _frame, _load_pred, _preds, _truth
     from .scans import _scan_folds
@@ -751,6 +772,9 @@ def _load_rows(led, st, rec: dict, tables: list[pd.DataFrame], id_col: str | Non
         if extra is None:
             raise SystemExit("--attrs shares too few ids with the labelled rows: it needs their id column "
                              f"({id_col or 'id'})")
+        attrs = pd.concat([attrs, extra[[c for c in extra.columns if c not in attrs.columns]]], axis=1)
+    extra = _join(ids, profile, id_col) if profile is not None else None
+    if extra is not None:  # made for other units (the training files of a holdout workspace): not theirs, not an error
         attrs = pd.concat([attrs, extra[[c for c in extra.columns if c not in attrs.columns]]], axis=1)
     if names is not None and 2 < len(names) <= 50 or (names is not None and m.kind == "label"):
         attrs = attrs.assign(**{"true class": [names[int(i)] for i in y]})

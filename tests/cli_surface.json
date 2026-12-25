@@ -659,7 +659,7 @@
   ]
  },
  "kgkit": {
-  "subcommands": ["adopt", "adv", "audit", "audit-repo", "backlog", "bench", "blend", "challenge", "config", "context", "curves", "datasets", "discussions", "eda", "errors", "exp", "features", "final", "findings", "folds", "gpu", "grind", "init", "journal", "kernels", "ledger", "metrics", "note", "pages", "permissions", "pin", "python", "recheck", "repo-guard", "scan", "score", "screen", "search", "speedcheck", "standing", "status", "sweep", "update-check", "validate", "vault", "vendor", "whoami"],
+  "subcommands": ["adopt", "adv", "audit", "audit-repo", "backlog", "bench", "blend", "challenge", "config", "context", "curves", "datasets", "discussions", "eda", "errors", "exp", "features", "final", "findings", "folds", "gpu", "grind", "init", "journal", "kernels", "ledger", "metrics", "note", "pages", "permissions", "pin", "profile", "python", "recheck", "repo-guard", "scan", "score", "screen", "search", "speedcheck", "standing", "status", "sweep", "update-check", "validate", "vault", "vendor", "whoami"],
   "subcommand_dest": "cmd",
   "subcommand_required": true,
   "options": []
@@ -965,6 +965,22 @@
   "subcommands": [],
   "options": [
    {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs", "nargs": "+"}
+  ]
+ },
+ "profile": {
+  "subcommands": [],
+  "fn": "cmd_profile",
+  "options": [
+   {"dest": "train", "flags": ["train"], "kind": "StoreAction"},
+   {"dest": "test", "flags": ["--test"], "kind": "StoreAction"},
+   {"dest": "group", "flags": ["--group"], "kind": "StoreAction"},
+   {"choices": ["file", "folder"], "dest": "unit", "flags": ["--unit"], "kind": "StoreAction"},
+   {"dest": "unit_fn", "flags": ["--fn"], "kind": "StoreAction"},
+   {"dest": "table", "flags": ["--table"], "kind": "StoreAction"},
+   {"dest": "id_col", "flags": ["--id-col"], "kind": "StoreAction"},
+   {"dest": "target", "flags": ["--target"], "kind": "StoreAction"},
+   {"default": 200000, "dest": "max_units", "flags": ["--max-units"], "kind": "StoreAction", "type": "int"},
+   {"dest": "out", "flags": ["--out"], "kind": "StoreAction"}
   ]
  },
  "python": {

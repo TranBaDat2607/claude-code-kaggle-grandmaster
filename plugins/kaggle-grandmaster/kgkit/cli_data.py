@@ -24,9 +24,9 @@ def _cmd_folds(a):
     from . import state as S
     from . import vault as V
 
-    df = _read(a.train)
     target = a.target.split(",") if a.target and "," in a.target else a.target
     root = S.find_root()
+    df = _with_group(root, _read(a.train), a.group, a.id_col)
     spec = {"train": a.train, "strategy": a.strategy, "target": a.target, "group": a.group,
             "n_splits": a.n_splits, "seed": a.seed, "id_col": a.id_col, "out": a.out}
     report_target = target if isinstance(target, str) else None
@@ -34,12 +34,15 @@ def _cmd_folds(a):
         _folds_sealed(root, df, spec, a, report_target)
         return
     vault = None if getattr(a, "no_vault", False) else getattr(a, "vault", None)
+    if vault and "artifacts" in Path(a.train).parts:  # a profile table: sealing it would leave the labels in data/
+        raise SystemExit(f"--vault takes its rows out of the file it reads, and {a.train} is a copy: name the training "
+                         "file (`kgkit folds data/train.csv ... --vault FRAC`); its --group may be a profile column")
     if vault and root is not None:
         why = _vault_skip(root, df, a, vault, target)
         if why is None:
             m = V.seal(root, vault, train=a.train, target=a.target, group=a.group, time_col=a.time_col,
                        id_col=a.id_col, seed=a.vault_seed, budget=a.vault_budget, spec=spec, folds_out=a.out)
-            rest = _read(a.train)
+            rest = _with_group(root, _read(a.train), a.group, a.id_col)
             folds = pd_read_folds(root, m)
             rest["fold"] = folds
             print(fold_report(rest, "fold", target=report_target, group=a.group))
@@ -58,6 +61,14 @@ def _cmd_folds(a):
         (root / S.STATE_DIR / "folds_spec.json").write_text(json.dumps(spec, indent=1), encoding="utf-8")
     print(fold_report(df, "fold", target=report_target, group=a.group))
     print(f"\nwrote {a.out} ({len(df)} rows, strategy={a.strategy}, seed={a.seed})")
+
+
+def _with_group(root, df, group: str | None, id_col: str | None):
+    if not group or group in df.columns:
+        return df
+    from .unitprofile import with_group
+
+    return with_group(root, df, group, id_col)
 
 
 def pd_read_folds(root, m: dict):
@@ -213,6 +224,12 @@ def cmd_scan(a):
     from .scans import cli_scan
 
     cli_scan(a)
+
+
+def cmd_profile(a):
+    from .unitprofile import cli_profile
+
+    cli_profile(a)
 
 
 def cmd_adv(a):

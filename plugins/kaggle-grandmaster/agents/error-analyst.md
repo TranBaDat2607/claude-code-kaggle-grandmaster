@@ -28,8 +28,9 @@ samples and saying why.
    - the confusions, what changed against the parent run, and `work/errors/<id>/worst.csv`.
    "No failing group is confirmed" is a result: report it, and do not go looking for slices until one looks bad.
    With neither predictions nor a unit table it says what to log: stop there instead of guessing.
-2. Give it the attributes it does not have when the inputs are not columns: a CSV or Parquet of `id` plus any
-   property of a sample (length, size, source, language, site, duration, object count) with `--attrs FILE`.
+2. When the inputs are not columns, `kgkit profile <the raw data>` measures them once (lengths, sizes, levels) and
+   `kgkit errors` groups by them from then on. Anything else about a sample (source, language, site, object count)
+   goes in a CSV or Parquet with its `id`: `--attrs FILE`.
 3. **Look at the worst units**: open `worst.csv`, then the samples themselves (print the rows, view the images, read
    the texts, plot the series, replay the match), about 30 of the largest failing group and 20 of the rest. What do
    they share? Wrong labels, ambiguous cases, a preprocessing accident, something the model cannot see? Count each

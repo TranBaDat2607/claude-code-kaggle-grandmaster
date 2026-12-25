@@ -9,6 +9,7 @@ allowed-tools:
   - Agent
   - 'Bash(kgkit eda *)'
   - 'Bash(kgkit adv *)'
+  - 'Bash(kgkit profile *)'
   - 'Bash(kgkit scan *)'
   - 'Bash(kgkit findings *)'
   - 'Bash(kgkit datasets *)'
@@ -30,6 +31,11 @@ Arguments: `$ARGUMENTS` (defaults: `data/train.*` and `data/test.*`; target, id 
    --save-p artifacts/adv_p_test.csv` and `kgkit scan all <train> --test <test> --out work/scan.md` (ranked
    anomalies: the target following the row order or the id, copies across the split, hidden groups, missingness,
    unstable relations; add `--oof <id>` once a baseline exists).
+   **When the data is not a table** (texts, images, clips, volumes, series, sessions, problem instances), first
+   `kgkit profile <folder | FILE.csv:COL> --test <the same for test>` (rows that belong to one session or series:
+   `--group <col>`; any other format: `--fn`). It makes the table: one row of cheap attributes per unit, how test
+   differs from train, and the near copies within train and across the split (`kgkit folds ... --group near_dup`
+   keeps them in one fold). Then run `scan` and `adv` on the two files it writes; `kgkit errors` uses them later.
 2. **The data-detective's first pass**, for any kind of data: start the `data-detective` agent twice, side by side
    in the background, with these two briefs word for word. A checklist or example ideas of your own narrow what it
    looks for, so add only the workspace facts it cannot read itself.

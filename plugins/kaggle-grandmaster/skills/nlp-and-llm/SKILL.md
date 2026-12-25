@@ -68,7 +68,7 @@ Always check the rules about which pretrained models/APIs are allowed and model 
 ## 5. Validation for text
 
 - Group by author/prompt/essay set/topic/source when the test contains unseen ones.
-- Check duplication & near-duplication (MinHash) between train and test, and within train.
+- Check duplication & near-duplication between train and test, and within train (`kgkit profile FILE.csv:COL`).
 - Tokenizer differences change truncation — re-check coverage when switching models.
 - For generated/judge-style tasks, the metric may be noisy; use more folds and seeds.
 

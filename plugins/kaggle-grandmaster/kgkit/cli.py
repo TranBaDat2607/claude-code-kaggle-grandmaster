@@ -58,7 +58,7 @@ import sys
 
 from . import dag as _dag
 from .cli_data import (
-    cmd_adv, cmd_eda, cmd_features, cmd_folds, cmd_metrics, cmd_scan, cmd_score, cmd_validate, cmd_vault,
+    cmd_adv, cmd_eda, cmd_features, cmd_folds, cmd_metrics, cmd_profile, cmd_scan, cmd_score, cmd_validate, cmd_vault,
 )
 from .cli_experiments import (
     _LEDGER_OPTIONS, cmd_audit, cmd_backlog, cmd_bench, cmd_blend, cmd_challenge, cmd_curves, cmd_errors, cmd_exp,
@@ -593,6 +593,28 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--quick", action="store_true", help="the column profile and red flags only")
     s.add_argument("--out")
     s.set_defaults(fn=cmd_eda)
+
+    s = sub.add_parser("profile", help="a table of cheap attributes, one row per text, image, clip, volume, series, session "
+                                       "or instance, for adv, scan, eda, folds and errors",
+                       description="Reads each unit's header, or the unit once: size, length, level, layout. Finds near "
+                                   "copies (column near_dup: the group a leak-free split needs), compares train with test, "
+                                   "and writes artifacts/profile/{train,test}.parquet with the ids and target of "
+                                   "data/train.csv, in its order.")
+    s.add_argument("train", help="a folder of files (or of one folder per unit), FILE.csv:COL[,COL] of texts, or FILE.csv "
+                                 "with --group")
+    s.add_argument("--test", help="the same for the test split")
+    s.add_argument("--group", metavar="COL", help="the rows of one unit share this column: a session, a series, a query")
+    s.add_argument("--unit", choices=["file", "folder"], help="what a unit is in a folder (default: what the ids of "
+                                                              "data/train.csv name, else a file)")
+    s.add_argument("--fn", dest="unit_fn", metavar="MODULE:FUNCTION", help="your own attributes: called with each file's path (or each row "
+                                                           "as a dict), returns a dict")
+    s.add_argument("--table", help="the file that names the train units and holds the target (default data/train.csv)")
+    s.add_argument("--id-col", help="default: the workspace's")
+    s.add_argument("--target", help="default: the workspace's")
+    s.add_argument("--max-units", type=int, default=200_000, help="read a random sample of more units than this "
+                                                                  "(default 200000)")
+    s.add_argument("--out", help="folder to write to (default artifacts/profile)")
+    s.set_defaults(fn=cmd_profile)
 
     s = sub.add_parser("adv", help="adversarial validation")
     s.add_argument("train")

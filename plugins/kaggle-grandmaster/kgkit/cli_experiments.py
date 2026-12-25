@@ -70,6 +70,10 @@ def _screen_new(root, a) -> None:
         spec = Path(root) / S.STATE_DIR / "folds_spec.json"
         if spec.is_file():
             group = json.loads(spec.read_text(encoding="utf-8")).get("group") or None
+    if group and group not in df.columns and not a.ids:
+        from .unitprofile import with_group
+
+        df = with_group(root, df, group, id_col)
     for c in (id_col, group, a.time_col, a.stratify):
         if c and c not in df.columns:
             raise SystemExit(f"{a.ids or 'data/train.csv'} has no column {c!r}")
