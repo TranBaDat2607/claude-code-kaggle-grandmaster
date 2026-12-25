@@ -994,6 +994,9 @@ _LEDGER_OPTIONS = [
                              "remote, https://github.com/<owner>/<repo>)")),
     ("--plot", dict(metavar="DIR", help="predictiveness: also write public_vs_private.png, private_over_time.png, "
                                         "cv_vs_private.png and cv_gain_vs_private_gain.png to DIR (needs matplotlib)")),
+    ("--unlabelled", dict(action="store_true", help="levers: list the runs with no kind of change, to label them")),
+    ("--skip", dict(metavar="KIND", help="levers: this kind cannot help on this competition (then why, in words): it "
+                                         "is not brought up again")),
     ("--mermaid", dict(action="store_true", help="dag: print a Mermaid flowchart instead of the tree")),
     ("--json", dict(action="store_true", help="members: print the tree, the leaves and the summary as JSON")),
     ("--set", dict(action="append", metavar="NAME=KIND[:REF]",

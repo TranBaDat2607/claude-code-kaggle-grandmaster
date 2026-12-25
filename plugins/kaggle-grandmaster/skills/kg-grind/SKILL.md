@@ -83,7 +83,7 @@ hours or an ungranted submit asks the user. Then the loop runs without waiting o
    `kgkit context --now` once, before the first iteration, not in every one. Run
    `kgkit ledger tracks` only when deciding which model line gets the next hours (step 3).
 2. **Backlog**: `kgkit backlog list`. Refill it when fewer than ~5 open ideas by
-   (a) dispatching `error-analyst` on the accepted baseline with its `kgkit errors <id>` digest, (b) the domain skill's untried levers,
+   (a) dispatching `error-analyst` on the accepted baseline with its `kgkit errors <id>` digest, (b) the domain skill's untried levers (`kgkit ledger levers`: the kinds of change with no run),
    (c) `solution-researcher` / `kgkit kernels pull` for prior art, (d) when runs are long or `gpu collect` reports
    an idle or input-bound GPU, a speed fix from `compute-efficiency`: a faster loop buys more experiments; (e) the
    confirmed findings no idea uses yet (`kgkit findings list`). Add each with

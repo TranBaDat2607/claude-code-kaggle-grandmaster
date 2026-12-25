@@ -47,6 +47,9 @@ Workspace state and backlog when this command loaded:
    family already in the stack gain 1, whatever their CV in isolation. Spend the GPU quota left before the
    deadline on that kind of idea first. Read the findings above (`kgkit findings show <id>` prints one in full): a confirmed finding can
    suggest an idea, or rule one out; an open question on validation comes before ideas that rely on the CV.
+   `kgkit ledger levers` counts the kinds of change tried so far and names those no run ever changed: for each, an
+   idea or the reason it cannot help here (`--skip`). When it says runs have no kind, label them first
+   (`--unlabelled`): an idea may be there already.
    Read the training curves of the accepted baseline and of each track's head (`kgkit curves <id>`): an
    undertrained model (still rising), one that overfits past its peak, or one flat from early on each points to a
    different next step, and the digest ends with the idea it suggests (`--source curves:<id>`).
@@ -63,7 +66,7 @@ Workspace state and backlog when this command loaded:
    findings, or none since the last phase, or the status shows a PLATEAU: also the `data-detective` agent, to
    investigate the data on its own questions (not from this backlog); tag the ideas its findings suggest
    `--source detective`.
-3. Walk the relevant domain skill's lever list and mark which levers are untried. Then brainstorm
+3. Walk the relevant domain skill's lever list and mark which levers are untried, the kinds step 1 found first. Then brainstorm
    beyond the lists (data-generation process, metric quirks, what the error slices suggest) and label
    those ideas `--source brainstorm`.
 4. Add each idea: `kgkit backlog add "<idea>" --gain <1-5> --prob <0-1> --cost <hands-on hours>

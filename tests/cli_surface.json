@@ -665,7 +665,7 @@
   "options": []
  },
  "ledger": {
-  "subcommands": ["add", "baseline", "best", "calibration", "card", "change", "compare", "dag", "decide", "headline", "import", "journey", "lb", "lineage", "list", "members", "noise", "phase", "predictiveness", "seed-noise", "show", "sync-lb", "tag", "tracks"],
+  "subcommands": ["add", "baseline", "best", "calibration", "card", "change", "compare", "dag", "decide", "headline", "import", "journey", "lb", "levers", "lineage", "list", "members", "noise", "phase", "predictiveness", "seed-noise", "show", "sync-lb", "tag", "tracks"],
   "fn": "cmd_ledger",
   "subcommand_dest": "action",
   "subcommand_required": true,
@@ -812,6 +812,14 @@
    {"default": "==SUPPRESS==", "dest": "_arg1", "flags": ["_arg1"], "kind": "CollectArgs"},
    {"default": "==SUPPRESS==", "dest": "_arg2", "flags": ["_arg2"], "kind": "CollectArgs", "nargs": "?"},
    {"dest": "sub", "flags": ["--sub"], "kind": "StoreAction"}
+  ]
+ },
+ "ledger levers": {
+  "subcommands": [],
+  "options": [
+   {"default": "==SUPPRESS==", "dest": "_arg0", "flags": ["_arg0"], "kind": "CollectArgs", "nargs": "*"},
+   {"const": true, "dest": "unlabelled", "flags": ["--unlabelled"], "kind": "StoreTrueAction", "nargs": 0},
+   {"dest": "skip", "flags": ["--skip"], "kind": "StoreAction"}
   ]
  },
  "ledger lineage": {

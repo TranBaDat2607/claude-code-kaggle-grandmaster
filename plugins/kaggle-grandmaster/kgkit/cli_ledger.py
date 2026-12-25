@@ -177,6 +177,8 @@ def cmd_ledger(a):
                 print("other model lines (a record is compared with its nearest kept ancestor, else its own track's):")
                 for t, h in others:
                     print(f"  {t}: {h['id']}  CV {fmt_cv(h)}")
+    elif a.action == "levers":
+        _ledger_levers(led, a)
     elif a.action == "tracks":
         _ledger_tracks(led)
     elif a.action == "change":
@@ -705,6 +707,25 @@ def _ledger_noise(led, a):
               "evaluation rows)")
     print("this is the noise of one absolute score: judge a difference between two models with `kgkit ledger "
           "compare` (paired), not with this")
+
+
+def _ledger_levers(led, a) -> None:
+    """`ledger levers`: which kinds of change were tried, and which never were."""
+    from . import levers as LV
+    from . import state as S
+
+    st = S.load(led.root)
+    if a.skip:
+        if st is None:
+            raise SystemExit("not inside a kaggle-grandmaster workspace (no .kaggle-gm/competition.json)")
+        try:
+            print(LV.skip(led.root, st, a.skip, " ".join(a.args)))
+        except ValueError as e:
+            raise SystemExit(str(e))
+        return
+    if a.args:
+        raise SystemExit("the words are the reason of --skip KIND")
+    print(LV.unlabelled_report(led.records()) if a.unlabelled else LV.report(led.root, st, led.records()))
 
 
 def _ledger_tracks(led) -> None:

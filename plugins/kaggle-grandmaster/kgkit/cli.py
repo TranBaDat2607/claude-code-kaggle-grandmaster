@@ -168,6 +168,10 @@ _LEDGER_ACTIONS = {
                  [], "--track"),
     "tracks": ("each model line: its accepted baseline, kept/compared decisions and gain per hour (where the next "
                "hours go), and whether the ensemble includes every line's latest baseline", [], ""),
+    "levers": ("the kinds of change tried so far (features, data, postproc, ...): runs, kept, what the kept ones gained, "
+               "open ideas, and the kinds no run ever changed; --unlabelled lists the runs that do not say, --skip KIND "
+               "marks one that cannot help here", [("why", "*", "--skip: why it cannot help here")],
+               "--unlabelled --skip"),
     "seed-noise": ("the training noise every paired comparison adds (one pipeline re-run with another seed), "
                    "or the re-run that measures it", [("exp_id", "?", "the record to re-run (default: the accepted "
                                                                  "baseline)")], ""),

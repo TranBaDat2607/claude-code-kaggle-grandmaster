@@ -74,6 +74,8 @@ class CompetitionState:
     # What the work is about now ("stacking public OOFs", "final week"): every new ledger record carries it, and the
     # journey of the finished competition is told phase by phase (`kgkit ledger phase`, `kgkit ledger journey`).
     phase: str = ""
+    # Kinds of change that cannot help here, each with why (`kgkit ledger levers --skip`): never listed as untried.
+    skip_kinds: dict[str, str] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
     @property
