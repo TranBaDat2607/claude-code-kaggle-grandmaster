@@ -300,6 +300,10 @@ def _fake_submissions_sdk(root):
                     assert r.competition_name == 'demo'
                     rows = [N(ref=ref, date=datetime.datetime(2026, 10, 27, 7, ref), description=d, file_name=f,
                               public_score=s, status=N(name='COMPLETE')) for ref, f, d, s in ROWS]
+                    if r.group == 0:  # Kaggle's listing of a notebook over the runtime limit: COMPLETE, no score
+                        late = N(ref=4, date=None, description='late', file_name='submission.csv', public_score='',
+                                 error_description='exceeded the allowed runtime', status=N(name='COMPLETE'))
+                        return N(submissions=[late] + rows, next_page_token='')
                     if r.group == 2:
                         chosen = {int(x) for x in os.environ.get('FAKE_SELECTED', '').split(',') if x}
                         return N(submissions=[x for x in rows if x.ref in chosen], next_page_token='')
@@ -355,6 +359,14 @@ def test_final_lists_what_kaggle_would_auto_select(tmp_path, monkeypatch, capsys
     assert "https://www.kaggle.com/competitions/demo/submissions" in out and "Mark 2 submissions" in out
     assert "(= " in out and " local, UTC" in out  # the deadline in this machine's time zone too
     assert S.load(tmp_path).final_picks == []  # nothing selected: nothing to record
+
+
+def test_the_submissions_kaggle_gives_an_error_for_are_listed_by_ref(plugin_root, kaggle_sdk):
+    """What the monitor pane asks: Kaggle calls them COMPLETE, and the CLI leaves the error out."""
+    r = subprocess.run([sys.executable, "-m", "kgkit.kaggle_submissions"], capture_output=True, text=True,
+                       input=json.dumps({"competition": "demo", "errors": True}), cwd=plugin_root, timeout=60)
+    res = json.loads(r.stdout)
+    assert res["errors"] == {"4": "exceeded the allowed runtime"} and res["error"] is None
 
 
 def test_final_records_the_selection_and_flags_a_fitted_pick(tmp_path, monkeypatch, capsys, kaggle_sdk):
