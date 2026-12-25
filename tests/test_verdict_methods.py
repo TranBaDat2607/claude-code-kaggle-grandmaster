@@ -296,3 +296,17 @@ def test_scan_slices_reads_class_probabilities(tmp_path, monkeypatch, capsys):
     cli.main(["scan", "slices", "data/train.csv", "--oof", "0001"])
     out = capsys.readouterr().out
     assert "the model fails on `site` = s" in out and "`site` = n" not in out
+
+
+def test_a_run_added_with_class_probabilities_is_scored_as_labels_and_stored_as_probabilities(tmp_path, monkeypatch, capsys):
+    df, y, proba = _multiclass()
+    led = _ws(tmp_path, monkeypatch, df, "accuracy")
+    q = proba(0.5)
+    pd.DataFrame({"id": df["id"], "a": q[:, 0], "b": q[:, 1], "c": q[:, 2]}).to_csv("p.csv", index=False)
+    capsys.readouterr()
+    cli.main(["ledger", "add", "m", "auto", "--pred", "p.csv:a,b,c", "--truth", "data/train.csv:target", "--folds",
+              "data/folds.csv:fold"])
+    assert "decoded by argmax" in capsys.readouterr().out
+    rec = led.get("0001")
+    assert rec["cv"] == pytest.approx(M.score("accuracy", y, q.argmax(1))) and len(rec["fold_scores"]) == 5
+    assert led.load_oof("0001").shape == (2000, 3)

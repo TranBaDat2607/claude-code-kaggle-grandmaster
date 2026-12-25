@@ -1,6 +1,7 @@
 """`kgkit ledger`: the experiment ledger's subcommands."""
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 
@@ -552,7 +553,16 @@ def _ledger_add_preds(led, a, extra: dict) -> dict:
         raise SystemExit(f"{a.pred} has {len(p)} rows but {truth_spec} has {len(y)}")
     holdout = st is not None and st.holdout
     folds = _col(a.folds).to_numpy() if a.folds and not holdout else None
-    score, fold_scores = score_preds(m.name, y, p, folds)
+    scored, how = p, ""
+    if m.kind == "label":  # class probabilities for a metric on labels: scored as labels, stored as they are
+        from .thresholds import decode
+
+        with contextlib.suppress(ValueError, TypeError):
+            scored, how = decode(y, p)
+    score, fold_scores = score_preds(m.name, y, scored, folds)
+    if how:
+        print(f"note: {m.name} scores labels: the raw outputs were decoded by {how} (a run that used another cut: pass "
+              "its labels)")
     if passed is not None and abs(passed - score) > 1e-6 * max(1.0, abs(score)):
         print(f"note: {m.name} recomputed from the predictions is {score:.6f}, not {passed}; "
               "logging the recomputed score")

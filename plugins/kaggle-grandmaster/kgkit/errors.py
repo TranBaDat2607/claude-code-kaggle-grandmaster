@@ -353,6 +353,7 @@ class Case:
     cluster_name: str = ""
     points: bool = True                     # the loss is in score points (False: the simple loss)
     matches: bool = False
+    greater: bool = True                    # a higher score is better
     notes: list[str] = field(default_factory=list)
     _bins: dict | None = field(default=None, repr=False)
 
@@ -441,6 +442,9 @@ def confusions(case: Case, top: int = 5) -> str:
             f"{int(n.sum())} errors")
 
 
+LESS = ("hurt less than the rest", "helped less than the rest")
+
+
 def against(new: Case, old: Case, by: list[str] | None = None) -> list[str]:
     """What changed from ``old`` to ``new``, by group; never unit by unit (which single units a change moved is
     mostly seed noise). Lines to print."""
@@ -461,11 +465,22 @@ def against(new: Case, old: Case, by: list[str] | None = None) -> list[str]:
                                                 "the same predictions") + ")"
         return out
     lines = []
-    for what, v in (("helped", -delta), ("hurt", delta)):
+    gain = (new.score - old.score) * (1 if new.greater else -1)
+
+    def said(g: dict, better: bool, sure: bool) -> str:
+        """The group's own part of the gain (the parts of all units add up to it), beside how it did against the rest:
+        a group that gained less than the others was not hurt."""
+        own = float(-np.nansum(delta[g["mask"]]) + g["share"] * gain)
+        still = 0.02 * abs(gain)  # under it the formula's own rounding decides the sign
+        what = ("helped" if own > still else LESS[0]) if better else ("hurt" if own < -still else LESS[1])
+        return (f"  {what}{'' if sure else ', uncertain'}: {g['name']} ({g['share']:.0%} of the {new.units}, "
+                f"{fmt_gain(own)}; " + (f"z {g['z']:.1f} confirmed)" if sure else f"P {g['p']:.2f})"))
+
+    for better, v in ((True, -delta), (False, delta)):
         sure, weak, _ = find_groups(v, new.pick(by), a, b, cluster)
-        lines += [f"  {what}: {g['name']} ({g['share']:.0%}, {fmt_gain(g['total'] if what == 'helped' else -g['total'])}"
-                  f"; z {g['z']:.1f} confirmed)" for g in sure[:2]]
-        lines += [f"  {what}, uncertain: {g['name']} ({g['share']:.0%}; P {g['p']:.2f})" for g in weak[:1]]
+        lines += [said(g, better, True) for g in sure[:2]] + [said(g, better, False) for g in weak[:1]]
+    less = tuple(f"  {w}" for w in LESS)
+    lines = [ln for ln in lines if not ln.startswith(less)] or lines  # beside a real move, its other side says nothing
     out += lines or ["  no group moved beyond chance: the change did not act on one kind of unit"]
     return out
 
@@ -681,7 +696,7 @@ def _load_units(led, st, rec: dict, tables: list[pd.DataFrame], id_col: str | No
     metric = st.metric if st is not None and st.metric else u.agg
     return Case(rec["id"], metric, u.score(), "match" if matches else "unit", u.ids, cost, cost, how, attrs,
                 logged=rec.get("cv"), folds=None if u.fold is None else u.fold, cluster=cluster,
-                cluster_name=name or "", matches=matches, notes=notes)
+                cluster_name=name or "", matches=matches, notes=notes, greater=u.greater_is_better)
 
 
 def _split_list(s) -> list[str]:
@@ -808,7 +823,8 @@ def _load_rows(led, st, rec: dict, tables: list[pd.DataFrame], id_col: str | Non
     one = label if label is not None else flat if not ranking and flat.ndim == 1 else None
     return Case(rec["id"], m.name, score, "query" if ranking else "row", ids, cost, loss, how, attrs, decoded=decoded,
                 logged=None if pred else rec.get("cv"), truth=None if ranking else y, pred=one, proba=q, beyond=beyond,
-                names=names, folds=folds, cluster=cluster, cluster_name=cname, points=not how.startswith("shortlist"), notes=notes)
+                names=names, folds=folds, cluster=cluster, cluster_name=cname, points=not how.startswith("shortlist"), notes=notes,
+                greater=m.greater_is_better)
 
 
 # ------------------------------------------------------------------------------------------------ the command

@@ -336,6 +336,9 @@ def test_a_change_is_told_by_group_and_by_counts_not_unit_by_unit(tmp_path, monk
     out = _errors(capsys, "0002")
     n = int(((q.argmax(1) != y) & (fixed.argmax(1) == y)).sum())
     assert f"vs 0001_old: fixed {n}, broke 0" in out and "helped: `city` = c" in out
+    own = float(next(ln for ln in out.splitlines() if ln.startswith("  helped: `city` = c")).split(", ")[1].split(";")[0])
+    assert own == pytest.approx(m(y, fixed.argmax(1)) - m(y, q.argmax(1)), rel=0.05)  # the whole gain is this group's
+    assert "hurt" not in out and "less than" not in out  # the others stood still: they gained less, they lost nothing
     assert not (ws / "work/errors/0002_new/moved.csv").exists()  # one seed each: which rows moved is luck
     assert "top failing group: unchanged since 0001_old" in out or "top failing group: CHANGED since 0001_old" in out
 
@@ -445,3 +448,19 @@ def test_the_line_after_a_keep_never_fails_the_decision(tmp_path, monkeypatch, c
     out = capsys.readouterr().out
     assert "0002_b: keep" in out and "errors:" not in out
     assert json.loads((ws / ".kaggle-gm" / "ledger.jsonl").read_text().splitlines()[1])["decision"] == "keep"
+
+
+def test_a_group_that_gained_less_was_not_hurt(tmp_path, monkeypatch, capsys):
+    df, metric, q, _ = _planted("multiclass")
+    df["city"] = df["city"].replace("c", "{c}")  # a value is the user's text, never a format string
+    ws = _ws(tmp_path, monkeypatch, df, metric)
+    y, bad = pd.factorize(df["target"], sort=True)[0], (df["city"] == "{c}").to_numpy()
+    better = q.copy()
+    rows = np.flatnonzero(~bad & (np.arange(len(df)) % 3 == 0))  # better everywhere but in city c
+    better[rows] = 0.1
+    better[rows, y[rows]] = 0.7
+    m = M.get(metric)
+    _log(ws, "old", q, m(y, q.argmax(1)), decision="baseline")
+    _log(ws, "new", better, m(y, better.argmax(1)), parent="0001_old")
+    out = _errors(capsys, "0002")
+    assert "broke 0" in out and "  helped less than the rest: `city` = {c}" in out and "hurt" not in out

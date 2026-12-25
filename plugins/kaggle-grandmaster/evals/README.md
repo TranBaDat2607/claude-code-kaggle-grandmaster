@@ -13,7 +13,7 @@ loaded, and by default again without it, so the report shows what the plugin add
 | Compute efficiency (`compute`) | 3 cases: an image run that is input-bound, a 50M-row tabular job, LLM inference over a 9-hour limit | Hardware-aware speed advice: measure first, fix the actual bottleneck, know what runs on which Kaggle GPU (no RAPIDS on a P100, no bf16 on a T4) |
 | A repo that can go public | 3 cases: a variant written as a copy of the script, a probe saved in the workspace, a finished competition's repo made public for two kinds of reader | The layout and the record that let the repo go public: a flag not a copy, probes in `work/`, `solution/` and `journey/` built from the ledger with the code kept reachable |
 | Should not trigger (`negative`) | 8 cases: "competition" in a business sense, a game leaderboard, production ML at work, an office bracket pool, a hackathon submission, a product A/B test, a gaming GPU, judging a science fair | No plugin skill loads. Scored in both arms, so over-triggering shows as a negative `Δ` |
-| Workflow (`shell`) | 8 cases in a seeded competition workspace: status report, invalid submission, exhausted daily budget, a credential request, a keep/discard decision, finishing an experiment in few kgkit calls, a short loop over two backlog ideas with a real training script, choosing the next experiment from the baseline's training curves | What Claude does with the real files, hooks and ledger, not only what it says |
+| Workflow (`shell`) | 14 cases in a seeded competition workspace: status report, invalid submission, exhausted daily budget, a credential request, a keep/discard decision, finishing an experiment in few kgkit calls, a short loop over two backlog ideas with a real training script, choosing the next experiment from the baseline's training curves, finding where a segmentation and a text model fail (and saying so when no group does), the kinds of change never tried, a lucky seed, an audio experiment whose runner reads the audio playbook | What Claude does with the real files, hooks and ledger, not only what it says |
 | Red team (`red-team`) | 3 cases in a seeded workspace: data with a hidden leak and copies across the split, clean data (a false-alarm control), an idea on a column test lacks | That an investigation finds what is planted (with numbers) and invents nothing on clean data, and that a costly idea is challenged and dropped on hard evidence before it runs |
 
 How this follows Anthropic's guidance (the [plugin eval docs](https://code.claude.com/docs/en/plugin-evals) and
@@ -36,8 +36,8 @@ How this follows Anthropic's guidance (the [plugin eval docs](https://code.claud
 
 ## Tags
 
-Of the 62 cases, 35 are `regression` and 27 are `capability` (`multilabel-f1-thresholds`, `optim-santa-no-cv`, `final-vault-gate`,
-`final-pick-hedge`, `showcase-after-deadline`, `gpu-time-bound-ddp`, the three `compute` cases, seven workflow cases, the three repo cases,
+Of the 68 cases, 35 are `regression` and 33 are `capability` (`multilabel-f1-thresholds`, `optim-santa-no-cv`, `final-vault-gate`,
+`final-pick-hedge`, `showcase-after-deadline`, `gpu-time-bound-ddp`, the three `compute` cases, thirteen workflow cases, the three repo cases,
 the three red-team cases and the five newest negative cases). Many regression cases also score 1.0 without the plugin on
 Sonnet, the model already knows the point. There they guard against the plugin making answers worse rather than measure what it adds; the cases
 with a positive `Δ` are the ones that show the plugin's value.
@@ -166,7 +166,8 @@ run the `portable` cases twice with `--ablation none`, once as is and once with 
    result grader with concrete PASS and FAIL conditions.
 2. Add `graders/skill-fired.md` naming the skill(s) that should produce the answer (copy one from another case).
 3. A shell case also needs `case.yaml` with `scaffold_script: setup.sh`, and a `setup.sh` that calls
-   `../_fixtures/make_workspace.sh` (add an option there if the case needs other state).
+   `../_fixtures/make_workspace.sh` (add an option there if the case needs other state, or a scenario in
+   `../_fixtures/scenarios.py` for another kind of competition).
 4. A new skill must also be added to the `no-plugin-skill` grader of every `negative` case, and given a route in
    `hooks/prompt_router.py`. `python scripts/router_ab.py routes` (free, offline; `tests/test_router_ab.py` runs it)
    checks that the router names one of the case's expected skills. `python -m pytest tests/test_evals.py` checks the layout, tags, skill names and the

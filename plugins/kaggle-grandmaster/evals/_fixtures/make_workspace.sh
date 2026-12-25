@@ -20,6 +20,7 @@
 #                  (f1) and 0002 (f1,f2) instead of the precomputed OOFs, and two backlog ideas it can run lead the
 #                  backlog: "Add feature f3" (a real but weak signal: INCONCLUSIVE against 0002, +0.0014, t ~1.7)
 #                  and "Add the f1 x f2 interaction" (none: DISCARD). For ws-grind-two-experiments.
+#   --scenario N   another competition instead of the one above (scenarios.py: units, text, clean, levers, seed, audio)
 #
 # It runs as you, outside the agent's sandbox (`claude plugin eval --scaffold`), with the Python on your PATH, and
 # builds the state with this plugin's own kgkit so the fixture always matches the current file formats.
@@ -33,6 +34,12 @@ case "$PWD" in
   *claude-eval-*) ;;
   *) echo "make_workspace.sh: refusing to run outside a claude plugin eval workspace (cwd: $PWD)" >&2; exit 1 ;;
 esac
+
+if [ "${1:-}" = "--scenario" ]; then
+  PY=python3
+  command -v python3 >/dev/null 2>&1 || PY=python
+  PYTHONPATH="$PLUGIN" exec "$PY" "$HERE/scenarios.py" "$2"
+fi
 
 CANDIDATE=0 IDEA=0 BUDGET_USED=0 CREDS=0 PLANT=0 MISSING_COL=0 CURVES=0 TRAINABLE=0
 for arg in "$@"; do
