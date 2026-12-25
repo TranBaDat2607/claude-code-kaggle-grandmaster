@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { Kernel, KernelLive } from '../../types'
 import { describe, lastLine } from './describe'
-import { type Paths, accountsBrief, editRegistry, parseKgmon, parseQuota, status, utc } from './kaggle'
+import { type Paths, accountsBrief, editRegistry, parseKgmon, parseQuota, status, submissions, utc } from './kaggle'
 import { HISTORY_MAX, LOSS_MAX, LiveTracker, curveNotes, curveSpark, curveState, parseKgcurve, parseProgress, spark } from './live'
 import { etime, parseGpus } from './probe'
 import { age, clockOf, endNotes, limitText, runOf, toastKey } from './session'
@@ -1082,6 +1082,45 @@ test("a run's cap from the run log: toasts as it nears and passes it, its script
   expect(placed.slice(0, 4)).toEqual(Array(4).fill({ place: 'bar', key: toastKey('u/train') }))
   expect(placed[4]).toEqual({ place: undefined, key: undefined })
   await $.session.end({ reason: 'other', sessionId: 's1', resume: { id: 's1' } })
+})
+
+test('a submission Kaggle calls COMPLETE but gives an error for reads ERROR; one whose score is hidden does not', async () => {
+  const row = (ref: number, state: string, publicScore: string) => ({
+    ref,
+    fileName: 'submission.parquet',
+    date: '2026-12-24T10:07:12',
+    description: '',
+    status: `SubmissionStatus.${state}`,
+    publicScore,
+  })
+  const rows = [row(4, 'PENDING', ''), row(3, 'COMPLETE', ''), row(2, 'COMPLETE', ''), row(1, 'COMPLETE', '0.726')]
+  let answer = 'Traceback: no such module'
+  const asked: unknown[] = []
+  const $ = {
+    fs: { read: async () => '#!/opt/env/bin/python3.12\n', exists: async () => true },
+    process: {
+      run: async (argv: string[], init: { cwd?: string; stdin?: string; env?: Record<string, string> }) => {
+        const ran = (stdout: string) => ({ exitCode: 0, stdout, stderr: '' })
+        if (argv[0] === '/opt/kaggle') return ran(`Warning: outdated\n${JSON.stringify(rows)}`)
+        asked.push([argv.join(' '), init.cwd, JSON.parse(init.stdin!), init.env?.KAGGLE_API_TOKEN])
+        return ran(answer)
+      },
+    },
+  } as unknown as EngineInterface
+  const failed = new Set<string>()
+  const poll = async () => {
+    const r = await submissions($, { argv: ['/opt/kaggle'], version: '2.2.5' }, { alias: 'main', tokenPath: '/t' }, 'demo', 'linux', '/plugin', failed)
+    return typeof r === 'string' ? r : r.items.map(s => s.status)
+  }
+  // the error cannot be read: Kaggle's word stands, and the next poll asks again
+  expect(await poll()).toEqual(['PENDING', 'COMPLETE', 'COMPLETE', 'COMPLETE'])
+  answer = '{"selected": [], "scored": [], "error": null, "errors": {"3": "exceeded the allowed runtime"}}\n'
+  expect(await poll()).toEqual(['PENDING', 'ERROR', 'COMPLETE', 'COMPLETE'])
+  expect(asked[1]).toEqual(['/opt/env/bin/python3.12 -m kgkit.kaggle_submissions', '/plugin', { competition: 'demo', errors: true }, '/t'])
+  // a failure is final: with every unscored row known, nothing more is asked
+  rows.splice(2, 1)
+  expect(await poll()).toEqual(['PENDING', 'ERROR', 'COMPLETE'])
+  expect(asked.length).toBe(2)
 })
 
 test('the accounts line names every account, its hours, the reading and the reset; never a token', async () => {

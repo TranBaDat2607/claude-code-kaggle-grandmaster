@@ -287,7 +287,49 @@ export async function kernels($: EngineInterface, cli: Cli, a: Account, now: num
   )
 }
 
-export async function submissions($: EngineInterface, cli: Cli, a: Account, competition: string): Promise<Submissions | string> {
+/**
+ * The refs of the latest submissions Kaggle gives an error for, from kgkit's `kaggle_submissions` under the CLI's
+ * Python; undefined when they could not be read.
+ */
+async function failedSubmissions(
+  $: EngineInterface,
+  cli: Cli,
+  a: Account,
+  competition: string,
+  platform: Platform,
+  pluginRoot: string,
+): Promise<string[] | undefined> {
+  const py = await cliPython($, cli, platform)
+  if (!py) return undefined
+  try {
+    const r = await $.process.run([py, '-m', 'kgkit.kaggle_submissions'], {
+      cwd: pluginRoot,
+      env: accountEnv(a),
+      stdin: JSON.stringify({ competition, errors: true }),
+      timeoutMs: 60000,
+    })
+    const last = r.stdout.split(/\r?\n/).map(l => l.trim()).filter(Boolean).pop() ?? ''
+    const j = JSON.parse(last) as { errors?: unknown }
+    return j.errors && typeof j.errors === 'object' ? Object.keys(j.errors) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The account's latest submissions. Kaggle calls a code submission that failed COMPLETE, with no score, and the CLI
+ * leaves out the error that tells it from one whose score is hidden: such a row is looked up and reads ERROR.
+ * `failed` holds the refs found so, for the next polls: a failure is final.
+ */
+export async function submissions(
+  $: EngineInterface,
+  cli: Cli,
+  a: Account,
+  competition: string,
+  platform: Platform,
+  pluginRoot: string,
+  failed: Set<string>,
+): Promise<Submissions | string> {
   const r = await kaggle($, cli, a, ['competitions', 'submissions', competition, '--format', 'json'])
   if (!r.ok) return r.error
   const items: Submission[] = jsonArray(r.stdout)
@@ -301,7 +343,10 @@ export async function submissions($: EngineInterface, cli: Cli, a: Account, comp
       status: status(String(s.status ?? '')),
       publicScore: s.publicScore != null && s.publicScore !== '' ? String(s.publicScore) : undefined,
     }))
-  return { competition, items }
+  if (items.some(s => s.status === 'COMPLETE' && s.publicScore === undefined && !failed.has(s.ref))) {
+    for (const ref of (await failedSubmissions($, cli, a, competition, platform, pluginRoot)) ?? []) failed.add(ref)
+  }
+  return { competition, items: items.map(s => (s.publicScore === undefined && failed.has(s.ref) ? { ...s, status: 'ERROR' } : s)) }
 }
 
 const PY_NAME_RE = /^(python|pypy)[\d.]*(\.exe)?$/i

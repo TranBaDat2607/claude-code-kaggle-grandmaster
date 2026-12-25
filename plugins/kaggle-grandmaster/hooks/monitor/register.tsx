@@ -190,6 +190,7 @@ const busy = new Set<string>()
 const last = new Map<string, number>()
 const seenKernel = new Map<string, string>()
 const seenSub = new Map<string, string>()
+const failedSubs = new Set<string>()
 /** The session-clock phase each running kernel was in at the last poll: a change is toasted. */
 const phaseSeen = new Map<string, string>()
 /** What was toasted of each running kernel's end, so a flicker does not toast it twice. */
@@ -597,7 +598,7 @@ async function pollSubs($: EngineInterface) {
   const a = activeAccount()
   if (!cli || !a || !competition) return
   const c = cli
-  const r = await fetchSubmissions($, c, a, competition)
+  const r = await fetchSubmissions($, c, a, competition, platform, $.plugin.root, failedSubs)
   const now = await $.clock.now()
   await update($, subsA, s => (typeof r === 'string' ? { ...s, error: r } : { value: r, fetchedAt: now }))
   if (typeof r === 'string') return
@@ -638,7 +639,7 @@ async function sampleLocal($: EngineInterface, now: number) {
     if (!gpu) gpuRetryAt = now + 5 * 60_000
   }
   const scope = await read($, scopeA)
-  const list = rows(raw, prev, now, scope, gpu, cmd => /kaggle/.test(cmd) && (busy.size > 0 || followers.size > 0) && /\b(quota|kernels (list|status|logs)|competitions submissions|config view|--version|kgkit\.kaggle_outputs)\b/.test(cmd))
+  const list = rows(raw, prev, now, scope, gpu, cmd => /kaggle/.test(cmd) && (busy.size > 0 || followers.size > 0) && /\b(quota|kernels (list|status|logs)|competitions submissions|config view|--version|kgkit\.kaggle_(outputs|submissions))\b/.test(cmd))
   const shown = list.slice(0, 30)
   const files = new Map<number, string>()
   for (const p of shown) {
